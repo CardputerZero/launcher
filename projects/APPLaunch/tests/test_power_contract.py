@@ -26,6 +26,7 @@ BLUETOOTH = (PLATFORM / "src/cp0/cp0_lvgl_bluetooth.cpp").read_text()
 APP_HEADER = (PLATFORM / "include/cp0_lvgl_app.h").read_text()
 PACKAGER = (ROOT / "../../scripts/debian_packager.py").read_text()
 SCREENSAVER = (ROOT / "main/ui/ui_screensaver.cpp").read_text()
+RUNNER = (PLATFORM / "src/cp0/cp0_external_app_runner.cpp").read_text()
 
 # The pause flag crosses layers as a plain C symbol, same pattern as
 # LVGL_RUN_FLAGE: set from the launcher, read from the top bar and the
@@ -80,6 +81,23 @@ assert "drop_bluetooth_for_deep_sleep()" in SCREENSAVER
 assert "if (!any_sink_rendering())" in SCREENSAVER
 assert "s_bluetooth_sleep_power_future" in SCREENSAVER
 assert "std::async(std::launch::async" in SCREENSAVER
+
+# While an external app owns the screen the LVGL thread is blocked inside
+# ExecBlocking, so the runner's supervision loop carries the idle staging:
+# after dark_time with no key activity and no audio rendering the backlight
+# goes dark (stage 1 only), any key press lights it back up, and audio
+# actually rendering (radio/music/TV) suppresses the staging entirely so the
+# panel stays on for the session.  Deep sleep must stay launcher-home-only:
+# the keyboard queue drops events while an app is foreground, so a
+# deep-sleeping launcher could never be woken by a key.
+assert "pactl list sinks" in RUNNER
+assert '"dark_time"' in RUNNER
+assert "cp0_status_led_suspend()" in RUNNER
+assert "cp0_status_led_restore()" in RUNNER
+assert "restore_stage()" in RUNNER
+assert "cp0_panel_fb_blank" not in RUNNER
+assert "cp0_cpufreq_powersave_set" not in RUNNER
+assert "cp0_bluetooth_power_set_async" not in RUNNER
 
 # The LED stage saves the active trigger token before detaching it, so the
 # red status led comes back with its original behaviour.
