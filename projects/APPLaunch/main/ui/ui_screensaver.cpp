@@ -26,6 +26,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <future>
 #include <string>
 #include <utility>
@@ -305,6 +307,48 @@ void update_timer_period()
     lv_timer_set_period(s_timer, s_model.hold_pending() ? kHoldPollMs : kIdleCheckMs);
 }
 
+/* One pactl spawn scanned for a sink that is actively rendering.  This is the
+ * "is music playing" signal for the deep-sleep Bluetooth guard: powering the
+ * radio off severs a connected speaker's A2DP link mid-song.  A failed probe
+ * counts as idle, so the radio still goes down when no mixer can be reached. */
+bool any_sink_rendering() noexcept
+{
+    FILE *probe = ::popen("pactl list sinks 2>/dev/null", "r");
+    if (!probe) return false;
+    char line[256] = {};
+    bool rendering = false;
+    while (::fgets(line, sizeof(line), probe) != nullptr) {
+        if (::strstr(line, "State: RUNNING") != nullptr) {
+            rendering = true;
+            break;
+        }
+    }
+    ::pclose(probe);
+    return rendering;
+}
+
+/* Power the Bluetooth radio down for deep sleep - unless audio is rendering
+ * right now, in which case a connected speaker must keep its link.  The pactl
+ * probe can block for tens of milliseconds, so it runs on an async worker
+ * instead of the LVGL thread (same pattern as the system-sound prepare); the
+ * power call itself rides the bluez client's fire-and-forget queue, which is
+ * safe to post from any thread.  Wake always powers the radio back on, so one
+ * skipped power-down only costs idle drain until the next wake + idle cycle. */
+std::future<void> s_bluetooth_sleep_power_future;
+
+void drop_bluetooth_for_deep_sleep() noexcept
+{
+    try {
+        if (s_bluetooth_sleep_power_future.valid())
+            (void)s_bluetooth_sleep_power_future.get();
+        s_bluetooth_sleep_power_future = std::async(std::launch::async, [] {
+            if (!any_sink_rendering())
+                cp0_bluetooth_power_set_async(0);
+        });
+    } catch (...) {
+    }
+}
+
 /* Stage 2 of the screen-off sequence, after the black state has held for the
  * configured delay: blank the panel itself, pin the CPU governor and stop
  * every LVGL timer - including this file's own - so the process sleeps on the
@@ -319,9 +363,10 @@ void deep_sleep_enter() noexcept
         if (cp0_cpufreq_powersave_set(1) != 0)
             SLOGW("[POWER] cpufreq powersave unavailable");
         /* Re-assert the LED (a deferred LED re-registration can relight it
-         * after stage 1) and drop the Bluetooth radio for the idle period. */
+         * after stage 1); drop the Bluetooth radio only when nothing is
+         * playing, so music through a connected speaker survives the dark. */
         (void)cp0_status_led_suspend();
-        cp0_bluetooth_power_set_async(0);
+        drop_bluetooth_for_deep_sleep();
     } catch (...) {
     }
     s_deep_asleep = true;

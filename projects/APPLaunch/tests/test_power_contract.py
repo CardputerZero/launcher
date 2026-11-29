@@ -25,6 +25,7 @@ SETTINGS_SDL = (PLATFORM / "src/sdl/sdl_lvgl_settings.cpp").read_text()
 BLUETOOTH = (PLATFORM / "src/cp0/cp0_lvgl_bluetooth.cpp").read_text()
 APP_HEADER = (PLATFORM / "include/cp0_lvgl_app.h").read_text()
 PACKAGER = (ROOT / "../../scripts/debian_packager.py").read_text()
+SCREENSAVER = (ROOT / "main/ui/ui_screensaver.cpp").read_text()
 
 # The pause flag crosses layers as a plain C symbol, same pattern as
 # LVGL_RUN_FLAGE: set from the launcher, read from the top bar and the
@@ -67,6 +68,18 @@ for symbol in (
 assert "void cp0_bluetooth_power_set_async(int enabled);" in APP_HEADER
 assert "cp0_bluetooth_power_set_async(int enabled)" in BLUETOOTH
 assert "set_power_async(enabled, nullptr)" in BLUETOOTH
+
+# Deep sleep no longer drops the radio unconditionally: the power-down rides an
+# async worker (the file's stored-future pattern, no raw std::thread) that
+# probes the mixer first, so music actually rendering through a connected
+# speaker keeps its A2DP link until the next wake, while a failed probe still
+# counts as idle (power saving stays the default).
+assert "State: RUNNING" in SCREENSAVER
+assert "any_sink_rendering()" in SCREENSAVER
+assert "drop_bluetooth_for_deep_sleep()" in SCREENSAVER
+assert "if (!any_sink_rendering())" in SCREENSAVER
+assert "s_bluetooth_sleep_power_future" in SCREENSAVER
+assert "std::async(std::launch::async" in SCREENSAVER
 
 # The LED stage saves the active trigger token before detaching it, so the
 # red status led comes back with its original behaviour.
