@@ -100,23 +100,80 @@ int backlight_write_raw(int val)
     return written > 0 && close_result == 0 ? val : -1;
 }
 
-/* One pactl spawn scanned for a sink that is actively rendering; this is the
- * "radio/music/TV is playing" signal.  A failed probe counts as idle, so the
- * staging still applies when no mixer can be reached. */
-bool any_sink_rendering()
+/* One pactl spawn collects the sinks in the RUNNING state; for each one a
+ * short pw-record capture of the sink monitor (via stream.capture.sink)
+ * measures the real output energy.  SDL and pygame keep their mixers open
+ * forever and pump digital silence, which holds a sink in RUNNING without
+ * any audible media, so only energy counts as "playing".  A failed capture
+ * (no bytes at all) falls back to treating the sink as playing, so a broken
+ * probe can never sleep the panel in the middle of real media. */
+
+constexpr int kAudioPeakThreshold = 200;
+constexpr int kMaxProbeSinks = 3;
+
+int monitor_peak(const char *sink_name)
 {
-    FILE *probe = ::popen("pactl list sinks 2>/dev/null", "r");
-    if (!probe) return false;
-    char line[256] = {};
-    bool rendering = false;
-    while (std::fgets(line, sizeof(line), probe) != nullptr) {
-        if (std::strstr(line, "State: RUNNING") != nullptr) {
-            rendering = true;
+    char command[320];
+    std::snprintf(command, sizeof(command),
+                  "timeout 0.45 pw-record -a -P \"stream.capture.sink=true\" "
+                  "--target '%s' --rate 16000 --channels 1 --format s16 - 2>/dev/null",
+                  sink_name);
+    FILE *capture = ::popen(command, "r");
+    if (!capture) return -1;
+    int peak = 0;
+    std::size_t bytes = 0;
+    for (;;) {
+        unsigned char sample[2] = {};
+        const std::size_t got = std::fread(sample, 1, 2, capture);
+        if (got < 2) {
+            bytes += got;
             break;
         }
+        bytes += 2;
+        const auto value = static_cast<std::int16_t>(
+            static_cast<std::uint16_t>(sample[0]) |
+            (static_cast<std::uint16_t>(sample[1]) << 8));
+        const int magnitude = value < 0 ? -static_cast<int>(value) : value;
+        if (magnitude > peak) peak = magnitude;
     }
-    ::pclose(probe);
-    return rendering;
+    ::pclose(capture);
+    if (bytes == 0) return -1;
+    return peak;
+}
+
+bool any_media_rendering()
+{
+    bool playing = false;
+    FILE *sinks = ::popen("pactl list sinks 2>/dev/null", "r");
+    if (!sinks) return false;
+    char line[256] = {};
+    bool sink_running = false;
+    int probed = 0;
+    while (probed < kMaxProbeSinks && std::fgets(line, sizeof(line), sinks) != nullptr) {
+        if (std::strstr(line, "State: ") != nullptr) {
+            sink_running = std::strstr(line, "RUNNING") != nullptr;
+        } else if (sink_running && std::strstr(line, "Name: ") != nullptr) {
+            sink_running = false;
+            const char *value = std::strchr(line, ':');
+            if (!value) continue;
+            ++value;
+            while (*value == ' ' || *value == '\t') ++value;
+            std::size_t len = std::strlen(value);
+            while (len > 0 && (value[len - 1] == '\n' || value[len - 1] == '\r'))
+                --len;
+            if (len == 0 || len >= 128) continue;
+            char sink_name[128];
+            std::snprintf(sink_name, sizeof(sink_name), "%.*s", static_cast<int>(len), value);
+            ++probed;
+            const int peak = monitor_peak(sink_name);
+            if (peak < 0 || peak >= kAudioPeakThreshold) {
+                playing = true;
+                break;
+            }
+        }
+    }
+    ::pclose(sinks);
+    return playing;
 }
 
 /* dark_time drives the screen-off staging on the launcher home; the same
@@ -246,9 +303,9 @@ int run(const char *command, bool keep_root)
             const std::uint64_t now_ms = monotonic_ms();
             if (now_ms - last_probe_ms >= kSinkProbePeriodMs) {
                 last_probe_ms = now_ms;
-                if (any_sink_rendering()) {
-                    /* Radio/music/TV rendering: media suppresses the sleep
-                     * staging, so the panel stays on for the whole session. */
+                if (any_media_rendering()) {
+                    /* Radio/music/TV actually audible: media suppresses the
+                     * sleep staging, so the panel stays on for the session. */
                     last_activity_ms = now_ms;
                     restore_stage();
                 } else if (!staged &&

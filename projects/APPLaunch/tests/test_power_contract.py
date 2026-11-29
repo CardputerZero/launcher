@@ -84,13 +84,17 @@ assert "std::async(std::launch::async" in SCREENSAVER
 
 # While an external app owns the screen the LVGL thread is blocked inside
 # ExecBlocking, so the runner's supervision loop carries the idle staging:
-# after dark_time with no key activity and no audio rendering the backlight
-# goes dark (stage 1 only), any key press lights it back up, and audio
+# after dark_time with no key activity and no audible media the backlight
+# goes dark (stage 1 only), any key press lights it back up, and media
 # actually rendering (radio/music/TV) suppresses the staging entirely so the
 # panel stays on for the session.  Deep sleep must stay launcher-home-only:
 # the keyboard queue drops events while an app is foreground, so a
 # deep-sleeping launcher could never be woken by a key.
 assert "pactl list sinks" in RUNNER
+assert "pw-record" in RUNNER
+assert "stream.capture.sink=true" in RUNNER
+assert "any_media_rendering()" in RUNNER
+assert "kAudioPeakThreshold" in RUNNER
 assert '"dark_time"' in RUNNER
 assert "cp0_status_led_suspend()" in RUNNER
 assert "cp0_status_led_restore()" in RUNNER
