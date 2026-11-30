@@ -203,6 +203,23 @@ int app_dark_time_seconds()
     return value;
 }
 
+/* Wi-Fi power save amplifies the stall: with PSM on, the radio's periodic
+ * naps stall the streaming TCP fetch long enough that ffplay's reconnect
+ * kicks in (up to 5 s of audible gap through a Bluetooth speaker), and the
+ * busy 2.4 GHz coexistence between the Wi-Fi side and the Bluetooth side of
+ * the same CYW4343 combo adds transport pressure.  While media actually
+ * renders, the fetch traffic keeps the radio awake anyway, so PSM saves
+ * nothing but costs the stalls - drop it for the playback period and
+ * restore it once idle.  The image ships a narrow sudoers rule allowing
+ * exactly these two commands (see etc/sudoers.d/applaunch-wifi-psm); when
+ * the rule is missing the call fails silently and PSM simply stays on. */
+void wifi_power_save_set(bool enable)
+{
+    std::system(enable
+                    ? "sudo -n /usr/sbin/iw dev wlan0 set power_save 1 >/dev/null 2>&1"
+                    : "sudo -n /usr/sbin/iw dev wlan0 set power_save 0 >/dev/null 2>&1");
+}
+
 } // namespace
 #endif
 
@@ -258,6 +275,7 @@ int run(const char *command, bool keep_root)
     std::uint64_t last_probe_ms = 0;
     bool staged = false;
     int staged_prev_raw = -1;
+    bool wifi_psm_off = false;
     auto restore_stage = [&]() {
         if (!staged) return;
         if (staged_prev_raw > 0) (void)backlight_write_raw(staged_prev_raw);
@@ -299,7 +317,11 @@ int run(const char *command, bool keep_root)
             killpg(pid, SIGKILL);
         }
 
-        if (staging_enabled) {
+        /* The media probe drives both the staging and the Wi-Fi PSM toggle,
+         * so it runs even when the dim staging is disabled (dark_time = 0):
+         * streaming radio/music must keep the stall-free PSM-off period
+         * regardless of whether the panel is allowed to go dark. */
+        {
             const std::uint64_t now_ms = monotonic_ms();
             if (now_ms - last_probe_ms >= kSinkProbePeriodMs) {
                 last_probe_ms = now_ms;
@@ -308,14 +330,24 @@ int run(const char *command, bool keep_root)
                      * sleep staging, so the panel stays on for the session. */
                     last_activity_ms = now_ms;
                     restore_stage();
-                } else if (!staged &&
-                           now_ms - last_activity_ms >=
-                               static_cast<std::uint64_t>(dark_time_seconds) * 1000ULL) {
-                    const int previous = backlight_read_raw();
-                    if (previous > 0 && backlight_write_raw(0) == 0) {
-                        staged_prev_raw = previous;
-                        staged = true;
-                        (void)cp0_status_led_suspend();
+                    if (!wifi_psm_off) {
+                        wifi_power_save_set(false);
+                        wifi_psm_off = true;
+                    }
+                } else {
+                    if (wifi_psm_off) {
+                        wifi_power_save_set(true);
+                        wifi_psm_off = false;
+                    }
+                    if (staging_enabled && !staged &&
+                        now_ms - last_activity_ms >=
+                            static_cast<std::uint64_t>(dark_time_seconds) * 1000ULL) {
+                        const int previous = backlight_read_raw();
+                        if (previous > 0 && backlight_write_raw(0) == 0) {
+                            staged_prev_raw = previous;
+                            staged = true;
+                            (void)cp0_status_led_suspend();
+                        }
                     }
                 }
             }
@@ -324,6 +356,11 @@ int run(const char *command, bool keep_root)
     }
 
     restore_stage();
+    /* The app left the media probe behind; never leave PSM off after it. */
+    if (wifi_psm_off) {
+        wifi_power_save_set(true);
+        wifi_psm_off = false;
+    }
     if (esc_policy.finish().hide_hint) ui_external_esc_hint(0);
     cp0_process_group::reap_available(pid, pid, status, leader_reaped);
     std::fprintf(stderr,

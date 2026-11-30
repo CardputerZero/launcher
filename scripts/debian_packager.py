@@ -452,6 +452,16 @@ fi
 """
 
 
+def _wifi_psm_sudoers_text() -> str:
+    return """# Wi-Fi power save toggle for the launcher's media supervision.
+# Streaming under Wi-Fi PSM stalls the TCP fetch (radio/music/TV) and gaps
+# the audio audibly through Bluetooth speakers, so the supervision drops
+# PSM only while media is actually rendering and restores it when idle.
+# Narrow rule: these two exact commands, nothing else.  (uid 1000 = pi)
+pi ALL=(root) NOPASSWD: /usr/sbin/iw dev wlan0 set power_save 0, /usr/sbin/iw dev wlan0 set power_save 1
+"""
+
+
 def _power_udev_rules_text() -> str:
     return """# Screen-off power staging permissions, re-applied on hotplug: the ACT
 # status LED classdev can be re-registered by a deferred probe after boot,
@@ -1072,6 +1082,10 @@ def prepare_package_tree(
         _write_text(
             paths.package_root / Path(*UDEV_RULES_PATH.parts) / "61-applaunch-power.rules",
             _power_udev_rules_text(),
+        )
+        _write_text(
+            paths.package_root / "etc" / "sudoers.d" / "applaunch-wifi-psm",
+            _wifi_psm_sudoers_text(), mode=0o440,
         )
 
     print(f"Staged package tree: {paths.package_root}")

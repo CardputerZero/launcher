@@ -103,6 +103,19 @@ assert "cp0_panel_fb_blank" not in RUNNER
 assert "cp0_cpufreq_powersave_set" not in RUNNER
 assert "cp0_bluetooth_power_set_async" not in RUNNER
 
+# Streaming under Wi-Fi PSM stalls the fetch and gaps the audio, so the
+# supervision toggles power save off while media renders and restores it
+# when idle or on app exit - riding a narrow sudoers rule shipped by the
+# deb for exactly the two iw commands.  A missing rule degrades to today's
+# behaviour (PSM stays on), never to a broken audio path.
+assert "wifi_power_save_set" in RUNNER
+assert "sudo -n /usr/sbin/iw dev wlan0 set power_save" in RUNNER
+assert "wifi_psm_off" in RUNNER
+assert "applaunch-wifi-psm" in PACKAGER
+assert "/usr/sbin/iw dev wlan0 set power_save 0" in PACKAGER
+assert "/usr/sbin/iw dev wlan0 set power_save 1" in PACKAGER
+assert "mode=0o440" in PACKAGER
+
 # The LED stage saves the active trigger token before detaching it, so the
 # red status led comes back with its original behaviour.
 assert "active_trigger_token" in SETTINGS_DEVICE
