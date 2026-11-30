@@ -215,9 +215,10 @@ int app_dark_time_seconds()
  * the rule is missing the call fails silently and PSM simply stays on. */
 void wifi_power_save_set(bool enable)
 {
+    /* iw wants the on/off keywords, not 0/1. */
     std::system(enable
-                    ? "sudo -n /usr/sbin/iw dev wlan0 set power_save 1 >/dev/null 2>&1"
-                    : "sudo -n /usr/sbin/iw dev wlan0 set power_save 0 >/dev/null 2>&1");
+                    ? "sudo -n /usr/sbin/iw dev wlan0 set power_save on >/dev/null 2>&1"
+                    : "sudo -n /usr/sbin/iw dev wlan0 set power_save off >/dev/null 2>&1");
 }
 
 } // namespace

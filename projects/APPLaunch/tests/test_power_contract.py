@@ -110,10 +110,12 @@ assert "cp0_bluetooth_power_set_async" not in RUNNER
 # behaviour (PSM stays on), never to a broken audio path.
 assert "wifi_power_save_set" in RUNNER
 assert "sudo -n /usr/sbin/iw dev wlan0 set power_save" in RUNNER
+assert "set power_save off" in RUNNER
+assert "set power_save on" in RUNNER
 assert "wifi_psm_off" in RUNNER
 assert "applaunch-wifi-psm" in PACKAGER
-assert "/usr/sbin/iw dev wlan0 set power_save 0" in PACKAGER
-assert "/usr/sbin/iw dev wlan0 set power_save 1" in PACKAGER
+assert "/usr/sbin/iw dev wlan0 set power_save off" in PACKAGER
+assert "/usr/sbin/iw dev wlan0 set power_save on" in PACKAGER
 assert "mode=0o440" in PACKAGER
 
 # The LED stage saves the active trigger token before detaching it, so the

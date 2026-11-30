@@ -458,7 +458,7 @@ def _wifi_psm_sudoers_text() -> str:
 # the audio audibly through Bluetooth speakers, so the supervision drops
 # PSM only while media is actually rendering and restores it when idle.
 # Narrow rule: these two exact commands, nothing else.  (uid 1000 = pi)
-pi ALL=(root) NOPASSWD: /usr/sbin/iw dev wlan0 set power_save 0, /usr/sbin/iw dev wlan0 set power_save 1
+pi ALL=(root) NOPASSWD: /usr/sbin/iw dev wlan0 set power_save off, /usr/sbin/iw dev wlan0 set power_save on
 """
 
 
