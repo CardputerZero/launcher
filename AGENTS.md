@@ -99,6 +99,9 @@ file dist/M5CardputerZero-APPLaunch            # expect ARM aarch64
 sh projects/APPLaunch/tests/run_tests.sh          # 42 C++ + 17 Python contracts
 sh ext_components/cp0_lvgl/tests/run_tests.sh     # 81 C++
 
+# 2b. Building ON the device itself (no dev headers, no apt): cross profile + native gcc
+scripts/device_launcher.sh build      # then: try [secs] | install | rollback | status
+
 # 4. Build the .deb (**does not compile anything** — packages the existing dist/)
 python3 scripts/debian_packager.py
 

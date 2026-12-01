@@ -1,0 +1,137 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+#
+# Build and install APPLaunch directly on a CardputerZero (aarch64 Debian).
+#
+# The stock image has no dev headers (libinput, xkbcommon, freetype, curl...),
+# so a native profile cannot compile. Instead this uses the cross profile with
+# the downloaded SDK sysroot and points the aarch64-linux-gnu-* toolchain names
+# at the native gcc. SCons lives in a private venv; nothing is apt-installed.
+#
+#   scripts/device_launcher.sh build        # incremental build -> projects/APPLaunch/dist
+#   scripts/device_launcher.sh try [secs]   # run dist build temporarily (default 1800s);
+#                                           # the installed launcher comes back afterwards
+#   scripts/device_launcher.sh install      # back up installed binary, install dist build, restart
+#   scripts/device_launcher.sh rollback     # restore the backed-up binary, restart
+#   scripts/device_launcher.sh status       # show installed/backup/dist binaries
+#
+# Restarting the launcher also ends apps it started (zeroterm and anything in
+# it), so restarts are scheduled a few seconds later via systemd-run.
+set -eu
+
+REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+PROJECT="$REPO/projects/APPLaunch"
+DIST_BIN="$PROJECT/dist/M5CardputerZero-APPLaunch"
+INSTALL_BIN=/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
+BACKUP_BIN="$INSTALL_BIN.orig"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/applaunch-device-build"
+VENV="$CACHE/venv"
+SHIM="$CACHE/toolchain"
+SERVICE=APPLaunch.service
+RESTART_DELAY=${RESTART_DELAY:-5}
+
+log() { printf '[device_launcher] %s\n' "$*"; }
+die() { printf '[device_launcher] error: %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -m)" = aarch64 ] || die "run this on the device (aarch64), not $(uname -m)"
+
+setup_toolchain() {
+    mkdir -p "$SHIM"
+    for tool in gcc g++ cpp ar as ld nm objcopy objdump ranlib strip readelf size; do
+        [ -x "/usr/bin/$tool" ] || die "missing /usr/bin/$tool (install build-essential)"
+        ln -sf "/usr/bin/$tool" "$SHIM/aarch64-linux-gnu-$tool"
+    done
+    if [ ! -x "$VENV/bin/scons" ]; then
+        log "creating SCons venv in $VENV"
+        python3 -m venv "$VENV"
+        "$VENV/bin/pip" install -q scons parse requests tqdm
+    fi
+}
+
+jobs() {
+    # ~400MB RAM: one compiler per ~200MB of available memory, at most nproc.
+    avail_kb=$(awk '/MemAvailable/ {print $2}' /proc/meminfo)
+    n=$((avail_kb / 200000))
+    [ "$n" -ge 1 ] || n=1
+    [ "$n" -le "$(nproc)" ] || n=$(nproc)
+    echo "$n"
+}
+
+cmd_build() {
+    setup_toolchain
+    if [ ! -f "$REPO/SDK/SConstruct" ] && [ ! -d "$REPO/SDK/tools" ]; then
+        log "initialising SDK submodule"
+        git -C "$REPO" submodule update --init --depth 1 SDK
+    fi
+    n=$(jobs)
+    log "building with -j$n (first build downloads a ~436MB sysroot and takes a long time)"
+    cd "$PROJECT"
+    PATH="$SHIM:$VENV/bin:$PATH" \
+    CONFIG_REPO_AUTOMATION=y \
+    CONFIG_DEFAULT_FILE=linux_x86_cross_cp0_config_defaults.mk \
+        scons -j"$n"
+    file "$DIST_BIN" | grep -q aarch64 || die "build did not produce an aarch64 binary"
+    log "built $DIST_BIN"
+}
+
+schedule_restart() {
+    systemd-run --user --collect --on-active="$RESTART_DELAY" \
+        /usr/bin/systemctl --user restart "$SERVICE" >/dev/null
+    log "launcher restarts in ${RESTART_DELAY}s"
+}
+
+cmd_install() {
+    [ -x "$DIST_BIN" ] || die "no build at $DIST_BIN; run: $0 build"
+    file "$DIST_BIN" | grep -q aarch64 || die "$DIST_BIN is not an aarch64 binary"
+    if [ ! -e "$BACKUP_BIN" ]; then
+        log "backing up installed launcher to $BACKUP_BIN"
+        sudo cp -a "$INSTALL_BIN" "$BACKUP_BIN"
+    fi
+    # Install next to the target and rename so the swap is atomic.
+    sudo install -m 0755 "$DIST_BIN" "$INSTALL_BIN.new"
+    sudo mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
+    log "installed $(sha256sum "$INSTALL_BIN" | cut -c1-12)"
+    schedule_restart
+}
+
+cmd_rollback() {
+    [ -e "$BACKUP_BIN" ] || die "no backup at $BACKUP_BIN"
+    sudo cp -a "$BACKUP_BIN" "$INSTALL_BIN.new"
+    sudo mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
+    log "restored $BACKUP_BIN"
+    schedule_restart
+}
+
+cmd_try() {
+    [ -x "$DIST_BIN" ] || die "no build at $DIST_BIN; run: $0 build"
+    secs=${1:-1800}
+    systemd-run --user --unit=applaunch-dev --collect --on-active="$RESTART_DELAY" \
+        -p WorkingDirectory=/usr/share/APPLaunch \
+        -p RuntimeMaxSec="$secs" \
+        -p ExecStartPre="/usr/bin/systemctl --user stop $SERVICE" \
+        -p ExecStopPost="/usr/bin/systemctl --user start $SERVICE" \
+        "$DIST_BIN" >/dev/null
+    log "dev launcher starts in ${RESTART_DELAY}s for up to ${secs}s"
+    log "stop early: systemctl --user stop applaunch-dev   logs: journalctl --user -u applaunch-dev -f"
+}
+
+cmd_status() {
+    for f in "$INSTALL_BIN" "$BACKUP_BIN" "$DIST_BIN"; do
+        if [ -e "$f" ]; then
+            printf '%-70s %s  %s\n' "$f" "$(sha256sum "$f" | cut -c1-12)" "$(date -r "$f" '+%F %T')"
+        else
+            printf '%-70s (missing)\n' "$f"
+        fi
+    done
+    systemctl --user is-active "$SERVICE" | sed "s/^/$SERVICE: /"
+}
+
+case "${1:-}" in
+    build) cmd_build ;;
+    install) cmd_install ;;
+    rollback) cmd_rollback ;;
+    try) shift; cmd_try "$@" ;;
+    status) cmd_status ;;
+    *) sed -n '5,19p' "$0"; exit 2 ;;
+esac
