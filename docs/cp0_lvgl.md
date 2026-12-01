@@ -251,7 +251,7 @@ int cp0_time_ntp_set(int enable);
 
 ### 进程：`cp0_signal_process_api(args, cb)`
 
-命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。
+命令和参数：`ExecBlocking executable keep_root`、`ExecSwitchable executable keep_root`、`ResumeSuspended pgid`、`KillSuspended pgid`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`ExecSwitchable` 与 `ExecBlocking` 相同，但 Alt+Tab（按下并松开）会暂停（SIGSTOP）应用进程组并保存 framebuffer，data 为 `exited` 或 `suspended <pgid>`；`ResumeSuspended` 恢复 framebuffer、丢弃暂停期间积压的输入并继续运行，返回格式相同；`KillSuspended` 结束已暂停的进程组。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。
 
 ### OS 信息和时间：`cp0_signal_osinfo_api` / `cp0_signal_timedate_api`
 

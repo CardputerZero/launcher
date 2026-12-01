@@ -38,7 +38,7 @@ public:
     {
         try {
         const std::string command = args.empty() ? "" : args.front();
-        if (command == "ExecBlocking") {
+        if (command == "ExecBlocking" || command == "ExecSwitchable") {
             bool keep_root = false;
             const auto *executable = cp0_process_api_contract::argument_at(args, 1);
             const auto *keep_root_text = cp0_process_api_contract::argument_at(args, 2);
