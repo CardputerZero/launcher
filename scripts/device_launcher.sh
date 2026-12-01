@@ -40,6 +40,19 @@ SHIM="$CACHE/toolchain"
 SERVICE=APPLaunch.service
 RESTART_DELAY=${RESTART_DELAY:-5}
 
+# Works as the normal user (uses sudo for system files) or as root, e.g. from
+# the cardputer-optimize toolkit (builds then run as the owning user and the
+# launcher's user systemd instance is reached via runuser).
+if [ "$(id -u)" = 0 ]; then
+    SUDO=
+    TARGET_USER=${APPLAUNCH_USER:-${SUDO_USER:-$(stat -c %U "$REPO")}}
+    TARGET_UID=$(id -u "$TARGET_USER")
+    as_user() { runuser -u "$TARGET_USER" -- env XDG_RUNTIME_DIR="/run/user/$TARGET_UID" "$@"; }
+else
+    SUDO=sudo
+    as_user() { "$@"; }
+fi
+
 log() { printf '[device_launcher] %s\n' "$*"; }
 die() { printf '[device_launcher] error: %s\n' "$*" >&2; exit 1; }
 
@@ -68,6 +81,11 @@ jobs() {
 }
 
 cmd_build() {
+    if [ -z "$SUDO" ]; then
+        # Never leave root-owned build trees in the user's checkout.
+        exec runuser -u "$TARGET_USER" -- env HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)" \
+            XDG_CACHE_HOME= "$0" build
+    fi
     setup_toolchain
     if [ ! -f "$REPO/SDK/SConstruct" ] && [ ! -d "$REPO/SDK/tools" ]; then
         log "initialising SDK submodule"
@@ -85,7 +103,7 @@ cmd_build() {
 }
 
 schedule_restart() {
-    systemd-run --user --collect --on-active="$RESTART_DELAY" \
+    as_user systemd-run --user --collect --on-active="$RESTART_DELAY" \
         /usr/bin/systemctl --user restart "$SERVICE" >/dev/null
     log "launcher restarts in ${RESTART_DELAY}s"
 }
@@ -95,19 +113,19 @@ cmd_install() {
     file "$DIST_BIN" | grep -q aarch64 || die "$DIST_BIN is not an aarch64 binary"
     if [ ! -e "$BACKUP_BIN" ]; then
         log "backing up installed launcher to $BACKUP_BIN"
-        sudo cp -a "$INSTALL_BIN" "$BACKUP_BIN"
+        $SUDO cp -a "$INSTALL_BIN" "$BACKUP_BIN"
     fi
     [ -d "$DIST_RES" ] || die "no resource tree at $DIST_RES; run: $0 build"
     # Install next to the target and rename so the swap is atomic.
-    sudo install -m 0755 "$DIST_BIN" "$INSTALL_BIN.new"
-    sudo mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
+    $SUDO install -m 0755 "$DIST_BIN" "$INSTALL_BIN.new"
+    $SUDO mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
     log "installed binary $(sha256sum "$INSTALL_BIN" | cut -c1-12)"
     install_resources
     schedule_restart
 }
 
 install_resources() {
-    changed=$(sudo env SRC="$DIST_RES" DST="$INSTALL_RES" BK="$RES_BACKUP" sh -eu <<'EOF'
+    changed=$($SUDO env SRC="$DIST_RES" DST="$INSTALL_RES" BK="$RES_BACKUP" sh -eu <<'EOF'
 cd "$SRC"
 mkdir -p "$BK/files"
 touch "$BK/added.list"
@@ -141,7 +159,7 @@ EOF
 
 rollback_resources() {
     [ -d "$RES_BACKUP" ] || return 0
-    sudo env DST="$INSTALL_RES" BK="$RES_BACKUP" sh -eu <<'EOF'
+    $SUDO env DST="$INSTALL_RES" BK="$RES_BACKUP" sh -eu <<'EOF'
 if [ -d "$BK/files" ]; then
     cd "$BK/files"
     find . -type f | while IFS= read -r f; do
@@ -162,8 +180,8 @@ EOF
 
 cmd_rollback() {
     [ -e "$BACKUP_BIN" ] || die "no backup at $BACKUP_BIN"
-    sudo cp -a "$BACKUP_BIN" "$INSTALL_BIN.new"
-    sudo mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
+    $SUDO cp -a "$BACKUP_BIN" "$INSTALL_BIN.new"
+    $SUDO mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
     log "restored $BACKUP_BIN"
     rollback_resources
     schedule_restart
@@ -172,7 +190,7 @@ cmd_rollback() {
 cmd_try() {
     [ -x "$DIST_BIN" ] || die "no build at $DIST_BIN; run: $0 build"
     secs=${1:-1800}
-    systemd-run --user --unit=applaunch-dev --collect --on-active="$RESTART_DELAY" \
+    as_user systemd-run --user --unit=applaunch-dev --collect --on-active="$RESTART_DELAY" \
         -p WorkingDirectory=/usr/share/APPLaunch \
         -p RuntimeMaxSec="$secs" \
         -p ExecStartPre="/usr/bin/systemctl --user stop $SERVICE" \
@@ -195,7 +213,7 @@ cmd_status() {
             "$(find "$RES_BACKUP/files" -type f 2>/dev/null | wc -l)" \
             "$(grep -c . "$RES_BACKUP/added.list" 2>/dev/null || echo 0)"
     fi
-    systemctl --user is-active "$SERVICE" | sed "s/^/$SERVICE: /"
+    as_user systemctl --user is-active "$SERVICE" | sed "s/^/$SERVICE: /"
 }
 
 case "${1:-}" in
