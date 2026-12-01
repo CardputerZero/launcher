@@ -12,9 +12,15 @@
 #   scripts/device_launcher.sh build        # incremental build -> projects/APPLaunch/dist
 #   scripts/device_launcher.sh try [secs]   # run dist build temporarily (default 1800s);
 #                                           # the installed launcher comes back afterwards
-#   scripts/device_launcher.sh install      # back up installed binary, install dist build, restart
-#   scripts/device_launcher.sh rollback     # restore the backed-up binary, restart
+#   scripts/device_launcher.sh install      # install dist binary + resources, restart
+#   scripts/device_launcher.sh rollback     # restore the backed-up originals, restart
 #   scripts/device_launcher.sh status       # show installed/backup/dist binaries
+#
+# install copies projects/APPLaunch/dist/APPLaunch over /usr/share/APPLaunch but
+# never deletes anything there (store apps and packages own files in the same
+# tree). Before a file is first overwritten its original is saved under
+# $RES_BACKUP/files; files that did not exist are listed in added.list so that
+# rollback can remove them again.
 #
 # Restarting the launcher also ends apps it started (zeroterm and anything in
 # it), so restarts are scheduled a few seconds later via systemd-run.
@@ -25,6 +31,9 @@ PROJECT="$REPO/projects/APPLaunch"
 DIST_BIN="$PROJECT/dist/M5CardputerZero-APPLaunch"
 INSTALL_BIN=/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
 BACKUP_BIN="$INSTALL_BIN.orig"
+DIST_RES="$PROJECT/dist/APPLaunch"
+INSTALL_RES=/usr/share/APPLaunch
+RES_BACKUP=/usr/share/APPLaunch.orig-resources
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/applaunch-device-build"
 VENV="$CACHE/venv"
 SHIM="$CACHE/toolchain"
@@ -88,11 +97,67 @@ cmd_install() {
         log "backing up installed launcher to $BACKUP_BIN"
         sudo cp -a "$INSTALL_BIN" "$BACKUP_BIN"
     fi
+    [ -d "$DIST_RES" ] || die "no resource tree at $DIST_RES; run: $0 build"
     # Install next to the target and rename so the swap is atomic.
     sudo install -m 0755 "$DIST_BIN" "$INSTALL_BIN.new"
     sudo mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
-    log "installed $(sha256sum "$INSTALL_BIN" | cut -c1-12)"
+    log "installed binary $(sha256sum "$INSTALL_BIN" | cut -c1-12)"
+    install_resources
     schedule_restart
+}
+
+install_resources() {
+    changed=$(sudo env SRC="$DIST_RES" DST="$INSTALL_RES" BK="$RES_BACKUP" sh -eu <<'EOF'
+cd "$SRC"
+mkdir -p "$BK/files"
+touch "$BK/added.list"
+find . -type f | sort | while IFS= read -r f; do
+    f=${f#./}
+    t="$DST/$f"
+    if [ -e "$t" ]; then
+        cmp -s "$f" "$t" && continue
+        if [ ! -e "$BK/files/$f" ] && ! grep -qxF "$f" "$BK/added.list"; then
+            mkdir -p "$BK/files/$(dirname "$f")"
+            cp -a "$t" "$BK/files/$f"
+        fi
+    elif ! grep -qxF "$f" "$BK/added.list"; then
+        echo "$f" >> "$BK/added.list"
+    fi
+    mkdir -p "$(dirname "$t")"
+    cp --preserve=mode,timestamps "$f" "$t.new"
+    chown root:root "$t.new"
+    mv -f "$t.new" "$t"
+    echo "$f"
+done
+EOF
+)
+    if [ -n "$changed" ]; then
+        printf '%s\n' "$changed" | sed 's/^/[device_launcher]   updated /'
+        log "resources: $(printf '%s\n' "$changed" | wc -l) file(s) updated (originals in $RES_BACKUP)"
+    else
+        log "resources: already up to date"
+    fi
+}
+
+rollback_resources() {
+    [ -d "$RES_BACKUP" ] || return 0
+    sudo env DST="$INSTALL_RES" BK="$RES_BACKUP" sh -eu <<'EOF'
+if [ -d "$BK/files" ]; then
+    cd "$BK/files"
+    find . -type f | while IFS= read -r f; do
+        f=${f#./}
+        cp -a "$f" "$DST/$f.new"
+        mv -f "$DST/$f.new" "$DST/$f"
+    done
+fi
+if [ -f "$BK/added.list" ]; then
+    while IFS= read -r f; do
+        [ -n "$f" ] && rm -f "$DST/$f"
+    done < "$BK/added.list"
+fi
+rm -rf "$BK"
+EOF
+    log "restored original resources"
 }
 
 cmd_rollback() {
@@ -100,6 +165,7 @@ cmd_rollback() {
     sudo cp -a "$BACKUP_BIN" "$INSTALL_BIN.new"
     sudo mv -f "$INSTALL_BIN.new" "$INSTALL_BIN"
     log "restored $BACKUP_BIN"
+    rollback_resources
     schedule_restart
 }
 
@@ -124,6 +190,11 @@ cmd_status() {
             printf '%-70s (missing)\n' "$f"
         fi
     done
+    if [ -d "$RES_BACKUP" ]; then
+        printf 'resource backup: %s file(s) saved, %s file(s) added\n' \
+            "$(find "$RES_BACKUP/files" -type f 2>/dev/null | wc -l)" \
+            "$(grep -c . "$RES_BACKUP/added.list" 2>/dev/null || echo 0)"
+    fi
     systemctl --user is-active "$SERVICE" | sed "s/^/$SERVICE: /"
 }
 
