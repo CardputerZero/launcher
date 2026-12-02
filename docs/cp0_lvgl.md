@@ -204,11 +204,13 @@ int cp0_time_ntp_set(int enable);
 | `SetSystemSoundNames` | 最多 3 个名称 | 重置平台索引音效名 |
 | `RegisterSystemSounds` | 1..32 个名称 | 追加应用音效名 |
 | `SystemSoundPlay` | 索引 0..2 | 播放索引音效 |
-| `SystemSoundSuspend` | 无 | 暂停系统音效队列 |
-| `SystemSoundPrepare` | 无 | 预热系统音效播放器 |
+| `SystemSoundSuspend` | 无 | 请求释放系统音效引擎：队列与播放清空后关闭输出流（锁屏/熄屏省电）；不会打断紧随其后的提示音 |
+| `SystemSoundPrepare` | 无 | 重新打开并预热系统音效播放器（锁屏解除后调用） |
 | `SystemSoundEnable` | 可省略，或 0/1、on/off 等 | data 为当前 0/1 |
 
 `Play` 的无分隔文件名按资源路径解析；`PlayFile` 按原始路径处理。无 callback 时通常使用 `set_callback` 设置的状态回调。播放/录音错误会返回负 code 和说明文本。
+
+系统音效引擎在 `SystemSoundSuspend` 之前、以及队列非空或仍有音效播放时不会释放输出流；只有显式 suspend 后、队列和播放都清空约 10 秒才关闭。锁屏/熄屏时先 `SystemSoundSuspend` 再播放锁屏提示音是受支持的顺序，提示音不会被截断。不要在应用仍在前台时释放引擎：重新打开输出流时 sink/codec 的恢复可能超过预热时间，会吞掉很短的提示音（例如 40ms 的按键音）。
 
 ### PTY：`cp0_signal_pty_api(args, cb)`
 
