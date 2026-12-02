@@ -209,7 +209,8 @@ main/src/main.cpp  main()
   └─ cp0_lvgl_run(options)                # ★ the real main loop
         [ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp  cp0_lvgl_run()]
         lv_init() → cp0_lvgl_init() → setup() → first frame →
-        while: ms = lv_timer_handler(); semaphore wait for ms  → teardown()
+        while: UI lock file check (≤ every 200ms, §6.1) → if locked: wait, skip LVGL;
+               else ms = lv_timer_handler(); semaphore wait min(ms, next lock check)  → teardown()
 ```
 
 - **The main loop is not under `projects/APPLaunch/main/`**; it lives in `ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp`.
@@ -236,6 +237,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | `.desktop` scanning/filtering/limit | `main/ui/desktop_app_loader.cpp` | `launcher_append_desktop_apps` (limit 128, `desktop_app_loader.hpp`) |
 | `.desktop` directory watching | `main/ui/app_directory_watcher.cpp` | `WATCH_POLL_PERIOD_MS` (3000ms) |
 | External app launch / return home | `main/ui/launch.cpp` | `Launch::launch_Exec` (ordering is locked by `tests/test_external_framebuffer_ownership.py`) |
+| UI lock file (outside process takes the screen) | `ext_components/cp0_lvgl/src/cp0_ui_lock.{hpp,cpp}` + `cp0_lvgl_app_runner.cpp`; APPLaunch hook `launcher_ui::set_external_ui_lock` in `main/ui/ui.cpp` | `cp0::ui_lock::poll`, `kPollPeriod` (200ms), `Cp0LvglRunOptions::on_ui_lock`; tested by `ext_components/cp0_lvgl/tests/test_ui_lock.cpp` |
 | Terminal app (PTY) | `main/ui/page_app/ui_app_st_session.cpp` | `pty_open`, `poll_cb`, `stop_pty` |
 | Terminal rendering / escape sequences | `main/ui/page_app/ui_app_st_parser.cpp`, `ui_app_st_renderer.cpp` | parsing and rendering are separated |
 | Terminal key encoding | `main/ui/model/st_key_encoder.cpp` + `tests/test_st_key_encoder.cpp` | — |
@@ -280,6 +282,15 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | **Terminal-style** (CLI, Python, `Terminal=true`) | `Launch::launch_Exec_in_terminal()` + `UISTPage` | goes through `cp0_signal_pty_api`, 30ms polling, ESC long-press to exit |
 
 The framebuffer hand-off order for external apps is **asserted point by point** by `tests/test_external_framebuffer_ownership.py` — read that test before refactoring the code.
+
+A third path hands the screen to a program APPLaunch did **not** start (SSH, systemd, a script): the **UI lock file** `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` (`cp0_file_path("lock_file")`).
+
+- One record per line: `<pid> <starttime>`, where `starttime` is field 22 of `/proc/<pid>/stat` (guards against pid reuse). Writers append while holding `flock(LOCK_EX)` on the file:
+  `st=$(awk '{s=$0; sub(/.*\) /,"",s); split(s,f," "); print f[20]}' /proc/$$/stat); exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock; flock 9; echo "$$ $st" >&9; flock -u 9`
+- `cp0_lvgl_run()` checks the file before each loop iteration, at most every 200ms. While any record names a live process (matching start time, not a zombie, not the runner itself) it skips `lv_timer_handler()` entirely, sets `LVGL_RUN_FLAGE = 0` and clears the key queue. APPLaunch's `on_ui_lock` hook also stops the lock-screen idle timer and detaches the input group.
+- Records of exited processes, mismatched start times, and malformed lines are deleted during the check; an emptied file is **kept**. With no live record the loop resumes and redraws the whole screen.
+- The check never blocks: it is skipped while a writer holds the flock. A missing file means unlocked. There is **no** forced-exit key for a lock holder. macOS has no `/proc`, so the lock never engages there; Windows/Web do not build the runner.
+- Do not reintroduce an unbounded `wait_for_lvgl()` in the runner loop: the loop must wake for the next lock check even when no LVGL timer is due.
 
 ### 6.2 Adding a built-in page (minimal checklist)
 
@@ -499,6 +510,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | Change the emulator | `projects/CardputerZero-Emulator/` | CMake, not SCons |
 | Debug a blank screen / boot failure | `docs/.../11-debugging-and-troubleshooting.md` | `journalctl --user -u APPLaunch.service -f` |
 | Debug an external app that never returns | §6.1 of this file + `tests/test_external_framebuffer_ownership.py` | `main/ui/launch.cpp` |
+| Launcher stops drawing / ignores keys for no visible reason | §6.1 (UI lock file); `cat /tmp/M5CardputerZero-APPLaunch_fcntl.lock` and look for `cp0_lvgl: UI locked` in the log | `ext_components/cp0_lvgl/src/cp0_ui_lock.cpp` |
 
 ---
 

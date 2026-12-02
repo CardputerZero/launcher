@@ -36,12 +36,15 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<void(bool locked)> on_ui_lock;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner は 1 プロセスにつき成功する実行を 1 回だけ許可します。順序は `lv_init`、`after_lvgl_init`、`cp0_lvgl_init`、`after_resource_init`、`setup`、LVGL timer loop、`teardown`、サービス解放です。`setup` が false、例外、または display 作成失敗の場合は 1 を返します。`should_quit` が true になると終了し、`cp0_lvgl_wake()` は次の timer を待つ loop を起こします。
+
+UI ロックファイル: 他のプログラムは `cp0_file_path("lock_file")`（デバイスと SDL では `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）で画面を取得します。各行は `<pid> <starttime>` で、`starttime` は `/proc/<pid>/stat` の 22 番目のフィールドです（pid 再利用の検出用）。書き込み側はファイルの `flock(LOCK_EX)` を保持して 1 行追記します。例: `exec 9>>"$lock"; flock 9; echo "$$ $st" >&9; flock -u 9`。runner は各ループの前に最大 200 ms ごとにファイルを確認します。記載されたプロセスが 1 つでも生存している間（開始時刻が一致し、ゾンビでも runner 自身でもない）、`lv_timer_handler()` を呼ばず、LVGL timer も画面更新も止めます。同時に `LVGL_RUN_FLAGE = 0` にしてキーキューを空にします。終了したプロセスの行、開始時刻が異なる行、不正な行は削除され、空になったファイルは残します。生存エントリがなくなるとループを再開し、`LVGL_RUN_FLAGE` を 1 に戻して画面全体を再描画します。遷移ごとに LVGL スレッドで `on_ui_lock(true/false)` を呼びます。書き込み側が flock を保持している間はその回の確認をスキップし、UI スレッドをブロックしません。ファイルが存在しない場合はロックなしとみなします。Windows と Web バックエンドは非対応です。
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
 

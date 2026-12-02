@@ -33,6 +33,10 @@
 std::unique_ptr<LauncherUiRuntime> home;
 
 namespace launcher_ui {
+namespace {
+bool external_ui_locked = false;
+lv_group_t *external_ui_saved_group = nullptr;
+}
 
 void init()
 {
@@ -56,6 +60,26 @@ void deinit()
     ui_loading::shutdown();
     ui_screensaver_deinit();
     home.reset();
+}
+
+void set_external_ui_lock(bool locked)
+{
+    if (locked == external_ui_locked) return;
+    external_ui_locked = locked;
+    lv_indev_t *indev = lv_indev_get_next(nullptr);
+    if (locked) {
+        // Same hand-off as Launch::launch_Exec: no lock screen and no key focus
+        // while the external process draws.
+        ui_screensaver_set_foreground(0);
+        external_ui_saved_group = indev ? lv_indev_get_group(indev) : nullptr;
+        if (indev) lv_indev_set_group(indev, nullptr);
+        SLOGI("[UI_LOCK] external process owns the screen");
+    } else {
+        if (indev) lv_indev_set_group(indev, external_ui_saved_group);
+        external_ui_saved_group = nullptr;
+        ui_screensaver_set_foreground(1);
+        SLOGI("[UI_LOCK] screen returned to launcher");
+    }
 }
 
 } // namespace launcher_ui
