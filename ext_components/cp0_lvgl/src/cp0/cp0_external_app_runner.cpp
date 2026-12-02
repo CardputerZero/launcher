@@ -36,6 +36,7 @@
 #endif
 
 extern "C" void __attribute__((weak)) keyboard_pause(void) {}
+extern "C" int __attribute__((weak)) cp0_keyboard_vnimed_device(char *, size_t) { return 0; }
 extern "C" void __attribute__((weak)) keyboard_resume(void) {}
 extern "C" void __attribute__((weak)) ui_external_esc_hint(int visible) { (void)visible; }
 
@@ -196,16 +197,27 @@ void wait_for_keys_released(int keyboard_fd)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 
+// vnimed's virtual keyboard: while Vietnamese input is on it has grabbed the
+// real one, so ESC and Alt+Tab arrive here instead.
+int g_vnimed_fd = -1;
+
 int open_keyboard()
 {
     const int fd = open(keyboard_device(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) std::perror("[cp0] open evdev");
+    char path[32];
+    if (g_vnimed_fd >= 0) close(g_vnimed_fd);
+    g_vnimed_fd = -1;
+    if (fd >= 0 && cp0_keyboard_vnimed_device(path, sizeof(path)))
+        g_vnimed_fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     return fd;
 }
 
 void finish_supervision(int keyboard_fd)
 {
     close(keyboard_fd);
+    if (g_vnimed_fd >= 0) close(g_vnimed_fd);
+    g_vnimed_fd = -1;
     keyboard_resume();
     cp0_esc_state_reset();
     std::printf("[cp0] Returned to launcher\n");
@@ -229,7 +241,8 @@ Outcome supervise(pid_t pid, int keyboard_fd, bool switchable)
 
         bool switch_requested = false;
         struct input_event event;
-        while (read(keyboard_fd, &event, sizeof(event)) == static_cast<ssize_t>(sizeof(event))) {
+        for (int source : {keyboard_fd, g_vnimed_fd})
+        while (source >= 0 && read(source, &event, sizeof(event)) == static_cast<ssize_t>(sizeof(event))) {
             if (event.type != EV_KEY) continue;
             if (event.code == KEY_ESC) {
                 if (event.value == 1)

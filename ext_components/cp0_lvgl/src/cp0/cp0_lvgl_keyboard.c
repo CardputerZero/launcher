@@ -24,6 +24,7 @@
 #include <sys/timerfd.h>
 #include <linux/input.h>
 #include <libinput.h>
+#include "vnkeys.h"
 #include <xkbcommon/xkbcommon.h>
 #include <xkbcommon/xkbcommon-compose.h>
 #else
@@ -159,6 +160,42 @@ cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void)
 /* ============================================================
  *  libinput open/close callbacks
  * ============================================================ */
+/* vnimed (system-wide Vietnamese input): -1 not in use, else 0 off, 1 Telex, 2 VNI */
+static atomic_int vnimed_state = -1;
+static struct vnk_dec vnimed_dec;
+
+int cp0_keyboard_vnimed_state(void)
+{
+    return atomic_load_explicit(&vnimed_state, memory_order_acquire);
+}
+
+static int vnimed_read_state(void)
+{
+    char b[16] = "";
+    FILE *f = fopen(VNK_STATE_FILE, "r");
+    if (!f) return 0;
+    if (!fgets(b, sizeof b, f)) b[0] = 0;
+    fclose(f);
+    return !strncmp(b, "telex", 5) ? 1 : !strncmp(b, "vni", 3) ? 2 : 0;
+}
+
+/* the event node of vnimed's virtual keyboard, if it is running */
+static int find_vnimed(char *out, size_t n)
+{
+    for (int i = 0; i < 32; i++) {
+        char p[32], name[128] = "";
+        snprintf(p, sizeof p, "/dev/input/event%d", i);
+        int fd = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (fd < 0) continue;
+        ioctl(fd, EVIOCGNAME(sizeof name - 1), name);
+        close(fd);
+        if (strstr(name, VNK_DEV_NAME)) { snprintf(out, n, "%s", p); return 1; }
+    }
+    return 0;
+}
+
+int cp0_keyboard_vnimed_device(char *out, size_t n) { return find_vnimed(out, n); }
+
 static int open_restricted(const char *path, int flags, void *user_data) {
     (void)user_data;
     int fd = open(path, flags);
@@ -355,6 +392,24 @@ static void repeat_stop(struct kbd_ctx *kc) {
  * ============================================================ */
 static void process_key(struct kbd_ctx *kc, uint32_t code, int pressed)
 {
+    if (vnk_code(code)) {       /* text or state from vnimed */
+        unsigned cp = 0;
+        int r = pressed ? vnk_feed(&vnimed_dec, code, &cp) : 0;
+        if (r == 2) {
+            atomic_store_explicit(&vnimed_state, (int)(cp - VNK_OFF), memory_order_release);
+        } else if (r == 1 && cp >= 0x20) {
+            struct key_item item = {0};
+            item.key_state = KBD_KEY_PRESSED;
+            item.input_context = cp0_keyboard_get_input_context();
+            item.codepoint = cp;
+            item.mods = get_mods(kc->state);
+            (void)cp0_keyboard_utf32_to_utf8(cp, item.utf8, sizeof(item.utf8));
+            snprintf(item.sym_name, sizeof(item.sym_name), "VNK_TEXT");
+            if (kc->repeating) repeat_stop(kc);
+            enqueue_key(&item);
+        }
+        return;
+    }
     recover_stale_fn(kc);
     xkb_keycode_t keycode = code + EVDEV_KEYCODE_OFFSET;
     struct key_item item = {0};
@@ -574,6 +629,11 @@ void *keyboard_read_thread(void *argv) {
     kc.li = libinput_path_create_context(&interface, NULL);
     if (!kc.li) { fprintf(stderr, "failed to create libinput context\n"); goto out; }
 
+    /* vnimed (Vietnamese input) adds a virtual keyboard next to the real one:
+     * both are read. vnimed grabs the real one while it is on, so every key
+     * still arrives exactly once. */
+    char vn_path[32], vn_sysname[16] = "";
+    int vn_live = 0;            /* libinput currently has it (it is dropped while suspended) */
     kc.dev = libinput_path_add_device(kc.li, device_path);
     if (!kc.dev) {
         fprintf(stderr, "Failed to add device %s (root permissions may be required)\n", device_path);
@@ -613,6 +673,24 @@ void *keyboard_read_thread(void *argv) {
             if (errno == EINTR) continue;
             perror("poll"); break;
         }
+        /* pick up vnimed's keyboard when it appears; libinput reports when it goes */
+        static uint64_t next_check;
+        const uint64_t now = monotonic_ms();
+        if (now >= next_check) {
+            next_check = now + 1000;
+            if (vn_sysname[0] && !vn_live) {        /* vnimed went away */
+                vn_sysname[0] = 0;
+                atomic_store_explicit(&vnimed_state, -1, memory_order_release);
+            }
+            if (!vn_sysname[0] && find_vnimed(vn_path, sizeof vn_path) &&
+                libinput_path_add_device(kc.li, vn_path)) {
+                snprintf(vn_sysname, sizeof vn_sysname, "%s", vn_path + strlen("/dev/input/"));
+                vn_live = 1;
+                vnimed_dec.n = 0;
+                atomic_store_explicit(&vnimed_state, vnimed_read_state(), memory_order_release);
+                SLOGI("also reading vnimed keyboard %s", vn_path);
+            }
+        }
         if (pr == 0) continue;
 
         /* keyboard event */
@@ -620,7 +698,14 @@ void *keyboard_read_thread(void *argv) {
             libinput_dispatch(kc.li);
             struct libinput_event *ev;
             while ((ev = libinput_get_event(kc.li)) != NULL) {
-                if (libinput_event_get_type(ev) == LIBINPUT_EVENT_KEYBOARD_KEY) {
+                const enum libinput_event_type type = libinput_event_get_type(ev);
+                if (type == LIBINPUT_EVENT_DEVICE_ADDED || type == LIBINPUT_EVENT_DEVICE_REMOVED) {
+                    /* also sent around libinput_suspend/resume: track by name, never re-add here */
+                    struct libinput_device *d = libinput_event_get_device(ev);
+                    const char *name = d ? libinput_device_get_sysname(d) : NULL;
+                    if (name && vn_sysname[0] && !strcmp(name, vn_sysname))
+                        vn_live = type == LIBINPUT_EVENT_DEVICE_ADDED;
+                } else if (libinput_event_get_type(ev) == LIBINPUT_EVENT_KEYBOARD_KEY) {
                     struct libinput_event_keyboard *kev =
                         libinput_event_get_keyboard_event(ev);
                     uint32_t code = libinput_event_keyboard_get_key(kev);

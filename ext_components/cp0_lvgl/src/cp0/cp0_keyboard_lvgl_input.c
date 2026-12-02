@@ -7,6 +7,7 @@
 #include "cp0_keyboard_lvgl_input.h"
 #include "../cp0_keyboard_queue.h"
 #include "../cp0_keyboard_input_lifecycle.h"
+#include "cp0_keyboard_ime.h"
 
 #include "input_keys.h"
 #include "keyboard_input.h"
@@ -94,7 +95,11 @@ static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = LV_INDEV_STATE_RELEASED;
     data->continue_reading = false;
 
-    struct key_item *item = cp0_keyboard_queue_pop();
+    cp0_ime_update_indicator();
+    /* Vietnamese input: keys it rewrote come back as synthetic items first */
+    struct key_item *item = cp0_ime_pop();
+    const int synthetic = item != NULL;
+    if (!item) item = cp0_keyboard_queue_pop();
     if (item) {
         const int intercept = lvgl_keypad_intercept;
 
@@ -114,7 +119,15 @@ static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
               item->key_code, kbd_state_name(item->key_state), item->sym_name,
               utf8_debug, item->codepoint, (void *)lv_screen_active());
 
-        int swallowed = ui_screensaver_filter_key(item);
+        int swallowed = synthetic ? 0 : ui_screensaver_filter_key(item);
+        if (!swallowed && !synthetic && cp0_ime_filter(item)) {
+            free(item);
+            item = cp0_ime_pop();
+            if (!item) {
+                data->continue_reading = cp0_keyboard_queue_has_data() || cp0_ime_pending();
+                return;
+            }
+        }
         if (!swallowed && key_filter)
             swallowed = key_filter(item);
         if (!swallowed) {
@@ -135,7 +148,7 @@ static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
                     data->state = (lv_indev_state_t)item->key_state;
             }
         }
-        data->continue_reading = cp0_keyboard_queue_has_data();
+        data->continue_reading = cp0_keyboard_queue_has_data() || cp0_ime_pending();
         free(item);
     }
 }
@@ -143,7 +156,7 @@ static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
 void cp0_keyboard_dispatch_pending(void)
 {
     lv_indev_t *indev = keypad_lifecycle.handle;
-    if (indev && cp0_keyboard_queue_has_data())
+    if (indev && (cp0_keyboard_queue_has_data() || cp0_ime_pending()))
         lv_indev_read(indev);
 }
 
