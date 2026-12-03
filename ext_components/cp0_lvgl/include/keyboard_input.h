@@ -71,6 +71,8 @@ void cp0_keyboard_set_lvgl_keypad_intercept(int intercept);
 int cp0_keyboard_get_lvgl_keypad_intercept(void);
 void cp0_keyboard_set_input_context(cp0_keyboard_input_context_t context);
 cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void);
+/* vnimed (system-wide Vietnamese input): -1 not in use, else 0 off, 1 Telex, 2 VNI */
+int cp0_keyboard_vnimed_state(void);
 const char *kbd_state_name(int state);
 void kbd_dump_keymap_table(void);
 #ifdef __cplusplus

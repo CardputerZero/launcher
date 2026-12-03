@@ -99,6 +99,9 @@ file dist/M5CardputerZero-APPLaunch            # expect ARM aarch64
 sh projects/APPLaunch/tests/run_tests.sh          # 42 C++ + 17 Python contracts
 sh ext_components/cp0_lvgl/tests/run_tests.sh     # 81 C++
 
+# 2b. Building ON the device itself (no dev headers, no apt): cross profile + native gcc
+scripts/device_launcher.sh build      # then: try [secs] | install | rollback | status
+
 # 4. Build the .deb (**does not compile anything** — packages the existing dist/)
 python3 scripts/debian_packager.py
 
@@ -253,6 +256,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | ESC long-press to return home | `main/ui/esc_hold_hint_controller.cpp` | `handle`, `poll` |
 | Hang watchdog | `main/ui/esc_ui_watchdog.{h,cpp}` | `ESC_UI_RECOVERY_DELAY_MS` (exit code 75) |
 | Global keyboard shortcuts | `main/ui/model/global_hint_policy.cpp` + `ui_global_hint.cpp` | `action_for` |
+| Alt+Tab app switcher (keep apps running) | `main/ui/launch.cpp` (`RunningApp`, `key_filter_cb`) + `ui_app_switcher.cpp` + `model/app_switcher_model.cpp`; external apps are SIGSTOPped by `ext_components/cp0_lvgl/src/cp0/cp0_external_app_runner.cpp` | `ExecSwitchable` / `ResumeSuspended` / `KillSuspended` |
 | Volume/brightness stepping and persistence | `main/ui/launcher_media_controls.cpp` + `model/setup_value_policy.hpp` | — |
 | Volume/brightness OSD | `main/ui/launcher_media_osd.cpp` | `model/launcher_media_model.hpp` |
 | Toast styling | `main/ui/launcher_toast.cpp` | `kShowDurationMs` |
@@ -275,7 +279,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 
 | Type | Entry point | Behavior |
 | --- | --- | --- |
-| **External executable** (`.desktop`, `Exec`) | `Launch::launch_Exec()` | `cp0_signal_process_api({"ExecBlocking", ...})` — **blocking**; meanwhile `lv_timer_enable(false)` and the child process owns the framebuffer. **Do not** create timers / toasts / threads inside that window |
+| **External executable** (`.desktop`, `Exec`) | `Launch::launch_Exec()` | `Launch::run_external()` → `cp0_signal_process_api({"ExecSwitchable", ...})` — **blocking** until the app exits or Alt+Tab suspends it; meanwhile `lv_timer_enable(false)` and the child process owns the framebuffer. **Do not** create timers / toasts / threads inside that window |
 | **Terminal-style** (CLI, Python, `Terminal=true`) | `Launch::launch_Exec_in_terminal()` + `UISTPage` | goes through `cp0_signal_pty_api`, 30ms polling, ESC long-press to exit |
 
 The framebuffer hand-off order for external apps is **asserted point by point** by `tests/test_external_framebuffer_ownership.py` — read that test before refactoring the code.

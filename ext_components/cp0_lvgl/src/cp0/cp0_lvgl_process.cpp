@@ -48,6 +48,30 @@ public:
             report(callback,
                    cp0_external_app_runner::run(exec_path->c_str(), keep_root),
                    "");
+        } else if (cmd == "ExecSwitchable") {
+            bool keep_root = false;
+            const auto *exec_path = cp0_process_api_contract::argument_at(arg, 1);
+            const auto *keep_root_text = cp0_process_api_contract::argument_at(arg, 2);
+            if (!cp0_process_api_contract::has_exact_arguments(arg, 3) || !exec_path ||
+                exec_path->empty() || !keep_root_text ||
+                !cp0_process_api_contract::parse_bool(*keep_root_text, keep_root))
+                return invalid(callback);
+            report_outcome(callback,
+                           cp0_external_app_runner::run_switchable(exec_path->c_str(), keep_root));
+        } else if (cmd == "ResumeSuspended") {
+            int pgid = 0;
+            const auto *text = cp0_process_api_contract::argument_at(arg, 1);
+            if (!cp0_process_api_contract::has_exact_arguments(arg, 2) || !text ||
+                !cp0_process_api_contract::parse_pid(*text, pgid))
+                return invalid(callback);
+            report_outcome(callback, cp0_external_app_runner::resume(pgid));
+        } else if (cmd == "KillSuspended") {
+            int pgid = 0;
+            const auto *text = cp0_process_api_contract::argument_at(arg, 1);
+            if (!cp0_process_api_contract::has_exact_arguments(arg, 2) || !text ||
+                !cp0_process_api_contract::parse_pid(*text, pgid))
+                return invalid(callback);
+            report(callback, cp0_external_app_runner::terminate(pgid), "");
         } else if (cmd == "Spawn") {
             bool keep_root = false;
             const auto *exec_path = cp0_process_api_contract::argument_at(arg, 1);
@@ -175,6 +199,14 @@ private:
     static void report(callback_t callback, int code, const std::string &data)
     {
         cp0_process_api_contract::invoke_callback_safely(callback, code, data);
+    }
+
+    static void report_outcome(callback_t callback, const cp0_external_app_runner::Outcome &outcome)
+    {
+        if (outcome.suspended)
+            report(callback, 0, "suspended " + std::to_string(outcome.pgid));
+        else
+            report(callback, outcome.exit_code, "exited");
     }
 
     static void invalid(const callback_t &callback)

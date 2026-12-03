@@ -113,7 +113,7 @@ Wi-Fi のコマンドは `Status`、`Scan [0..32]`、`Connect ssid [password]`�
 
 Settings のコマンドは `BacklightRead`、`BacklightMax`、`BacklightWrite value`、`Log topic message`、`TimeStr`、`GpioSet name 0|1`、`GpioGet name`。GPIO 名は `GROVE5V`/`extport_usb`、`EXT5V`/`extport_5vout`、`BACKLIGHT` です。
 
-Process のコマンドは `ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、legacy の `RunSudo`、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。OS 情報と timedate は同じ service で、network/account 情報、`TimeSet`、`LocalTime`、`RandomU32`、`NtpGet`、`NtpSet`、背景更新を処理します。
+Process のコマンドは `ExecBlocking executable keep_root`、`ExecSwitchable executable keep_root`、`ResumeSuspended pgid`、`KillSuspended pgid`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、legacy の `RunSudo`、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`ExecSwitchable` は `ExecBlocking` と同じですが、Alt+Tab（押して離す）でアプリのプロセスグループを停止（SIGSTOP）し framebuffer を保存します。data は `exited` または `suspended <pgid>`。`ResumeSuspended` は framebuffer を復元し、停止中に溜まった入力を破棄して再開し、同じ形式で応答します。`KillSuspended` は停止中のグループを終了します。OS 情報と timedate は同じ service で、network/account 情報、`TimeSet`、`LocalTime`、`RandomU32`、`NtpGet`、`NtpSet`、背景更新を処理します。
 
 ### Battery、screenshot、camera、soundcard
 
