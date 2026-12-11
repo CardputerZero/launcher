@@ -156,6 +156,11 @@ void launcher_append_desktop_apps(std::list<app> &apps)
                 std::fprintf(stderr, "applications_load: skip %s (missing Name or Exec)\n", path.c_str());
                 continue;
             }
+            if (launcher_builtin_app_label_is_reserved(entry->name)) {
+                std::fprintf(stderr, "applications_load: skip %s (shadows built-in app label)\n",
+                             path.c_str());
+                continue;
+            }
 
             int safe_code = -1;
             std::string unsafe_reason;

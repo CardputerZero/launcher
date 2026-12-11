@@ -21,3 +21,6 @@ bool launcher_builtin_desktop_app_is_managed(std::string_view label) noexcept;
 // packages.  This is used together with the desktop entry identity so a
 // user-installed app with a matching display name is not treated as built-in.
 bool launcher_builtin_desktop_filename_is_managed(std::string_view filename) noexcept;
+
+// Returns true when the label belongs to an APPLaunch built-in application.
+bool launcher_builtin_app_label_is_reserved(std::string_view label) noexcept;
