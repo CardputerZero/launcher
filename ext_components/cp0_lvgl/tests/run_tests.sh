@@ -100,6 +100,7 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
     -I"$root/include" -I"$root/../../SDK/github_source/eventpp/include" \
     "$root/src/cp0/cp0_network_policy.cpp" \
     "$root/src/cp0_network_api_contract.cpp" \
+    "$root/src/cp0_status_pause.c" \
     "$root/tests/test_wifi_connection.cpp" -o "$binary"
 "$binary"
 

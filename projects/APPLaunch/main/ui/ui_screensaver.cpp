@@ -8,6 +8,7 @@
 #include "ui_low_battery.h"
 
 #include "cp0_lvgl_app.h"
+#include "cp0_lvgl_app_runner.hpp"
 #include "cp0_enum_cast.h"
 #include "cp0_status_pause.h"
 #include "hal_lvgl_bsp.h"
@@ -315,13 +316,14 @@ void deep_sleep_enter() noexcept
     if (s_deep_asleep) return;
     try {
         if (cp0_panel_fb_blank(1) != 0)
-            SLOGW("[POWER] panel blank failed; staying on the backlit-dark stage");
+            SLOGW("[POWER] panel blank failed; continuing with the idle stage");
         if (cp0_cpufreq_powersave_set(1) != 0)
             SLOGW("[POWER] cpufreq powersave unavailable");
     } catch (...) {
     }
     s_deep_asleep = true;
     lv_timer_enable(false);
+    cp0_lvgl_set_idle(true);
 }
 
 /* Reverse of deep_sleep_enter(); idempotent, called from every exit path. */
@@ -329,6 +331,7 @@ void deep_sleep_exit() noexcept
 {
     if (!s_deep_asleep) return;
     s_deep_asleep = false;
+    cp0_lvgl_set_idle(false);
     lv_timer_enable(true);
     try {
         (void)cp0_cpufreq_powersave_set(0);
@@ -355,9 +358,9 @@ void suspend_screen_off_backlight() noexcept
 
 void release_screen_off_backlight() noexcept
 {
+    deep_sleep_exit();
     if (s_screen_off_backlight_raw < 0) return;
     /* Waking the panel comes first so the restored frame lands on a lit panel. */
-    deep_sleep_exit();
     const int raw = s_screen_off_backlight_raw;
     /* Clear first so a throwing backend cannot latch the panel dark. */
     s_screen_off_backlight_raw = -1;

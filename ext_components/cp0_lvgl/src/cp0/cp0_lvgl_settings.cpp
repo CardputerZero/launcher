@@ -613,10 +613,17 @@ extern "C" int cp0_status_led_suspend(void)
         !read_int_node(brightness_path.c_str(), brightness))
         return -1;
     g_status_led_trigger = active_trigger_token(trigger_list);
-    g_status_led_brightness = brightness > 0 ? brightness : 0;
-    if (!write_text_node(trigger_path.c_str(), "none") ||
-        !write_text_node(brightness_path.c_str(), "0"))
+    if (g_status_led_trigger.empty())
         return -1;
+    g_status_led_brightness = brightness > 0 ? brightness : 0;
+    if (!write_text_node(trigger_path.c_str(), "none"))
+        return -1;
+    if (!write_text_node(brightness_path.c_str(), "0")) {
+        (void)write_text_node(trigger_path.c_str(), g_status_led_trigger.c_str());
+        g_status_led_trigger.clear();
+        g_status_led_brightness = 0;
+        return -1;
+    }
     g_status_led_suspended = true;
     return 0;
 }

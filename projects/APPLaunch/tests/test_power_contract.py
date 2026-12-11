@@ -30,7 +30,9 @@ PACKAGER = (ROOT / "../../scripts/debian_packager.py").read_text()
 # network worker.
 assert "void cp0_status_pause_set(int paused);" in PAUSE_HEADER
 assert "int cp0_status_pause_get(void);" in PAUSE_HEADER
-assert "static volatile int s_status_pause" in PAUSE_IMPL
+assert "static int s_status_pause" in PAUSE_IMPL
+assert "__atomic_store_n" in PAUSE_IMPL
+assert "__atomic_load_n" in PAUSE_IMPL
 
 # The top bar's per-second clock, the 5 s status poll and battery events all
 # stand down while the panel is dark; each callback gates before touching
@@ -67,6 +69,17 @@ assert "active_trigger_token" in SETTINGS_DEVICE
 assert '"/sys/class/leds/ACT"' in SETTINGS_DEVICE
 assert "FB_BLANK_POWERDOWN" in SETTINGS_DEVICE
 assert "FB_BLANK_UNBLANK" in SETTINGS_DEVICE
+assert "g_status_led_trigger.c_str()" in SETTINGS_DEVICE
+
+# The runner has an explicit idle state so lv_timer_enable(false) does not
+# make lv_timer_handler() spin at 1 ms.
+RUNNER_HEADER = (PLATFORM / "include/cp0_lvgl_app_runner.hpp").read_text()
+RUNNER = (PLATFORM / "src/cp0_lvgl_app_runner.cpp").read_text()
+LAUNCHER = (ROOT / "main/ui/ui_screensaver.cpp").read_text()
+assert "void cp0_lvgl_set_idle(bool idle);" in RUNNER_HEADER
+assert "runner_idle.load" in RUNNER
+assert "cp0_lvgl_set_idle(true);" in LAUNCHER
+assert "cp0_lvgl_set_idle(false);" in LAUNCHER
 
 # The package ships the tmpfiles rule granting the gpio group write access to
 # the staged nodes, mirroring the image's cardputerzero-leds.conf, and the
