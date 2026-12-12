@@ -12,19 +12,22 @@
 
 #include "cp0_runner_contract.hpp"
 #include "cp0_runner_shutdown.hpp"
+#include "cp0_keyboard_queue.h"
+#include "cp0_ui_lock.hpp"
 #include "hal_lvgl_bsp.h"
 
 #if !defined(HAL_PLATFORM_SDL)
 #include "cp0/cp0_keyboard_lvgl_input.h"
-#include "cp0_keyboard_queue.h"
 #include <atomic>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cerrno>
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
+#include <string>
 #if !defined(__APPLE__)
 #include <semaphore.h>
 #endif
@@ -99,22 +102,6 @@ void wait_for_lvgl(uint32_t milliseconds)
 #endif
 }
 
-void wait_for_lvgl()
-{
-#if defined(__APPLE__)
-    std::unique_lock<std::mutex> lock(runner_mutex);
-    lvgl_wake.wait(lock, [] {
-        return pending_wakes != 0 || !semaphore_ready;
-    });
-    if (pending_wakes != 0) --pending_wakes;
-#else
-    int result;
-    do {
-        result = sem_wait(&lvgl_sem);
-    } while (result != 0 && errno == EINTR);
-#endif
-}
-
 void stop_audio() noexcept
 {
 #ifdef CONFIG_CP0_LVGL_INIT_AUDIO
@@ -149,6 +136,59 @@ void stop_rpc() noexcept
     deinit_rpc();
 #endif
 }
+
+class UiLockGate
+{
+public:
+    explicit UiLockGate(std::function<void(bool)> callback) : callback_(std::move(callback)) {}
+
+    // Returns true while an external process owns the screen.
+    bool update()
+    {
+        const auto now = cp0::ui_lock::PollGate::clock::now();
+        if (!gate_.due(now)) return locked_;
+        if (path_.empty()) path_ = cp0_file_path("lock_file");
+        const auto result = cp0::ui_lock::poll(path_);
+        if (result.skipped || result.locked == locked_) return locked_;
+
+        locked_ = result.locked;
+        if (locked_) {
+            std::fprintf(stderr, "cp0_lvgl: UI locked by %s, LVGL loop paused\n", path_.c_str());
+            notify(true);
+            LVGL_RUN_FLAGE = 0;
+            cp0_keyboard_queue_clear();
+        } else {
+            std::fprintf(stderr, "cp0_lvgl: UI lock released, LVGL loop resumed\n");
+            cp0_keyboard_queue_clear();
+            LVGL_RUN_FLAGE = 1;
+            notify(false);
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(nullptr);
+        }
+        return locked_;
+    }
+
+    uint32_t wait_ms() const
+    {
+        return std::max<uint32_t>(1, gate_.wait_ms(cp0::ui_lock::PollGate::clock::now()));
+    }
+
+private:
+    void notify(bool locked)
+    {
+        if (!callback_) return;
+        try {
+            callback_(locked);
+        } catch (...) {
+            std::fprintf(stderr, "cp0_lvgl: on_ui_lock threw an exception\n");
+        }
+    }
+
+    std::function<void(bool)> callback_;
+    cp0::ui_lock::PollGate gate_;
+    std::string path_;
+    bool locked_ = false;
+};
 
 } // namespace
 
@@ -245,7 +285,13 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
         }
 #endif
 
+        UiLockGate ui_lock(std::move(options.on_ui_lock));
         while (!options.should_quit || !options.should_quit()) {
+            if (ui_lock.update()) {
+                // Another process owns the framebuffer: run no timers and flush nothing.
+                wait_for_lvgl(ui_lock.wait_ms());
+                continue;
+            }
 #if !defined(HAL_PLATFORM_SDL)
             if (options.wake_on_keyboard_input &&
                 keyboard_pending.exchange(false, std::memory_order_acquire))
@@ -254,10 +300,11 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
             uint32_t milliseconds = lv_timer_handler();
             if (options.should_quit && options.should_quit())
                 break;
+            // Wake for the next lock-file check even when no LVGL timer is due.
             if (milliseconds == LV_NO_TIMER_READY)
-                wait_for_lvgl();
+                wait_for_lvgl(ui_lock.wait_ms());
             else
-                wait_for_lvgl(milliseconds);
+                wait_for_lvgl(std::min(milliseconds, ui_lock.wait_ms()));
         }
 
         return cleanup(true) ? 1 : 0;

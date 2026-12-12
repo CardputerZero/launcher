@@ -83,6 +83,8 @@ inline const cp0_battery_info_t *battery_info(lv_event_t *event)
 
 void init();
 void deinit();
+// An external process took (true) or released (false) the screen via the UI lock file.
+void set_external_ui_lock(bool locked);
 const lv_font_t *carousel_title_font();
 }
 

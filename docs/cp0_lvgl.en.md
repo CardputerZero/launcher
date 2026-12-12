@@ -36,12 +36,15 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<void(bool locked)> on_ui_lock;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 The runner supports one successful run per process. Its order is `lv_init`, `after_lvgl_init`, `cp0_lvgl_init`, `after_resource_init`, `setup`, the LVGL timer loop, `teardown`, and service cleanup. A false `setup`, an exception, or a missing display returns 1. `should_quit` ends the loop; `cp0_lvgl_wake()` wakes a loop waiting for the next LVGL timer.
+
+UI lock file: another program takes the screen through `cp0_file_path("lock_file")` (`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` on the device and SDL). Each line is `<pid> <starttime>`, where `starttime` is field 22 of `/proc/<pid>/stat` and detects pid reuse. Writers append one line while holding `flock(LOCK_EX)` on the file, for example `exec 9>>"$lock"; flock 9; echo "$$ $st" >&9; flock -u 9`. Before each loop iteration the runner checks the file at most every 200 ms. While any listed process is alive (same start time, not a zombie, not the runner itself), it skips `lv_timer_handler()`, so no LVGL timer runs and nothing is flushed; it also sets `LVGL_RUN_FLAGE = 0` and clears the key queue. Lines of exited processes, lines with a different start time, and malformed lines are removed; an emptied file is kept. When no live entry remains, the loop resumes, `LVGL_RUN_FLAGE` returns to 1, and the screen is redrawn. `on_ui_lock(true/false)` runs on the LVGL thread on each transition. A check is skipped, without blocking the UI thread, while a writer holds the flock; a missing file means unlocked. Windows and Web backends do not support it.
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
 

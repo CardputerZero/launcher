@@ -210,6 +210,11 @@ Initialize the lock screen after `launcher_ui::init()` and deinitialize it in
 `ui_screensaver_set_foreground(0)` before handing off input/timers to an external
 process and `ui_screensaver_set_foreground(1)` after restoring home. This clears
 the lock and restarts the idle interval; it does not resume a previous lock state.
+`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`, wired to
+`Cp0LvglRunOptions::on_ui_lock` in `main/src/main.cpp`) makes the same calls when an
+outside process takes and releases the screen through the UI lock file
+`/tmp/M5CardputerZero-APPLaunch_fcntl.lock`; it also detaches and restores the
+keypad input group. See §6.1 of the root `AGENTS.md` for the file protocol.
 
 `settings/settings_screen_timeout_page.*` implements Screen -> DarkTime.
 It reads and saves `dark_time` through `GetInt`, `SetInt`, and `Save`, with

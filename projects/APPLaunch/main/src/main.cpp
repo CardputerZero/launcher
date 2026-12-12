@@ -43,5 +43,6 @@ int main(void)
         return true;
     };
     options.teardown = []() { launcher_ui::deinit(); };
+    options.on_ui_lock = [](bool locked) { launcher_ui::set_external_ui_lock(locked); };
     return cp0_lvgl_run(std::move(options));
 }

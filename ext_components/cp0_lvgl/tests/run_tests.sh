@@ -475,3 +475,8 @@ TSAN_OPTIONS="halt_on_error=1" "$binary"
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/include" "$root/tests/test_keyboard_input_context.cpp" -o "$binary"
 "$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+    -I"$root/src" "$root/src/cp0_ui_lock.cpp" \
+    "$root/tests/test_ui_lock.cpp" -o "$binary"
+"$binary"

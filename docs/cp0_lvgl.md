@@ -40,12 +40,24 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<void(bool locked)> on_ui_lock;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> `after_lvgl_init` -> `cp0_lvgl_init` -> `after_resource_init` -> `setup` -> LVGL timer loop -> `teardown` -> 服务释放。`setup` 返回 false 会触发清理并返回 1；回调抛异常也返回 1。`should_quit` 返回 true 时退出主循环。后台线程或外部事件需要唤醒等待中的 LVGL loop 时调用 `cp0_lvgl_wake()`。
+
+#### UI 文件锁
+
+其他程序可以通过锁文件 `cp0_file_path("lock_file")`（设备和 SDL 上为 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）接管屏幕。文件每行一条记录 `<pid> <starttime>`，`starttime` 是 `/proc/<pid>/stat` 的第 22 个字段，用来识别 pid 复用。写入方必须持有该文件的 `flock(LOCK_EX)` 再追加一行，例如：
+
+```sh
+st=$(awk '{s=$0; sub(/.*\) /,"",s); split(s,f," "); print f[20]}' /proc/$$/stat)
+exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock; flock 9; echo "$$ $st" >&9; flock -u 9
+```
+
+runner 每轮循环开始前检查锁文件，最多每 200 ms 一次。只要有一条记录的进程存在（且启动时间一致，不是僵尸进程，也不是 runner 自己），就停止调用 `lv_timer_handler()`，不运行 LVGL timer，也不刷屏，同时 `LVGL_RUN_FLAGE = 0` 并清空按键队列。进程已退出或启动时间不一致的行、非法行在检查时被删除；全部删除后保留空文件。没有存活记录时恢复循环，置 `LVGL_RUN_FLAGE = 1`，整屏重绘。进入和退出锁定时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件被写入方占用时本次检查跳过，不阻塞 UI 线程；文件不存在视为未锁定。Windows 和 Web 后端不支持。
 
 ### 页面
 
