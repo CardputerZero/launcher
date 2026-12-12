@@ -37,6 +37,7 @@ bool brightness_config_missing = false;
 bool backlight_write_failed = false;
 int config_writes = 0;
 bool sink_muted = true;
+bool volume_write_failed       = false;
 int mute_toggles = 0;
 std::vector<std::string> audio_commands;
 
@@ -84,6 +85,10 @@ int main()
             } else if (command == "VolumeRead") {
                 reply(callback, 0, std::to_string(sink_volume));
             } else if (command == "VolumeWrite") {
+                if (volume_write_failed) {
+                    reply(callback, -1, "write failed");
+                    return;
+                }
                 assert(arguments.size() == 2);
                 sink_volume = std::stoi(*std::next(arguments.begin()));
                 reply(callback, 0, std::to_string(sink_volume));
@@ -167,8 +172,8 @@ int main()
     assert(audio_commands[0] == "VolumeRead");
     assert(audio_commands[1] == "VolumeRead");
     assert(audio_commands[2] == "MuteRead");
-    assert(audio_commands[3] == "MuteToggle");
-    assert(audio_commands[4] == "VolumeWrite");
+    assert(audio_commands[3] == "VolumeWrite");
+    assert(audio_commands[4] == "MuteToggle");
 
     // An external mixer change does not reach the shortcut until something
     // publishes it (the Settings read or a write does).
@@ -280,6 +285,26 @@ int main()
     assert(backlight_value == 0);
     backlight_write_failed = false;
     assert(config_writes == previous_config_writes);
+
+    launcher_media_controls::update_cached_volume(50);
+    sink_volume                           = 50;
+    sink_muted                            = true;
+    volume_write_failed                   = true;
+    const int toggles_before_failed_write = mute_toggles;
+    assert(launcher_media_controls::adjust_volume(-10) == 50);
+    assert(sink_muted);
+    assert(mute_toggles == toggles_before_failed_write);
+    volume_write_failed = false;
+
+    launcher_media_controls::update_cached_volume(100);
+    sink_volume                           = 100;
+    sink_muted                            = true;
+    const int toggles_before_limit        = mute_toggles;
+    const std::size_t writes_before_limit = count_commands("VolumeWrite");
+    assert(launcher_media_controls::adjust_volume(10) == 100);
+    assert(sink_muted);
+    assert(mute_toggles == toggles_before_limit);
+    assert(count_commands("VolumeWrite") == writes_before_limit);
 
     return 0;
 }
