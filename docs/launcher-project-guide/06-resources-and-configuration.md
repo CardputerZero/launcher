@@ -308,9 +308,10 @@ These entries come from `BUILTIN_APPS[]` in `projects/APPLaunch/main/ui/builtin_
 | `volume` | `UISetupPage`, `commount.cpp` | System volume; restored at startup and written by the settings page |
 | `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | Idle lock timeout: `0/10/30/60/120/180/300` seconds, default `30`; `0` disables automatic locking only |
 | `bt_named_only` | Bluetooth settings | Whether to show only named Bluetooth devices; defaults to `1` |
+| `bt_power` | Bluetooth settings, `launcher_bluetooth_power.cpp` | Persisted adapter power choice (`0/1`); written by the settings page and re-applied after startup, leaving BlueZ's default power-on alone when absent |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | User configuration for dropping privileges in external processes / PTY commands |
 
-`extport_usb` and `extport_5vout` are GPIO names passed to `cp0_signal_settings_api`, not configuration-file keys.
+`extport_usb` and `extport_5vout` are GPIO names for `cp0_signal_settings_api` (aliases of `GROVE5V` and `EXT5V`), not configuration-file keys. The ExtPort Ext 5V / Grove 5V switches are not persisted: `init_lvgl_saved_settings()` drives both outputs off on every startup.
 
 ### 7.3 Temporary Business Inputs
 

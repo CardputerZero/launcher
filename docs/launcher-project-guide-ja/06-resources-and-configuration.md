@@ -295,9 +295,10 @@ cp0_signal_config_api({"Save"}, save_callback);
 | `volume` | `UISetupPage`, `commount.cpp` | システム音量。起動時に復元され、設定ページから書き込まれる |
 | `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | 自動ロックまでの待機時間：`0/10/30/60/120/180/300` 秒、既定値 `30`。`0` は自動ロックだけを無効にする |
 | `bt_named_only` | Bluetooth 設定 | 名前のある Bluetooth デバイスだけを表示するか。既定値は `1` |
+| `bt_power` | Bluetooth 設定、`launcher_bluetooth_power.cpp` | アダプタ電源の選択を永続化する値（`0/1`）。設定ページが書き込み、起動後に再適用する。未設定時は BlueZ の既定の電源投入動作をそのまま使う |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | 外部プロセス / PTY コマンドで権限を下げる際のユーザー設定 |
 
-`extport_usb` と `extport_5vout` は `cp0_signal_settings_api` に渡す GPIO 名であり、設定ファイルの key ではありません。
+`extport_usb` と `extport_5vout` は `cp0_signal_settings_api` の GPIO 名（`GROVE5V`、`EXT5V` の別名）であり、設定ファイルの key ではありません。ExtPort の Ext 5V / Grove 5V スイッチは永続化されません。`init_lvgl_saved_settings()` は起動のたびに両方の出力をオフにします。
 
 ### 7.3 一時的な業務入力
 

@@ -10,6 +10,7 @@
 // Project name: zero
 
 #include "ui.h"
+#include "launcher_bluetooth_power.h"
 #include "launcher_media_controls.h"
 #include "launcher_ui_app_page.hpp"
 #include "ui_low_battery.h"
@@ -48,12 +49,14 @@ void init()
     cp0_keyboard_set_global_key_handler(ui_global_hint::on_key);
     home = std::make_unique<LauncherUiRuntime>();
     home->start();
+    launcher_bluetooth_power::restore_startup_power();
     launcher_battery_ui::init_warning();
 }
 
 void deinit()
 {
     cp0_keyboard_set_global_key_handler(nullptr);
+    launcher_bluetooth_power::stop_restore();
     launcher_media_controls::stop_volume_cache();
     ui_global_hint::shutdown();
     launcher_battery_ui::shutdown_warning();
