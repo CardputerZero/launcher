@@ -9,6 +9,7 @@ python3 "$test_root/test_carousel_border_contract.py"
 python3 "$test_root/test_external_framebuffer_ownership.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
+python3 "$test_root/test_settings_persistence_contract.py"
 python3 "$test_root/test_settings_wifi_enable_copy_contract.py"
 python3 "$test_root/test_settings_wifi_signal_contract.py"
 python3 "$test_root/test_settings_ethernet_layout_contract.py"
@@ -139,6 +140,18 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$settings_ui_root/settings_boot_action_policy.cpp" \
     -o "$build_dir/test_settings_models"
 "$build_dir/test_settings_models"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_bluetooth_power_restore.cpp" \
+    -o "$build_dir/test_bluetooth_power_restore"
+"$build_dir/test_bluetooth_power_restore"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$settings_ui_root" \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/github_source/eventpp/include" \
+    "$test_root/test_settings_extport.cpp" \
+    "$settings_ui_root/settings_extport.cpp" \
+    -o "$build_dir/test_settings_extport"
+"$build_dir/test_settings_extport"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_settings_wifi_signal.cpp" \
     -o "$build_dir/test_settings_wifi_signal"

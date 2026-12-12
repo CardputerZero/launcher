@@ -28,6 +28,7 @@
 #include "settings_wifi_page.hpp"
 #include "settings_tree_types.hpp"
 #include "settings_extport.hpp"
+#include "../model/bluetooth_power_restore.hpp"
 #include "../model/setup_value_policy.hpp"
 
 #include <atomic>
@@ -424,6 +425,48 @@ bool save_bluetooth_config()
     return succeeded;
 }
 
+int read_bluetooth_power_config(int fallback)
+{
+    int value = fallback;
+    try {
+        cp0_signal_config_api(
+            {"GetInt", launcher_bluetooth_power::kConfigKey, std::to_string(fallback)},
+            [&](int code, std::string data) {
+                int parsed        = 0;
+                const char *begin = data.data();
+                const char *end   = begin + data.size();
+                const auto result = std::from_chars(begin, end, parsed);
+                if (code == 0 && result.ec == std::errc{} && result.ptr == end &&
+                    (parsed == 0 || parsed == 1))
+                    value = parsed != 0 ? 1 : 0;
+            });
+    } catch (...) {
+    }
+    return value;
+}
+
+bool set_bluetooth_power_config(int value)
+{
+    bool succeeded = false;
+    try {
+        cp0_signal_config_api(
+            {"SetInt", launcher_bluetooth_power::kConfigKey, value != 0 ? "1" : "0"},
+            [&](int code, std::string) { succeeded = code == 0; });
+    } catch (...) {
+    }
+    return succeeded;
+}
+
+// SetInt mutates the live config immediately, so a failed Save must be rolled
+// back or a later page's Save would persist a value this toggle could not store.
+bool persist_bluetooth_power_config(int desired, int previous)
+{
+    if (!set_bluetooth_power_config(desired)) return false;
+    if (save_bluetooth_config()) return true;
+    if (set_bluetooth_power_config(previous)) (void)save_bluetooth_config();
+    return false;
+}
+
 bool query_bluetooth_status(bool &powered, bool &discoverable, std::string *alias_output)
 {
     bool success = false;
@@ -486,27 +529,44 @@ void bluetooth_toggle_api(int cmd, void *data, bool &state, const char *command)
                         (std::strcmp(command, "BtDiscoverable") == 0 && bluetooth_discoverable_pending)))
             return;
 
-        const bool next = !state;
+        const bool power_command = command && std::strcmp(command, "BtPower") == 0;
+        const bool next          = !state;
         if (command) {
+            int previous_config = next ? 0 : 1;
+            if (power_command) {
+                previous_config = read_bluetooth_power_config(next ? 0 : 1);
+                // Persist before touching the adapter: a toggle that cannot be
+                // remembered must not move, or the next boot would restore the
+                // old choice over it.
+                if (!persist_bluetooth_power_config(next ? 1 : 0, previous_config)) return;
+            }
             try {
-                if (std::strcmp(command, "BtPower") == 0) bluetooth_power_pending = true;
+                if (power_command) bluetooth_power_pending = true;
                 if (std::strcmp(command, "BtDiscoverable") == 0) bluetooth_discoverable_pending = true;
 
                 state = next;
-                cp0_signal_bt_api({command, next ? "1" : "0"}, [command, next](int code, std::string) {
-                    std::lock_guard<std::recursive_mutex> state_lock(bluetooth_state_mutex);
-                    if (std::strcmp(command, "BtPower") == 0) {
-                        bluetooth_power_pending = false;
-                        if (code != 0) bluetooth_power_state = !next;
-                    } else if (std::strcmp(command, "BtDiscoverable") == 0) {
-                        bluetooth_discoverable_pending = false;
-                        if (code != 0) bluetooth_discoverable_state = !next;
-                    }
-                });
+                cp0_signal_bt_api(
+                    {command, next ? "1" : "0"},
+                    [command, next, power_command, previous_config](int code, std::string) {
+                        std::lock_guard<std::recursive_mutex> state_lock(bluetooth_state_mutex);
+                        if (power_command) {
+                            bluetooth_power_pending = false;
+                            if (code != 0) {
+                                bluetooth_power_state = !next;
+                                // The adapter kept its old state; keep the stored
+                                // choice in sync so the next boot follows it.
+                                (void)persist_bluetooth_power_config(previous_config, next ? 1 : 0);
+                            }
+                        } else if (std::strcmp(command, "BtDiscoverable") == 0) {
+                            bluetooth_discoverable_pending = false;
+                            if (code != 0) bluetooth_discoverable_state = !next;
+                        }
+                    });
             } catch (...) {
-                if (std::strcmp(command, "BtPower") == 0) {
+                if (power_command) {
                     bluetooth_power_pending = false;
                     bluetooth_power_state   = !next;
+                    (void)persist_bluetooth_power_config(previous_config, next ? 1 : 0);
                 } else if (std::strcmp(command, "BtDiscoverable") == 0) {
                     bluetooth_discoverable_pending = false;
                     bluetooth_discoverable_state   = !next;

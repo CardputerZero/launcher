@@ -276,13 +276,14 @@ extern "C" void cp0_saved_volume_restore_stop(void) noexcept
     }
 }
 
-static void saved_gpio_write(const char *name)
+// The ExtPort 5V rails are deliberately not persisted: every launcher start
+// begins with both outputs off, so an output enabled in a previous session
+// cannot stay powered or be restored from a stale config key.
+static void reset_extport_outputs()
 {
-    const int value = config_get_int(name, -1);
-    if (value != 0 && value != 1)
-        return;
     cp0::signal::invoke_noexcept([&] {
-        cp0_signal_settings_api({"GpioSet", name, std::to_string(value)}, nullptr);
+        cp0_signal_settings_api({"GpioSet", "EXT5V", "0"}, nullptr);
+        cp0_signal_settings_api({"GpioSet", "GROVE5V", "0"}, nullptr);
     });
 }
 
@@ -296,6 +297,5 @@ extern "C" void init_lvgl_saved_settings()
     if (saved_vol >= 0)
         saved_volume_restore(saved_vol);
 
-    saved_gpio_write("extport_usb");
-    saved_gpio_write("extport_5vout");
+    reset_extport_outputs();
 }
