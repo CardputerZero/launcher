@@ -54,6 +54,8 @@ void post_lvgl_semaphore()
 #endif
 }
 
+std::atomic<bool> runner_idle{false};
+
 #if !defined(HAL_PLATFORM_SDL)
 std::atomic<bool> keyboard_pending{false};
 
@@ -157,6 +159,11 @@ void cp0_lvgl_wake()
     post_lvgl_semaphore();
 }
 
+void cp0_lvgl_set_idle(bool idle)
+{
+    runner_idle.store(idle, std::memory_order_release);
+}
+
 int cp0_lvgl_run(Cp0LvglRunOptions options)
 {
     {
@@ -182,6 +189,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
     auto cleanup = [&](bool teardown) {
         if (cleaned_up) return false;
         cleaned_up = true;
+        cp0_lvgl_set_idle(false);
 #if !defined(HAL_PLATFORM_SDL)
         if (options.wake_on_keyboard_input)
             cp0_keyboard_queue_set_wake_callback(nullptr);
@@ -251,6 +259,10 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
                 keyboard_pending.exchange(false, std::memory_order_acquire))
                 cp0_keyboard_dispatch_pending();
 #endif
+            if (runner_idle.load(std::memory_order_acquire)) {
+                wait_for_lvgl();
+                continue;
+            }
             uint32_t milliseconds = lv_timer_handler();
             if (options.should_quit && options.should_quit())
                 break;

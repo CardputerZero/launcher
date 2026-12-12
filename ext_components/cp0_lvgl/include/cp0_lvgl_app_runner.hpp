@@ -32,6 +32,12 @@ struct Cp0LvglAppHooks
 
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
+/* While set, the runner waits on the LVGL semaphore instead of calling
+ * lv_timer_handler(). Keyboard input is still dispatched before the idle
+ * check; the input handler must clear the flag when it resumes the UI.  Pair
+ * it with lv_timer_enable(false): with timers disabled lv_timer_handler()
+ * returns 1, not LV_NO_TIMER_READY. */
+void cp0_lvgl_set_idle(bool idle);
 
 template <class PageT>
 int cp0_lvgl_run_app(Cp0LvglAppHooks hooks = {})
