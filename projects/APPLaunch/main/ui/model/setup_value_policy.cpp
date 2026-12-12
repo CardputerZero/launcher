@@ -14,7 +14,6 @@ namespace setup_values {
 namespace {
 
 constexpr int kBrightnessPercentages[] = {100, 75, 50, 25};
-constexpr int kDarkTimes[] = {0, 10, 30, 60, 300};
 constexpr CameraResolution kCameraResolutions[] = {{1280, 720}, {640, 480}};
 
 template <typename T, int N>
@@ -109,15 +108,13 @@ bool parse_nonnegative_int(std::string_view text, int &value)
 
 int dark_time_index(int seconds)
 {
-    for (int i = 0; i < array_size(kDarkTimes); ++i) {
-        if (kDarkTimes[i] == seconds) return i;
-    }
-    return 2;
+    const int index = dark_time_preset_index(seconds);
+    return index >= 0 ? index : kDarkTimeDefaultIndex;
 }
 
 int dark_time_seconds(int index)
 {
-    return kDarkTimes[clamp_index(index, array_size(kDarkTimes))];
+    return kDarkTimePresets[clamp_index(index, dark_time_option_count())];
 }
 
 int round_volume_percent(int percent)

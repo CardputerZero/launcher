@@ -62,7 +62,19 @@ def test_screen_keeps_lock_timeout_options():
     timeouts = re.findall(
         r'append_child\(\s*dark_time,\s*SettingEntry\{"([^"]+)"', builder
     )
-    assert timeouts == ["Never", "10S", "30S", "60S", "300S"]
+    assert timeouts == ["Never", "10S", "30S", "60S", "120S", "180S", "300S"]
+
+
+def test_dark_time_menu_matches_the_policy_presets():
+    builder = settings_tree_builder()
+    labels = re.findall(
+        r'append_child\(\s*dark_time,\s*SettingEntry\{"([^"]+)"', builder
+    )
+    policy = (ROOT / "main/ui/model/setup_value_policy.hpp").read_text()
+    presets = re.search(r"kDarkTimePresets\[\]\s*=\s*\{([^}]*)\}", policy)
+    assert presets is not None, "kDarkTimePresets[] not found in setup_value_policy.hpp"
+    seconds = [int(value) for value in presets.group(1).split(",")]
+    assert labels == ["Never" if value == 0 else f"{value}S" for value in seconds]
 
 
 def test_volume_opens_the_volume_editor_directly():
@@ -148,6 +160,7 @@ if __name__ == "__main__":
     test_root_menu_matches_product_order()
     test_screen_remains_the_initial_selection()
     test_screen_keeps_lock_timeout_options()
+    test_dark_time_menu_matches_the_policy_presets()
     test_volume_opens_the_volume_editor_directly()
     test_wifi_menu_uses_product_labels_without_changing_actions()
     test_ethernet_is_a_submenu_with_enable_and_existing_info_page()
