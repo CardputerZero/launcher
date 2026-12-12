@@ -41,6 +41,13 @@ LodePNG file and keeps the upstream zlib notice inline (issue #268).
 Keyboard Guide's NotoSans/OFL.txt comes from LVGL's
 scripts/built_in_font/font_license/NotoSansSC/OFL.txt; the input font's
 embedded metadata confirms the same Adobe copyright and OFL-1.1 license.
+`projects/APPLaunch/APPLaunch/share/font/NotoSansCJK-Regular.ttf` is the
+`Noto Sans CJK SC` face extracted from the upstream
+`NotoSansCJK-Regular.ttc` (Noto Sans CJK 2.004) with fontTools
+(`TTFont(src, fontNumber=2).save(dst)`). It stays under the same
+[Noto-CJK-OFL.txt](Noto-CJK-OFL.txt) terms; only the packaging changes from a
+multi-face collection to a single-face file so the launcher font service can
+resolve it by name.
 
 Retain original per-file notices and any nested dependency licenses. Recheck
 these copies whenever dependency revisions change, especially unpinned downloads.

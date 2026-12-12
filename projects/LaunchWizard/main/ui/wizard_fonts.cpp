@@ -59,11 +59,11 @@ std::string cjk_font_path()
     static constexpr std::array<const char *, 8> candidates = {
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-        "/usr/share/APPLaunch/share/font/NotoSansCJK-Regular.ttc",
+        "/usr/share/APPLaunch/share/font/NotoSansCJK-Regular.ttf",
         "/usr/share/APPLaunch/share/font/NotoSerifCJK-Regular.ttc",
-        "./share/font/NotoSansCJK-Regular.ttc",
+        "./share/font/NotoSansCJK-Regular.ttf",
         "./share/font/NotoSerifCJK-Regular.ttc",
-        "../APPLaunch/share/font/NotoSansCJK-Regular.ttc",
+        "../APPLaunch/share/font/NotoSansCJK-Regular.ttf",
         "../APPLaunch/share/font/NotoSerifCJK-Regular.ttc",
     };
     return select_font_path(std::getenv("LAUNCH_WIZARD_CJK_FONT"), candidates);
