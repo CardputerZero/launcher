@@ -244,6 +244,10 @@ fi
     -I"$root/include" "$root/tests/test_esc_exit_policy.cpp" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+    -I"$root/src" "$root/tests/test_app_switch_hotkey.cpp" -o "$binary"
+"$binary"
+
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/src" \
     "$esc_state_object" \

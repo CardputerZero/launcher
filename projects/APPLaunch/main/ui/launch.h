@@ -13,8 +13,11 @@
 #include "esc_ui_watchdog.h"
 #include "model/launcher_navigation_model.hpp"
 #include "terminal_help_factory.hpp"
+#include "ui_app_switcher.h"
+#include "keyboard_input.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <list>
 #include <memory>
@@ -25,6 +28,7 @@
 
 class Launch;
 class UILaunchPage;
+class AppPageRoot;
 
 template <class PageT>
 struct page_t
@@ -73,6 +77,43 @@ public:
 private:
     friend struct app;
 
+    // An app kept alive while the user switches away from it (Alt+Tab).
+    // Built-in/terminal pages keep their LVGL screen; external programs are
+    // stopped (SIGSTOP) by the backend and identified by their process group.
+    struct RunningApp {
+        std::uint64_t id = 0;
+        std::string name;
+        std::shared_ptr<void> holder;
+        AppPageRoot *page = nullptr;
+        lv_obj_t *saved_screen = nullptr;
+        lv_group_t *saved_group = nullptr;
+        cp0_keyboard_input_context_t saved_input_context = KBD_INPUT_CONTEXT_NAVIGATION;
+        int saved_keypad_intercept = 0;
+        int pgid = 0;
+        std::uint64_t last_used = 0;
+    };
+
+    struct ExternalOutcome {
+        int code = -1;
+        int suspended_pgid = 0;
+    };
+
+    void adopt_page(std::shared_ptr<void> holder, AppPageRoot &page);
+    RunningApp *find_running_app(std::uint64_t id);
+    RunningApp *find_running_app(const std::string &name);
+    void erase_running_app(std::uint64_t id);
+    void close_running_app(std::uint64_t id, bool immediate = false);
+    void send_foreground_page_to_background();
+    void switch_to_running_app(std::uint64_t id);
+    ExternalOutcome run_external(std::list<std::string> request);
+    void resume_external(std::uint64_t id);
+    void register_suspended_external(int pgid);
+    bool switcher_allowed() const;
+    void open_switcher();
+    void handle_switcher_key(const struct key_item *item);
+    static int key_filter_cb(const struct key_item *item) noexcept;
+    static void lv_close_pending(void *arg) noexcept;
+
     void go_back_home();
     bool begin_page_launch();
     void abort_page_launch() noexcept;
@@ -99,7 +140,17 @@ private:
     int fixed_count = 0;
     bool bound_ = false;
     std::list<app> app_list;
-    std::shared_ptr<void> app_Page;
+    std::vector<RunningApp> running_apps_;
+    std::vector<std::uint64_t> pending_close_;
+    std::uint64_t foreground_app_ = 0;  // 0: launcher home
+    std::uint64_t next_running_id_ = 1;
+    std::uint64_t use_counter_ = 0;
+    std::string launching_name_;
+    AppSwitcherOverlay switcher_;
+    std::vector<std::uint64_t> switcher_ids_;
+    size_t switcher_selected_ = 0;
+    uint32_t swallow_release_key_ = 0;
+    cp0_keyboard_key_filter_t previous_key_filter_ = nullptr;
 };
 
 template <class PageT>
@@ -113,8 +164,7 @@ app::app(std::string name, std::string icon, page_t<PageT>)
         auto page = std::make_shared<PageT>();
         if (!page->screen())
             throw std::runtime_error("application page creation failed");
-        owner->app_Page = page;
-        page->navigate_home = std::bind(&Launch::go_back_home, owner);
+        owner->adopt_page(page, *page);
         ui_loading::hide();
         cp0_lvgl_start_app_page(*page);
     };
@@ -135,8 +185,7 @@ app::app(std::string name, std::string icon, page_t<PageT>, TerminalHelpFactory 
             page = std::make_shared<PageT>();
         if (!page->screen())
             throw std::runtime_error("application page creation failed");
-        owner->app_Page = page;
-        page->navigate_home = std::bind(&Launch::go_back_home, owner);
+        owner->adopt_page(page, *page);
         ui_loading::hide();
         cp0_lvgl_start_app_page(*page);
     };
