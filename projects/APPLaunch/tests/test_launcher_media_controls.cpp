@@ -214,7 +214,6 @@ int main()
     sink_volume = 63;
     launcher_media_controls::start_volume_cache();
     assert(wait_for_cached_volume(63));
-    launcher_media_controls::stop_volume_cache();
     assert(launcher_media_controls::cached_volume() == 63);
 
     // Returning home after an external app changes the mixer must refresh the
@@ -240,7 +239,7 @@ int main()
         read_release      = false;
     }
     sink_volume = 20;
-    launcher_media_controls::refresh_volume_cache();
+    launcher_media_controls::start_volume_cache();
     {
         std::unique_lock<std::mutex> lock(read_gate_mutex);
         assert(read_gate_cv.wait_for(lock, std::chrono::seconds(1), [] { return read_entered; }));
