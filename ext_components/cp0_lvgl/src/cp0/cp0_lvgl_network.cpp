@@ -12,6 +12,7 @@
 #include "../cp0_callback_result.hpp"
 #include "../cp0_signal_registration.hpp"
 #include "cp0_network_policy.hpp"
+#include "cp0_nm_status_client.hpp"
 #include "cp0_process_commands.hpp"
 #include "cp0_wifi_error_policy.hpp"
 
@@ -85,6 +86,8 @@ public:
     WifiSystem()
     {
         update_status_cache();
+        nm_client_ = std::make_unique<cp0_nm_status::Client>();
+        nm_client_->start();
         worker_ = std::thread([this]() { poll_loop(); });
     }
 
@@ -92,9 +95,15 @@ public:
 
     void stop() noexcept
     {
-        running_.store(false);
+        {
+            // Pair the flag change with the wait mutex, otherwise a wait that is
+            // about to block can miss the notification and stall shutdown.
+            std::lock_guard<std::mutex> lock(wake_mutex_);
+            running_.store(false);
+        }
         wake_.notify_all();
         if (worker_.joinable()) worker_.join();
+        if (nm_client_) nm_client_->stop();
     }
 
     void api_call(arg_t arg, callback_t callback)
@@ -153,6 +162,8 @@ public:
 
     cp0_wifi_status_t get_status()
     {
+        if (nm_client_ && nm_client_->available())
+            return cp0_nm_status::build_status(nm_client_->snapshot());
         std::lock_guard<std::mutex> lock(mutex_);
         return cache_;
     }
@@ -476,6 +487,7 @@ public:
 private:
     std::mutex mutex_;
     cp0_wifi_status_t cache_{};
+    std::unique_ptr<cp0_nm_status::Client> nm_client_;
     std::thread worker_;
     std::atomic<bool> running_{true};
     std::condition_variable wake_;
@@ -500,8 +512,25 @@ private:
 
     void poll_loop()
     {
+        // The GDBus client pushes updates while NetworkManager is reachable, so
+        // the nmcli poll only runs as a fallback when it is not available.
+        static constexpr auto kDbusWaitInterval = std::chrono::seconds(5);
         auto last_refresh = std::chrono::steady_clock::time_point{};
+        bool dbus_was_available = false;
         while (running_.load()) {
+            if (nm_client_ && nm_client_->available()) {
+                dbus_was_available = true;
+                std::unique_lock<std::mutex> lock(wake_mutex_);
+                wake_.wait_for(lock, kDbusWaitInterval,
+                               [this] { return !running_.load(); });
+                continue;
+            }
+            if (dbus_was_available) {
+                // The cached status froze while D-Bus was authoritative: refresh
+                // it once instead of serving stale data until the next interval.
+                dbus_was_available = false;
+                last_refresh = std::chrono::steady_clock::time_point{};
+            }
             const auto now = std::chrono::steady_clock::now();
             if (last_refresh == std::chrono::steady_clock::time_point{} || status_visible() ||
                 now - last_refresh >= kHiddenPollInterval) {
@@ -516,6 +545,9 @@ private:
 
     void update_status_cache()
     {
+        // While the D-Bus snapshot is authoritative, user-triggered actions must
+        // not spawn nmcli either; the fallback path stays intact when it is not.
+        if (nm_client_ && nm_client_->available()) return;
         cp0_wifi_status_t st{};
         read_status(st);
         std::lock_guard<std::mutex> lock(mutex_);
