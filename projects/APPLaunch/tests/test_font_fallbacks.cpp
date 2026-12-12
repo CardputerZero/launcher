@@ -85,8 +85,41 @@ int main(int argc, char **argv)
     check_latin(fonts.fallback(10), cp0_montserrat_medium_latin_10, 13, 3, "Medium 10");
     check_latin(fonts.fallback(12), cp0_montserrat_medium_latin_12, 17, 4, "Medium 12");
     check_latin(fonts.fallback(14), cp0_montserrat_medium_latin_14, 19, 4, "Medium 14");
-    check_latin(launcher_ui::carousel_title_font(), launcher_montserrat_bold_latin_16,
-                22, 5, "Bold 16 title");
+
+    // The home carousel title is Montserrat-Bold -> embedded Latin Extended-A
+    // bitmap -> Noto Sans CJK SC -> AlibabaPuHuiTi, i.e. the same Latin -> CJK
+    // -> legacy order as AppStore. A Store-installed app with a Chinese name
+    // must resolve real glyphs instead of a zero-size placeholder (blank title).
+    hide_noto = false;
+    const lv_font_t *title = launcher_ui::carousel_title_font();
+    check_chain(title);
+    assert(title->line_height == 22 && title->base_line == 5);
+    const auto *title_alibaba = fonts.get("AlibabaPuHuiTi-3-55-Regular.ttf", 16,
+                                          LV_FREETYPE_FONT_STYLE_NORMAL,
+                                          LV_FREETYPE_FONT_RENDER_MODE_BITMAP);
+    assert(title_alibaba != fonts.fallback(16));
+    const auto *title_cjk = fonts.get("NotoSansCJK-Regular.ttf", 16,
+                                      LV_FREETYPE_FONT_STYLE_NORMAL,
+                                      LV_FREETYPE_FONT_RENDER_MODE_BITMAP, title_alibaba);
+    assert(title->fallback != nullptr && title->fallback->fallback == title_cjk);
+    assert(title_cjk->fallback == title_alibaba);
+    for (uint32_t codepoint = 0xA0; codepoint <= 0x17F; ++codepoint) {
+        const auto dsc = glyph(title, codepoint, "Bold 16 title");
+        // The bold Latin chain must keep priority over the CJK face.
+        assert(dsc.resolved_font != title_cjk);
+        if (dsc.box_h != 0 &&
+            (title->base_line + dsc.ofs_y < 0 ||
+             title->base_line + dsc.ofs_y + dsc.box_h > title->line_height)) {
+            std::fprintf(stderr, "Bold 16 title: U+%04X exceeds line bounds\n", codepoint);
+            std::exit(1);
+        }
+    }
+    for (const uint32_t codepoint : {0x8D77u, 0x5366u, 0x4E2Du}) {
+        const auto dsc = glyph(title, codepoint, "CJK title");
+        assert(dsc.resolved_font == title_cjk);
+        assert(dsc.box_w > 0 && dsc.box_h > 0);
+        assert(lv_font_get_glyph_width(title, codepoint, 0) >= 12);
+    }
 
     constexpr uint16_t size = 14;
     constexpr auto style = LV_FREETYPE_FONT_STYLE_NORMAL;
@@ -95,30 +128,32 @@ int main(int argc, char **argv)
     const auto *alibaba = fonts.get("AlibabaPuHuiTi-3-55-Regular.ttf", size, style);
     assert(alibaba != fonts.fallback(size));
     for (const auto select : {settings_fonts::cjk_sans, settings_fonts::cjk_serif}) {
+        // AppStore order: Latin face -> Noto CJK -> AlibabaPuHuiTi.
         hide_noto = true;
         const auto *without_noto = select(size, style);
         check_chain(without_noto);
-        assert(glyph(without_noto, chinese, "CJK without Noto").resolved_font == alibaba);
+        assert(without_noto != fonts.fallback(size));
+        assert(without_noto->fallback == alibaba && !alibaba->fallback);
+        assert(glyph(without_noto, 'A', "ASCII without Noto").resolved_font == without_noto);
         assert(glyph(without_noto, extended, "Latin Extended-A without Noto").resolved_font ==
                without_noto);
-        assert(without_noto->fallback == alibaba && !alibaba->fallback);
-        lv_font_glyph_dsc_t dsc{};
-        assert(!without_noto->get_glyph_dsc(without_noto, &dsc, 'A', 0));
-        assert(!without_noto->get_glyph_dsc(without_noto, &dsc, 0xE9, 0));
-        assert(!without_noto->get_glyph_dsc(without_noto, &dsc, chinese, 0));
-        assert(glyph(without_noto, 'A', "ASCII without Noto").resolved_font == alibaba);
+        assert(glyph(without_noto, chinese, "CJK without Noto").resolved_font == alibaba);
 
         hide_noto = false;
         const auto *full = select(size, style);
         check_chain(full);
-        assert(full->fallback == without_noto);
-        assert(glyph(full, chinese, "CJK with Noto").resolved_font == full);
-        assert(glyph(full, extended, "Latin Extended-A with Noto").resolved_font == without_noto);
+        assert(full != without_noto);
+        assert(full->fallback != nullptr && full->fallback->fallback == alibaba);
+        assert(glyph(full, 'A', "ASCII with Noto").resolved_font == full);
+        assert(glyph(full, chinese, "CJK with Noto").resolved_font == full->fallback);
 
         hide_dejavu = true;
-        const auto *without_dejavu = select(size, style);
-        check_chain(without_dejavu);
-        assert(without_dejavu->fallback == alibaba);
+        const auto *without_latin = select(size, style);
+        check_chain(without_latin);
+        assert(without_latin == full->fallback);
+        assert(without_latin->fallback == alibaba);
+        assert(glyph(without_latin, 'A', "ASCII without Latin").resolved_font == without_latin);
+        assert(glyph(without_latin, chinese, "CJK without Latin").resolved_font == without_latin);
         hide_noto = true;
         assert(select(size, style) == alibaba);
         hide_alibaba = true;
