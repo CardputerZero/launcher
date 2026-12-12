@@ -36,6 +36,11 @@ constexpr uint32_t kHoldPollMs = 100;
 constexpr uint32_t kExitAnimationMs = 350;
 /* Shown once the idle TAB hold matures past the model's hint delay. */
 constexpr const char *kHoldHintText = "Hold TAB for 3s to lock";
+#if defined(__linux__) && !defined(HAL_PLATFORM_SDL)
+constexpr const char *kLvglWallpaperRoot = "/usr/share/APPLaunch/";
+#else
+constexpr const char *kLvglWallpaperRoot = "";
+#endif
 
 class LockscreenBackgroundCache
 {
@@ -155,9 +160,10 @@ void prepare_lockscreen_background()
     const std::string default_path = launcher_platform::path("lockscreen.png");
     const lockscreen_wallpaper::Choice choice =
         select_lockscreen_wallpaper(default_path);
+    const std::string decode_path = lockscreen_wallpaper::to_lvgl_path(choice.path, kLvglWallpaperRoot);
 
     if (choice.overridden) {
-        if (s_background_cache.load(choice.path, lockscreen_wallpaper::kMaxPixels)) {
+        if (s_background_cache.load(decode_path, lockscreen_wallpaper::kMaxPixels)) {
             SLOGI("[LOCK] using the configured wallpaper: %s", choice.path.c_str());
             return;
         }
@@ -168,7 +174,7 @@ void prepare_lockscreen_background()
         s_background_cache.reset();
     }
 
-    if (!s_background_cache.load(default_path)) {
+    if (!s_background_cache.load(lockscreen_wallpaper::to_lvgl_path(default_path, kLvglWallpaperRoot))) {
         SLOGW("[LOCK] failed to decode the packaged wallpaper: %s",
               default_path.c_str());
     }
