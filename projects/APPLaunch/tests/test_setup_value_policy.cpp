@@ -5,9 +5,11 @@
  */
 
 #include "../main/ui/model/setup_value_policy.hpp"
+#include "../main/ui/model/screensaver_runtime_contract.hpp"
 
 #include <cassert>
 #include <climits>
+#include <string>
 
 int main()
 {
@@ -47,16 +49,36 @@ int main()
     assert(!setup_values::parse_nonnegative_int("2147483648", parsed));
 
     assert(setup_values::dark_time_index(0) == 0);
+    assert(setup_values::dark_time_index(10) == 1);
+    assert(setup_values::dark_time_index(30) == 2);
+    assert(setup_values::dark_time_index(60) == 3);
     assert(setup_values::dark_time_index(120) == 4);
     assert(setup_values::dark_time_index(180) == 5);
     assert(setup_values::dark_time_index(300) == 6);
     assert(setup_values::dark_time_index(150) == 2);
+    assert(setup_values::dark_time_seconds(1) == 10);
+    assert(setup_values::dark_time_seconds(2) == 30);
+    assert(setup_values::dark_time_seconds(3) == 60);
     assert(setup_values::dark_time_seconds(4) == 120);
     assert(setup_values::dark_time_seconds(5) == 180);
     assert(setup_values::dark_time_option_count() == 7);
     assert(setup_values::dark_time_index(17) == 2);
     assert(setup_values::dark_time_seconds(-1) == 0);
     assert(setup_values::dark_time_seconds(99) == 300);
+
+    // The preset an unsupported value falls back to must stay the default the settings
+    // page and the lock screen use, whatever order the presets are listed in.
+    assert(setup_values::kDarkTimeDefaultIndex == setup_values::dark_time_index(30));
+    assert(setup_values::dark_time_seconds(setup_values::kDarkTimeDefaultIndex) ==
+           setup_values::kDarkTimeDefaultSeconds);
+
+    // Every preset must survive the config read the lock screen performs, so the
+    // contract can never accept a value the preset list does not contain.
+    for (int i = 0; i < setup_values::dark_time_option_count(); ++i) {
+        const int seconds = setup_values::dark_time_seconds(i);
+        assert(screensaver_timeout_from_config(true, std::to_string(seconds)) == seconds);
+        assert(setup_values::dark_time_preset_index(seconds) == i);
+    }
 
     assert(setup_values::round_volume_percent(-1) == 0);
     assert(setup_values::round_volume_percent(4) == 0);

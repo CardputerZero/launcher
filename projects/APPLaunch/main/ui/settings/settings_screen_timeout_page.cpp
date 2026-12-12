@@ -20,6 +20,11 @@
 #include <exception>
 #include <utility>
 
+// The page's fallback index must stay the preset that DarkTimeSeconds names.
+static_assert(static_cast<int>(LvSettingDarkTimePage3::DefaultValue::DarkTimeIndex) ==
+                  setup_values::kDarkTimeDefaultIndex,
+              "DefaultValue::DarkTimeIndex must match setup_values::kDarkTimeDefaultIndex");
+
 namespace {
 
 class settings_dark_time_com {
@@ -97,8 +102,8 @@ public:
         int seconds = 0;
         if (!response.succeeded())
             return {Page::DarkTimeReadStatus::BackendError,
-                    static_cast<int>(Page::DefaultValue::DarkTimeSeconds), 2,
-                    "dark time read failed"};
+                    static_cast<int>(Page::DefaultValue::DarkTimeSeconds),
+                    setup_values::kDarkTimeDefaultIndex, "dark time read failed"};
         if (!parse_nonnegative(response.data, seconds)) {
             const int default_seconds = static_cast<int>(Page::DefaultValue::DarkTimeSeconds);
             return {Page::DarkTimeReadStatus::Defaulted, default_seconds,
@@ -196,7 +201,7 @@ LvSettingDarkTimePage3::~LvSettingDarkTimePage3()
 
 int LvSettingDarkTimePage3::initial_selection() const
 {
-    return 2;
+    return setup_values::kDarkTimeDefaultIndex;
 }
 
 SettingApiResult LvSettingDarkTimePage3::activate_selected()
@@ -276,7 +281,7 @@ void LvSettingDarkTimePage3::finish_load(const DarkTimeReadResult &result)
 {
     if (!result.usable()) {
         loaded_ = false;
-        saved_index_ = 2;
+        saved_index_ = setup_values::kDarkTimeDefaultIndex;
         select(saved_index_);
         restore_focus();
         set_status(result.message.empty() ? "Dark time read failed" : result.message, true);
@@ -298,7 +303,7 @@ void LvSettingDarkTimePage3::finish_load_failure()
 {
     loaded_ = false;
     saved_seconds_ = static_cast<int>(DefaultValue::DarkTimeSeconds);
-    saved_index_ = 2;
+    saved_index_ = setup_values::kDarkTimeDefaultIndex;
     select(saved_index_);
     restore_focus();
     set_status("Dark time read failed", true);

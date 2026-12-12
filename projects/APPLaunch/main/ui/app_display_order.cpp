@@ -60,6 +60,18 @@ constexpr std::array<std::string_view, 15> kManagedDesktopFilenames = {
     "cap-cc1101-subg-chat.desktop",
 };
 
+constexpr std::array<std::string_view, 9> kReservedBuiltinAppLabels = {
+    "settings",
+    "store",
+    "cli",
+    "python",
+    "ssh",
+    "ippanel",
+    "calculator",
+    "snake",
+    "tank",
+};
+
 std::string normalized_label(std::string_view label)
 {
     std::string normalized;
@@ -99,4 +111,15 @@ bool launcher_builtin_desktop_filename_is_managed(std::string_view filename) noe
 {
     return std::find(kManagedDesktopFilenames.begin(), kManagedDesktopFilenames.end(),
                      filename) != kManagedDesktopFilenames.end();
+}
+
+bool launcher_builtin_app_label_is_reserved(std::string_view label) noexcept
+{
+    try {
+        const std::string normalized = normalized_label(label);
+        return std::find(kReservedBuiltinAppLabels.begin(), kReservedBuiltinAppLabels.end(),
+                         normalized) != kReservedBuiltinAppLabels.end();
+    } catch (...) {
+        return false;
+    }
 }
