@@ -20,6 +20,7 @@
 class UIIpPanelPage : public AppPage
 {
     enum class ViewState { MAIN, HELP };
+    enum class HostnameScrollPhase { StartHold, Scroll, EndHold };
 
 public:
     UIIpPanelPage();
@@ -31,7 +32,17 @@ private:
     lv_obj_t *background_ = nullptr;
     lv_obj_t *list_container_ = nullptr;
     lv_obj_t *help_container_ = nullptr;
+    lv_obj_t *hostname_label_ = nullptr;
+    int32_t hostname_base_x_  = 0;
+
+    int32_t hostname_overflow_                 = 0;
+    lv_timer_t *hostname_scroll_timer_         = nullptr;
+    HostnameScrollPhase hostname_scroll_phase_ = HostnameScrollPhase::StartHold;
+    uint32_t hostname_scroll_elapsed_          = 0;
+    uint32_t hostname_scroll_duration_         = 0;
     ViewState view_state_ = ViewState::MAIN;
+
+    static constexpr uint32_t kHostnameScrollTickMs = 30;
 
     // Layout constants (content area 320x150, title bar 22px, remaining 128px)
     static constexpr int ITEM_H       = 32;   // row height
@@ -51,6 +62,10 @@ private:
     bool build_help_view();
     void show_help();
     void close_help();
+    void start_hostname_scroll();
+    void stop_hostname_scroll(bool reset) noexcept;
+    static void hostname_scroll_timer_cb(lv_timer_t *timer) noexcept;
+    void on_hostname_scroll_tick();
 
     // ==================== Build list rows ====================
     void build_list_rows();

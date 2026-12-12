@@ -7,6 +7,8 @@
 #define APP_PAGE_IMPLEMENTATION_UNIT
 #include "ui_app_ip_panel.hpp"
 
+#include "cp0_lvgl_app.h"
+
 void UIIpPanelPage::create_ui()
 {
     if (!ui_APP_Container) return;
@@ -43,9 +45,57 @@ void UIIpPanelPage::create_ui()
     if (!hint) { lv_obj_delete(background); return; }
     lv_label_set_text(hint, "Fn+H:Help");
     lv_obj_set_align(hint, LV_ALIGN_RIGHT_MID);
-    lv_obj_set_x(hint, -4);
+    lv_obj_set_x(hint, 11);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x7EA8D8), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    cp0_account_info_t account{};
+    if (cp0_account_info_read(&account) == 0 && account.hostname[0] != '\0') {
+        lv_obj_t *clip = lv_obj_create(title_bar);
+        if (clip) {
+            lv_obj_remove_style_all(clip);
+            lv_obj_set_size(clip, 110, TITLE_H);
+            lv_obj_set_align(clip, LV_ALIGN_CENTER);
+            lv_obj_set_x(clip, 25);
+            lv_obj_clear_flag(clip, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_clear_flag(clip, LV_OBJ_FLAG_CLICKABLE);
+
+            lv_obj_t *hostname = lv_label_create(clip);
+            if (hostname) {
+                lv_label_set_text(hostname, account.hostname);
+                lv_label_set_long_mode(hostname, LV_LABEL_LONG_CLIP);
+                lv_obj_set_align(hostname, LV_ALIGN_LEFT_MID);
+                lv_obj_set_style_text_align(hostname, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_text_color(hostname, lv_color_hex(0xCCCCCC), LV_PART_MAIN | LV_STATE_DEFAULT);
+                lv_obj_set_style_text_font(hostname, &lv_font_montserrat_12, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+                lv_point_t text_size{};
+                lv_text_get_size(&text_size, account.hostname, &lv_font_montserrat_12, 0, 0, LV_COORD_MAX,
+                                 LV_TEXT_FLAG_NONE);
+                int32_t text_width = text_size.x;
+                if (text_width <= 0) {
+                    lv_obj_update_layout(hostname);
+                    text_width = lv_obj_get_self_width(hostname);
+                }
+                if (text_width <= 0) {
+                    lv_obj_delete(clip);
+                } else {
+                    lv_obj_set_width(hostname, text_width);
+                    hostname_label_                     = hostname;
+                    constexpr int32_t kHostnameBoxWidth = 110;
+                    hostname_overflow_                  = text_width - kHostnameBoxWidth;
+                    if (hostname_overflow_ <= 0) {
+                        hostname_overflow_ = 0;
+                        hostname_base_x_ = (kHostnameBoxWidth - text_width) / 2;
+                    } else {
+                        hostname_base_x_ = 0;
+                    }
+                    lv_obj_set_x(hostname, hostname_base_x_);
+                    start_hostname_scroll();
+                }
+            }
+        }
+    }
 
     lv_obj_t *list_container = lv_obj_create(background);
     if (!list_container) { lv_obj_delete(background); return; }
@@ -68,6 +118,25 @@ void UIIpPanelPage::create_ui()
     refresh_timer_.start(
         [this] { return lv_timer_create(UIIpPanelPage::static_timer_cb, 1000, this); },
         [](lv_timer_t *timer) { lv_timer_delete(timer); });
+}
+
+void UIIpPanelPage::start_hostname_scroll()
+{
+    if (!hostname_label_ || hostname_overflow_ <= 0) return;
+    stop_hostname_scroll(true);
+
+    constexpr uint32_t kScrollSpeedPxPerSecond = 40;
+    constexpr uint32_t kMinScrollDurationMs    = 800;
+    constexpr uint32_t kMaxScrollDurationMs    = 6000;
+
+    uint32_t duration = static_cast<uint32_t>(hostname_overflow_) * 1000u / kScrollSpeedPxPerSecond;
+    if (duration < kMinScrollDurationMs) duration = kMinScrollDurationMs;
+    if (duration > kMaxScrollDurationMs) duration = kMaxScrollDurationMs;
+
+    hostname_scroll_duration_ = duration;
+    hostname_scroll_elapsed_  = 0;
+    hostname_scroll_phase_    = HostnameScrollPhase::StartHold;
+    hostname_scroll_timer_    = lv_timer_create(hostname_scroll_timer_cb, kHostnameScrollTickMs, this);
 }
 
 bool UIIpPanelPage::build_help_view()
@@ -118,7 +187,10 @@ bool UIIpPanelPage::build_help_view()
 void UIIpPanelPage::show_help()
 {
     if (view_state_ != ViewState::MAIN) return;
-    if (build_help_view()) view_state_ = ViewState::HELP;
+    if (build_help_view()) {
+        stop_hostname_scroll(true);
+        view_state_ = ViewState::HELP;
+    }
 }
 
 void UIIpPanelPage::close_help()
@@ -126,6 +198,7 @@ void UIIpPanelPage::close_help()
     if (view_state_ != ViewState::HELP) return;
     if (help_container_) lv_obj_delete(help_container_);
     view_state_ = ViewState::MAIN;
+    start_hostname_scroll();
 }
 
 void UIIpPanelPage::build_list_rows()

@@ -34,11 +34,68 @@ UIIpPanelPage::UIIpPanelPage() : AppPage()
 
 UIIpPanelPage::~UIIpPanelPage()
 {
+    stop_hostname_scroll(false);
     refresh_timer_.stop();
     detach_delete_callbacks();
     if (root_screen_)
         lv_obj_remove_event_cb_with_user_data(
             root_screen_, UIIpPanelPage::static_lvgl_handler, this);
+}
+
+void UIIpPanelPage::stop_hostname_scroll(bool reset) noexcept
+{
+    if (hostname_scroll_timer_) {
+        lv_timer_delete(hostname_scroll_timer_);
+        hostname_scroll_timer_ = nullptr;
+    }
+    hostname_scroll_elapsed_ = 0;
+    hostname_scroll_phase_   = HostnameScrollPhase::StartHold;
+    if (reset && hostname_label_) lv_obj_set_x(hostname_label_, hostname_base_x_);
+}
+
+void UIIpPanelPage::hostname_scroll_timer_cb(lv_timer_t *timer) noexcept
+{
+    auto *page = static_cast<UIIpPanelPage *>(lv_timer_get_user_data(timer));
+    if (!page || page->hostname_scroll_timer_ != timer) return;
+    try {
+        page->on_hostname_scroll_tick();
+    } catch (...) {
+        page->stop_hostname_scroll(true);
+    }
+}
+
+void UIIpPanelPage::on_hostname_scroll_tick()
+{
+    if (!hostname_label_ || hostname_overflow_ <= 0) return;
+    constexpr uint32_t kStartHoldMs = 1000;
+    constexpr uint32_t kEndHoldMs   = 2000;
+    hostname_scroll_elapsed_ += kHostnameScrollTickMs;
+    switch (hostname_scroll_phase_) {
+        case HostnameScrollPhase::StartHold:
+            if (hostname_scroll_elapsed_ >= kStartHoldMs) {
+                hostname_scroll_elapsed_ = 0;
+                hostname_scroll_phase_   = HostnameScrollPhase::Scroll;
+            }
+            break;
+        case HostnameScrollPhase::Scroll:
+            if (hostname_scroll_elapsed_ >= hostname_scroll_duration_) {
+                lv_obj_set_x(hostname_label_, -hostname_overflow_);
+                hostname_scroll_elapsed_ = 0;
+                hostname_scroll_phase_   = HostnameScrollPhase::EndHold;
+            } else {
+                const int32_t offset = -hostname_overflow_ * static_cast<int32_t>(hostname_scroll_elapsed_) /
+                                       static_cast<int32_t>(hostname_scroll_duration_);
+                lv_obj_set_x(hostname_label_, offset);
+            }
+            break;
+        case HostnameScrollPhase::EndHold:
+            if (hostname_scroll_elapsed_ >= kEndHoldMs) {
+                lv_obj_set_x(hostname_label_, hostname_base_x_);
+                hostname_scroll_elapsed_ = 0;
+                hostname_scroll_phase_   = HostnameScrollPhase::StartHold;
+            }
+            break;
+    }
 }
 
 bool UIIpPanelPage::fetch_iface_list()
