@@ -64,13 +64,42 @@ public:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stop_ = false;
+            running_         = true;
+            refresh_pending_ = false;
         }
-        worker_ = std::thread([this] {
-            try {
-                run();
-            } catch (...) {
-            }
-        });
+        try {
+            worker_ = std::thread([this] {
+                try {
+                    run();
+                } catch (...) {
+                }
+            });
+        } catch (...) {
+            running_ = false;
+        }
+    }
+
+    void refresh()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (running_) {
+            refresh_pending_ = true;
+            return;
+        }
+        if (worker_.joinable()) worker_.join();
+        stop_            = false;
+        running_         = true;
+        refresh_pending_ = false;
+        try {
+            worker_ = std::thread([this] {
+                try {
+                    run();
+                } catch (...) {
+                }
+            });
+        } catch (...) {
+            running_ = false;
+        }
     }
 
     void stop()
@@ -78,10 +107,16 @@ public:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stop_ = true;
+            refresh_pending_ = false;
         }
         wake_.notify_all();
         if (worker_.joinable())
             worker_.join();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            running_         = false;
+            refresh_pending_ = false;
+        }
     }
 
 private:
@@ -105,33 +140,48 @@ private:
 
     void run()
     {
-        int previous = -1;
-        int last_valid = -1;
-        for (int attempt = 0; attempt < kStartupVolumeReadAttempts; ++attempt) {
-            if (attempt > 0 && wait_for_next_attempt())
-                return;
-            if (stop_requested())
-                return;
+        for (;;) {
+            bool published = false;
+            int previous   = -1;
+            int last_valid = -1;
+            for (int attempt = 0; attempt < kStartupVolumeReadAttempts; ++attempt) {
+                if (attempt > 0 && wait_for_next_attempt()) break;
+                if (stop_requested()) break;
 
-            const int volume = read_mixer_volume();
-            if (volume < 0) {
-                previous = -1;
+                const int volume = read_mixer_volume();
+                if (volume < 0) {
+                    previous = -1;
+                    continue;
+                }
+                last_valid = volume;
+                if (volume == previous) {
+                    publish(volume);
+                    published = true;
+                    break;
+                }
+                previous = volume;
+            }
+            if (!published && last_valid >= 0 && !stop_requested()) publish(last_valid);
+
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (stop_) {
+                running_ = false;
+                return;
+            }
+            if (refresh_pending_) {
+                refresh_pending_ = false;
                 continue;
             }
-            last_valid = volume;
-            if (volume == previous) {
-                publish(volume);
-                return;
-            }
-            previous = volume;
+            running_ = false;
+            return;
         }
-        if (last_valid >= 0 && !stop_requested())
-            publish(last_valid);
     }
 
     std::mutex mutex_;
     std::condition_variable wake_;
     bool stop_ = false;
+    bool running_         = false;
+    bool refresh_pending_ = false;
     std::thread worker_;
 };
 
@@ -297,6 +347,11 @@ int cached_volume()
 void start_volume_cache()
 {
     g_startup_volume_cache.start();
+}
+
+void refresh_volume_cache()
+{
+    g_startup_volume_cache.refresh();
 }
 
 void stop_volume_cache()
