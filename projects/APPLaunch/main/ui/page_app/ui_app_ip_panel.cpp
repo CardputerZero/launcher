@@ -24,8 +24,10 @@ UIIpPanelPage::UIIpPanelPage() : AppPage()
         refresh_enabled_ = false;
         try {
             refresh_timer_.stop();
+            hostname_timer_.stop();
         } catch (...) {
         }
+        hostname_label_ = nullptr;
         lv_obj_t *background = background_;
         detach_delete_callbacks();
         if (background) lv_obj_delete(background);
@@ -34,11 +36,34 @@ UIIpPanelPage::UIIpPanelPage() : AppPage()
 
 UIIpPanelPage::~UIIpPanelPage()
 {
+    stop_hostname_scroll(false);
     refresh_timer_.stop();
     detach_delete_callbacks();
     if (root_screen_)
         lv_obj_remove_event_cb_with_user_data(
             root_screen_, UIIpPanelPage::static_lvgl_handler, this);
+}
+
+void UIIpPanelPage::stop_hostname_scroll(bool reset) noexcept
+{
+    hostname_timer_.stop();
+    hostname_scroll_.restart();
+    if (reset && hostname_label_) lv_obj_set_x(hostname_label_, hostname_scroll_.base_x());
+}
+
+void UIIpPanelPage::static_hostname_scroll_timer_cb(lv_timer_t *timer) noexcept
+{
+    auto *page = static_cast<UIIpPanelPage *>(lv_timer_get_user_data(timer));
+    if (!page || !page->hostname_timer_.current(timer)) return;
+    try {
+        if (!page->hostname_label_) {
+            page->hostname_timer_.stop();
+            return;
+        }
+        lv_obj_set_x(page->hostname_label_, page->hostname_scroll_.tick());
+    } catch (...) {
+        page->hostname_timer_.stop();
+    }
 }
 
 bool UIIpPanelPage::fetch_iface_list()
@@ -95,6 +120,7 @@ void UIIpPanelPage::static_lvgl_handler(lv_event_t *event) noexcept
     } catch (...) {
         page->refresh_enabled_ = false;
         page->refresh_timer_.stop();
+        page->hostname_timer_.stop();
     }
 }
 
@@ -114,6 +140,8 @@ void UIIpPanelPage::event_handler(lv_event_t *event)
     if (lv_event_get_code(event) == LV_EVENT_DELETE &&
         lv_event_get_target(event) == lv_event_get_current_target(event)) {
         refresh_timer_.stop();
+        hostname_timer_.stop();
+        hostname_label_ = nullptr;
         list_container_ = nullptr;
         help_container_ = nullptr;
         return;
@@ -169,12 +197,16 @@ void UIIpPanelPage::static_owned_obj_delete_cb(lv_event_t *event) noexcept
             self->background_ = nullptr;
             self->list_container_ = nullptr;
             self->help_container_ = nullptr;
+            self->hostname_label_ = nullptr;
             self->refresh_enabled_ = false;
             self->refresh_timer_.stop();
+            self->hostname_timer_.stop();
         } else if (deleted == self->list_container_) {
             self->list_container_ = nullptr;
+            self->hostname_label_ = nullptr;
             self->refresh_enabled_ = false;
             self->refresh_timer_.stop();
+            self->hostname_timer_.stop();
         } else if (deleted == self->help_container_) {
             self->help_container_ = nullptr;
         }
@@ -197,4 +229,5 @@ void UIIpPanelPage::detach_delete_callbacks()
     list_container_ = nullptr;
     help_container_ = nullptr;
     background_ = nullptr;
+    hostname_label_ = nullptr;
 }

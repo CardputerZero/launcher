@@ -22,6 +22,7 @@ python3 "$test_root/test_static_resource_staging.py"
 python3 "$test_root/test_lockscreen_contract.py"
 python3 "$test_root/test_power_contract.py"
 python3 "$test_root/test_home_icon_fallback_contract.py"
+python3 "$test_root/test_ip_panel_hostname_contract.py"
 python3 "$test_root/test_lodepng_override_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
@@ -96,6 +97,10 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/../main/ui/model/ip_panel_model.cpp" \
     -o "$build_dir/test_ip_panel_model"
 "$build_dir/test_ip_panel_model"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_ip_panel_hostname_scroll.cpp" \
+    -o "$build_dir/test_ip_panel_hostname_scroll"
+"$build_dir/test_ip_panel_hostname_scroll"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
     "$test_root/test_ip_panel_shortcut_action.cpp" \

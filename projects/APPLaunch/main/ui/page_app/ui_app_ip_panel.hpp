@@ -6,6 +6,7 @@
 
 #pragma once
 #include "../launcher_ui_app_page.hpp"
+#include "../model/ip_panel_hostname_scroll.hpp"
 #include "../model/ip_panel_model.hpp"
 #include "../model/page_timer_lifecycle.hpp"
 
@@ -31,6 +32,8 @@ private:
     lv_obj_t *background_ = nullptr;
     lv_obj_t *list_container_ = nullptr;
     lv_obj_t *help_container_ = nullptr;
+    lv_obj_t *hostname_label_ = nullptr;
+    HostnameScrollRunner hostname_scroll_;
     ViewState view_state_ = ViewState::MAIN;
 
     // Layout constants (content area 320x150, title bar 22px, remaining 128px)
@@ -41,6 +44,7 @@ private:
 
     // timer handle
     PageTimerLifecycle<lv_timer_t *> refresh_timer_;
+    PageTimerLifecycle<lv_timer_t *> hostname_timer_;
     bool refresh_enabled_ = true;
 
     // ==================== Read system network interface information ====================
@@ -51,6 +55,9 @@ private:
     bool build_help_view();
     void show_help();
     void close_help();
+    void start_hostname_scroll();
+    void stop_hostname_scroll(bool reset) noexcept;
+    static void static_hostname_scroll_timer_cb(lv_timer_t *timer) noexcept;
 
     // ==================== Build list rows ====================
     void build_list_rows();
