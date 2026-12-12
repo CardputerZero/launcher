@@ -11,10 +11,12 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <list>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -39,6 +41,12 @@ int config_writes = 0;
 bool sink_muted = true;
 int mute_toggles = 0;
 std::vector<std::string> audio_commands;
+
+std::mutex read_gate_mutex;
+std::condition_variable read_gate_cv;
+bool read_gate_enabled = false;
+bool read_entered      = false;
+bool read_release      = false;
 
 std::size_t count_commands(const std::string &command)
 {
@@ -82,6 +90,14 @@ int main()
                 ++mute_toggles;
                 reply(callback, 0, sink_muted ? "1" : "0");
             } else if (command == "VolumeRead") {
+                {
+                    std::unique_lock<std::mutex> lock(read_gate_mutex);
+                    if (read_gate_enabled) {
+                        read_entered = true;
+                        read_gate_cv.notify_all();
+                        read_gate_cv.wait(lock, [] { return read_release; });
+                    }
+                }
                 reply(callback, 0, std::to_string(sink_volume));
             } else if (command == "VolumeWrite") {
                 assert(arguments.size() == 2);
@@ -200,6 +216,58 @@ int main()
     assert(wait_for_cached_volume(63));
     launcher_media_controls::stop_volume_cache();
     assert(launcher_media_controls::cached_volume() == 63);
+
+    // Returning home after an external app changes the mixer must refresh the
+    // cache. Without the refresh the next volume-down would step from 63.
+    sink_volume = 20;
+    launcher_media_controls::refresh_volume_cache();
+    assert(wait_for_cached_volume(20));
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 20);
+
+    assert(launcher_media_controls::adjust_volume(-10) == 10);
+    assert(sink_volume == 10);
+    assert(configured_volume == 10);
+    assert(launcher_media_controls::cached_volume() == 10);
+
+    // A second refresh while the first read is in flight must not join the
+    // worker; it coalesces and returns immediately.
+    launcher_media_controls::stop_volume_cache();
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = true;
+        read_entered      = false;
+        read_release      = false;
+    }
+    sink_volume = 20;
+    launcher_media_controls::refresh_volume_cache();
+    {
+        std::unique_lock<std::mutex> lock(read_gate_mutex);
+        assert(read_gate_cv.wait_for(lock, std::chrono::seconds(1), [] { return read_entered; }));
+    }
+    std::thread releaser([] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        {
+            std::lock_guard<std::mutex> lock(read_gate_mutex);
+            read_release = true;
+        }
+        read_gate_cv.notify_all();
+    });
+    const auto refresh_start = std::chrono::steady_clock::now();
+    launcher_media_controls::refresh_volume_cache();
+    const auto refresh_elapsed = std::chrono::steady_clock::now() - refresh_start;
+    releaser.join();
+    assert(refresh_elapsed < std::chrono::milliseconds(200));
+
+    assert(wait_for_cached_volume(20));
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = false;
+        read_release      = true;
+    }
+    read_gate_cv.notify_all();
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 20);
 
     assert(launcher_media_controls::adjust_brightness(-10) == 30);
     assert(backlight_value == 76);
