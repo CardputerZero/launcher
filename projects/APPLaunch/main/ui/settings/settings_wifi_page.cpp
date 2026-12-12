@@ -17,6 +17,7 @@
 
 #include "cp0_font_service.hpp"
 #include "cp0_enum_cast.h"
+#include "settings_wifi_signal_model.hpp"
 
 namespace {
 
@@ -949,7 +950,10 @@ void LvSettingWifiScanPage3::render(){
             set_row_text(row.ssid, ssid);
             set_row_text(row.security, access_point.security.empty() ? "Open" : access_point.security);
             char signal[16];
-            std::snprintf(signal, sizeof(signal), "%d dBm", access_point.signal);
+            // Platform backends report the signal as 0..100 quality; the
+            // column is labelled in dBm, so normalize it before formatting.
+            std::snprintf(signal, sizeof(signal), "%d dBm",
+                          settings_wifi_signal::display_dbm(access_point.signal));
             set_row_text(row.signal, signal);
 
             if (row.ssid) lv_obj_set_style_text_color(row.ssid, lv_color_hex(color), LV_PART_MAIN);

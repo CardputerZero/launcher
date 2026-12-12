@@ -10,6 +10,7 @@ python3 "$test_root/test_external_framebuffer_ownership.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
 python3 "$test_root/test_settings_wifi_enable_copy_contract.py"
+python3 "$test_root/test_settings_wifi_signal_contract.py"
 python3 "$test_root/test_settings_ethernet_layout_contract.py"
 python3 "$test_root/test_settings_rtc_layout_contract.py"
 python3 "$test_root/test_settings_volume_initial_selection.py"
@@ -138,6 +139,10 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$settings_ui_root/settings_boot_action_policy.cpp" \
     -o "$build_dir/test_settings_models"
 "$build_dir/test_settings_models"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_settings_wifi_signal.cpp" \
+    -o "$build_dir/test_settings_wifi_signal"
+"$build_dir/test_settings_wifi_signal"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$settings_ui_root" \
     "$test_root/test_settings_ethernet_controller.cpp" \
