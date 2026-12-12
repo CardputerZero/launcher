@@ -66,6 +66,7 @@ public:
             stop_ = false;
             running_         = true;
             refresh_pending_ = false;
+            enabled_         = true;
         }
         try {
             worker_ = std::thread([this] {
@@ -82,6 +83,7 @@ public:
     void refresh()
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (!enabled_) return;
         if (running_) {
             refresh_pending_ = true;
             return;
@@ -108,6 +110,7 @@ public:
             std::lock_guard<std::mutex> lock(mutex_);
             stop_ = true;
             refresh_pending_ = false;
+            enabled_         = false;
         }
         wake_.notify_all();
         if (worker_.joinable())
@@ -182,6 +185,7 @@ private:
     bool stop_ = false;
     bool running_         = false;
     bool refresh_pending_ = false;
+    bool enabled_         = false;
     std::thread worker_;
 };
 
