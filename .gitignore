@@ -42,3 +42,5 @@ runpool*
 RUNPOOL-VERDICT.md
 council
 .workbuddy
+.ci-check
+gcc_out.txt
