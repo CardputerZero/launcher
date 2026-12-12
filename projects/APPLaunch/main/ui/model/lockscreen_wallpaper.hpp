@@ -72,6 +72,8 @@ ConfigStatus parse_entry(const std::string &json_text, std::string &out_entry);
  * Returns an empty string for an empty or unusable entry. */
 std::string resolve_path(const std::string &entry, const std::string &home);
 
+std::string to_lvgl_path(const std::string &native_path, const std::string &lvgl_root);
+
 /* Decide which wallpaper to load.  is_readable is injected so the decision
  * stays free of the platform file API. */
 Choice choose(const std::string &json_text,

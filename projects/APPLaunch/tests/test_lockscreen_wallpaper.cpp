@@ -97,6 +97,15 @@ int main()
                .empty());
     assert(lockscreen_wallpaper::resolve_path("relative.png", "").empty());
 
+    assert(lockscreen_wallpaper::to_lvgl_path("/home/pi/Pictures/a.png", "/usr/share/APPLaunch/") ==
+           "A:/../../../home/pi/Pictures/a.png");
+    assert(lockscreen_wallpaper::to_lvgl_path("/usr/share/APPLaunch/share/images/lockscreen.png",
+                                              "/usr/share/APPLaunch/") == "A:/share/images/lockscreen.png");
+    assert(lockscreen_wallpaper::to_lvgl_path("A:/share/images/a.png", "/usr/share/APPLaunch/") ==
+           "A:/share/images/a.png");
+    assert(lockscreen_wallpaper::to_lvgl_path("", "/usr/share/APPLaunch/").empty());
+    assert(lockscreen_wallpaper::to_lvgl_path("/home/pi/a.png", "") == "/home/pi/a.png");
+
     /* No file or no entry: the packaged wallpaper, quietly. */
     Choice choice = lockscreen_wallpaper::choose("", "/home/pi", always_readable, kFallback);
     assert(!choice.overridden);
