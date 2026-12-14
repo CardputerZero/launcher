@@ -11,6 +11,9 @@ on:
       - 'projects/APPLaunch/**'
       - 'projects/UserDemo/**'
       - 'SDK/**'
+      - 'ext_components/cp0_lvgl/**'
+      - 'LICENSES/**'
+      - 'LICENSE'
       - '.github/workflows/emulator-build.yml'
       - '.github/scripts/*emulator*.sh'
   pull_request:
