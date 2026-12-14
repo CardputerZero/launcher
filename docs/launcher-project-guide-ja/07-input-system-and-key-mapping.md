@@ -1,6 +1,6 @@
 # 07 - 入力システムとキー割り当て
 
-この章では、APPLaunch のキーボード入力スレッド、`key_item` イベント構造、LVGL イベント配送、ホーム画面と組み込みページのキー割り当て、ターミナル入力のエスケープ、デバッグ時の注意点を説明します。主なソースファイルは `ext_components/cp0_lvgl/include/keyboard_input.h`、`projects/APPLaunch/main/ui/ui.h`、`ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c`、`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`、`projects/APPLaunch/main/ui/ui_launch_page.cpp`、`projects/APPLaunch/main/ui/page_app/*.hpp` です。
+この章では、APPLaunch のキーボード入力スレッド、`key_item` イベント構造、LVGL イベント配送、ホーム画面と組み込みページのキー割り当て、ターミナル入力のエスケープ、デバッグ時の注意点を説明します。主なソースファイルは `ext_components/cp0_lvgl/include/keyboard_input.h`、`projects/APPLaunch/main/ui/ui.h`、`ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c`、`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`、`projects/APPLaunch/main/ui/ui_launch_page_input.cpp`、`projects/APPLaunch/main/ui/page_app/*.hpp` です。
 
 ## 1. 入力システムの概要
 
@@ -31,7 +31,7 @@ cp0_keypad_read_cb()
         |
         +-- lv_obj_send_event(lv_screen_active(), LV_EVENT_KEYBOARD, key_item)
         +-- registered global key handler(key_item)
-        +-- data->key = cp0_evdev_process_key(key_code)
+        +-- data->key = lvgl_key_from_evdev(semantic_key)
 ```
 
 `LV_EVENT_KEYBOARD` は CP0 の共有カスタムイベントです。デバイス側の
@@ -180,7 +180,8 @@ if (root)
 
 ui_global_hint_on_key(elm);
 
-data->key = cp0_evdev_process_key(elm->key_code);
+const uint32_t semantic = elm->semantic_key ? elm->semantic_key : elm->key_code;
+data->key = lvgl_key_from_evdev((uint16_t)semantic);
 if (data->key) {
     data->state = (lv_indev_state_t)elm->key_state;
     data->continue_reading = !STAILQ_EMPTY(&keyboard_queue);
@@ -192,7 +193,7 @@ free(elm);
 
 ## 5. evdev から LVGL キーへの変換
 
-`cp0_evdev_process_key()` は一部の Linux evdev キーを LVGL ナビゲーションキーへ変換します。
+デキュー処理は semantic key を LVGL ナビゲーションキーへ変換します。
 
 | evdev key | LVGL key |
 | --- | --- |
@@ -209,13 +210,13 @@ free(elm);
 | `KEY_HOME` | `LV_KEY_HOME` |
 | `KEY_END` | `LV_KEY_END` |
 
-ページが `LV_EVENT_KEYBOARD` を直接処理する場合、通常は生の `KEY_*` 値を使います。ページが LVGL のウィジェットフォーカス機構へ委譲する場合は、`data->key` に依存します。
+ページが `LV_EVENT_KEYBOARD` を直接処理してナビゲーションする場合は、`semantic_key`（`key_code` へのフォールバック付き）を使います。物理キーの識別には `key_code`、内蔵キーボード専用のショートカットには `builtin` を使います。ページが LVGL のウィジェットフォーカス機構へ委譲する場合は、`data->key` に依存します。
 
 `ext_components/cp0_lvgl/include/input_keys.h` は Linux では `<linux/input.h>` をインクルードし、非 Linux プラットフォームでは一般的な互換 `KEY_*` 定義を提供するため、SDL/デスクトップビルドでもページコードをコンパイルできます。
 
 ## 6. ホーム画面のキー割り当て
 
-ホーム画面のキー処理は `UILaunchPage::handle_home_key()` にあります。LVGL C コールバックの入口は `projects/APPLaunch/main/ui/ui_launch_page.cpp` の `UILaunchPage::on_home_key()` です。
+ホーム画面のキー処理は `UILaunchPage::handle_home_key()` にあります。LVGL C コールバックの入口は `projects/APPLaunch/main/ui/ui_launch_page_input.cpp` の `UILaunchPage::on_home_key()` です。
 
 まず、CardputerZero でよく使う `F/X/Z/C` キーを矢印キーへ対応付けます。
 
@@ -255,16 +256,16 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 | `UIGamePage` | `ui_app_game.hpp` | 共通ページキー処理を使用。ESC で戻る |
 | `UIIpPanelPage` | `ui_app_ip_panel.hpp` | 内蔵の F/X/Z/C は `semantic_key` 経由で LV_KEY_* になります。UP/DOWN で選択、ESC で戻る |
 | `UISSHPage` | `ui_app_ssh.hpp` | UP/DOWN で Host/Port/User 切替、文字入力、BACKSPACE で削除、ENTER で接続、ESC で戻る |
-| `UITankBattlePage` | `ui_app_tank_battle.hpp` | `33(F)` 上、`45(X)` 下、`44(Z)` 左、`46(C)` 右、`57(SPACE)` 発射、ESC で戻る |
+| `UITankBattlePage` | `ui_app_tank_battle.hpp` | 内蔵の F/X/Z/C は `semantic_key` 経由で移動。SPACE で発射、ESC で戻る |
 
 ## 8. F/X/Z/C 方向キーの慣例
 
 CardputerZero キーボードでは、`F/X/Z/C` が矢印キーの代替としてよく使われます。コードベースには 3 つのパターンがあります。
 
-1. ホーム画面 `ui_launch_page.cpp`: `fzxc_to_arrow()` が `F/X/Z/C` を `KEY_UP/DOWN/LEFT/RIGHT` へ変換します。
+1. ホーム画面 `ui_launch_page_input.cpp`: `fzxc_to_arrow()` が `F/X/Z/C` を `KEY_UP/DOWN/LEFT/RIGHT` へ変換します。
 2. 入力層が内蔵キーボードの F/X/Z/C を `semantic_key`（`KEY_UP/DOWN/LEFT/RIGHT`）と LVGL キー値に正規化します。ページは `semantic_key` またはネイティブの `LV_EVENT_KEY` を読み、`UIIpPanelPage` はもう自分で変換しません。外付けキーボードは F/X/Z/C のままです。
 
-3. ゲームでは evdev 番号を直接使うことがあります。`UITankBattlePage` では `KEY_MOVE_UP = 33`、`KEY_MOVE_DOWN = 45`、`KEY_MOVE_LEFT = 44`、`KEY_MOVE_RIGHT = 46` です。
+3. ゲームは `game_input_action()` で `semantic_key` を読みます。内蔵 F/X/Z/C は移動、外付けキーボードは文字のままです。
 
 新しいページでは `KEY_F` のようなシンボル名を優先し、生の数値は避けてください。過去のヒントとの互換性のために数値を残す場合は、対応するキー名をコメントで明記してください。
 
@@ -377,6 +378,6 @@ launch_page_->show_home_screen();
 - ゲームページ: 連続動作は `launcher_ui::events::is_key_pressed(e)` で処理し、必要なら repeat も受け付けます。
 - テキスト入力ページ: `key_item::utf8` を優先し、`launcher_ui::text_input::key_text()` を再利用します。
 - 戻るキー: ESC は現在のページまたは現在のポップアップを閉じる必要があります。多階層ビューではまず前の階層に戻り、その後ホームへ戻ります。
-- 方向代替キー: デバイスキーボード対応ページでは `F/X/Z/C` を一貫してサポートしてください。
+- 方向代替キー: 入力層が内蔵 F/X/Z/C を正規化します。`semantic_key` またはネイティブの `LV_EVENT_KEY` を読んでください。外付けキーボードは F/X/Z/C のままです。
 - `struct key_item *` ポインタを保存しないでください。非同期処理が必要なら `key_code`、`utf8` などのフィールドをコピーします。
 - 長押し可能なキーでは、確認や起動が繰り返されないよう `KBD_KEY_PRESSED`、`KBD_KEY_REPEATED`、`KBD_KEY_RELEASED` を明示的に区別してください。

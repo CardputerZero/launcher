@@ -396,6 +396,6 @@ systemctl --user restart APPLaunch.service
 | SDL2 ビルドが成功する | `CONFIG_DEFAULT_FILE=linux_x86_sdl2_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | デバイスクロスビルドが成功する | `CONFIG_DEFAULT_FILE=linux_x86_cross_cp0_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | アイコンが正しく表示される | `set panel icon missing/unreadable` ログを確認 |
-| ページがホームへ戻れる | 組み込みページは ESC で `navigate_home()` を呼ぶ。外部ページは自分で終了するか、長押し ESC で戻る |
+| ページがホームへ戻れる | 組み込みページは ESC で `navigate_home()` を呼ぶ。外部ページは自分で終了するか、内蔵 ESC の長押しで戻る |
 | `.desktop` が読み込まれる | ファイル名が `.desktop` で終わり、`[Desktop Entry]`、`Name`、`Exec` を含む |
 | 設定が保存される | 対応キーが `/var/lib/applaunch/settings` に書き込まれているか確認 |

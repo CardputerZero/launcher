@@ -1,6 +1,6 @@
 # 07 - Input System and Key Mapping
 
-This chapter explains APPLaunch's keyboard input thread, the `key_item` event structure, LVGL event dispatch, key mappings on the home screen and built-in pages, terminal input escaping, and debugging notes. The key source files are `ext_components/cp0_lvgl/include/keyboard_input.h`, `projects/APPLaunch/main/ui/ui.h`, `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c`, `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`, `projects/APPLaunch/main/ui/ui_launch_page.cpp`, and `projects/APPLaunch/main/ui/page_app/*.hpp`.
+This chapter explains APPLaunch's keyboard input thread, the `key_item` event structure, LVGL event dispatch, key mappings on the home screen and built-in pages, terminal input escaping, and debugging notes. The key source files are `ext_components/cp0_lvgl/include/keyboard_input.h`, `projects/APPLaunch/main/ui/ui.h`, `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c`, `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`, `projects/APPLaunch/main/ui/ui_launch_page_input.cpp`, and `projects/APPLaunch/main/ui/page_app/*.hpp`.
 
 ## 1. Input System Overview
 
@@ -31,7 +31,7 @@ cp0_keypad_read_cb()
         |
         +-- lv_obj_send_event(lv_screen_active(), LV_EVENT_KEYBOARD, key_item)
         +-- registered global key handler(key_item)
-        +-- data->key = cp0_evdev_process_key(key_code)
+        +-- data->key = lvgl_key_from_evdev(semantic_key)
 ```
 
 `LV_EVENT_KEYBOARD` is the shared CP0 custom event. The device `cp0_lvgl_keyboard.c` or SDL `sdl_lvgl_keyboard.c` backend registers it during initialization, before APPLaunch setup:
@@ -178,7 +178,8 @@ if (root)
 
 ui_global_hint_on_key(elm);
 
-data->key = cp0_evdev_process_key(elm->key_code);
+const uint32_t semantic = elm->semantic_key ? elm->semantic_key : elm->key_code;
+data->key = lvgl_key_from_evdev((uint16_t)semantic);
 if (data->key) {
     data->state = (lv_indev_state_t)elm->key_state;
     data->continue_reading = !STAILQ_EMPTY(&keyboard_queue);
@@ -190,7 +191,7 @@ Note: `elm` is freed after the callback returns, so pages must not keep the poin
 
 ## 5. evdev to LVGL Key Conversion
 
-`cp0_evdev_process_key()` converts selected Linux evdev keys to LVGL navigation keys:
+The dequeue code converts the semantic key to the LVGL navigation key:
 
 | evdev key | LVGL key |
 | --- | --- |
@@ -207,13 +208,13 @@ Note: `elm` is freed after the callback returns, so pages must not keep the poin
 | `KEY_HOME` | `LV_KEY_HOME` |
 | `KEY_END` | `LV_KEY_END` |
 
-If a page handles `LV_EVENT_KEYBOARD` directly, it usually uses the raw `KEY_*` values. If a page delegates to LVGL's widget focus mechanism, it relies on `data->key`.
+If a page handles `LV_EVENT_KEYBOARD` directly for navigation, it should use `semantic_key` (falling back to `key_code`); use `key_code` for the physical key identity and `builtin` for built-in-only shortcuts. If a page delegates to LVGL's widget focus mechanism, it relies on `data->key`.
 
 `ext_components/cp0_lvgl/include/input_keys.h` includes `<linux/input.h>` on Linux and provides common compatible `KEY_*` definitions on non-Linux platforms, so SDL/desktop builds can also compile page code.
 
 ## 6. Home Screen Key Mapping
 
-Home screen key handling is in `UILaunchPage::handle_home_key()`; the LVGL C callback entry is `UILaunchPage::on_home_key()` in `projects/APPLaunch/main/ui/ui_launch_page.cpp`.
+Home screen key handling is in `UILaunchPage::handle_home_key()`; the LVGL C callback entry is `UILaunchPage::on_home_key()` in `projects/APPLaunch/main/ui/ui_launch_page_input.cpp`.
 
 First, the commonly used `F/X/Z/C` keys on CardputerZero are mapped to arrow keys:
 
@@ -253,16 +254,16 @@ Each page independently binds `LV_EVENT_KEYBOARD` on its `root_screen_`. Common 
 | `UIGamePage` | `ui_app_game.hpp` | uses the common page key handling; ESC returns |
 | `UIIpPanelPage` | `ui_app_ip_panel.hpp` | Built-in F/X/Z/C arrive as LV_KEY_* through `semantic_key`; UP/DOWN selects; ESC returns |
 | `UISSHPage` | `ui_app_ssh.hpp` | UP/DOWN switches Host/Port/User; character input; BACKSPACE deletes; ENTER connects; ESC returns |
-| `UITankBattlePage` | `ui_app_tank_battle.hpp` | `33(F)` up, `45(X)` down, `44(Z)` left, `46(C)` right, `57(SPACE)` fire, ESC returns |
+| `UITankBattlePage` | `ui_app_tank_battle.hpp` | Built-in F/X/Z/C move through `semantic_key`; SPACE fires; ESC returns |
 
 ## 8. F/X/Z/C Direction-Key Convention
 
 On the CardputerZero keyboard, `F/X/Z/C` are commonly used as arrow-key substitutes. The codebase uses three patterns:
 
-1. Home screen `ui_launch_page.cpp`: `fzxc_to_arrow()` converts `F/X/Z/C` to `KEY_UP/DOWN/LEFT/RIGHT`.
+1. Home screen `ui_launch_page_input.cpp`: `fzxc_to_arrow()` converts `F/X/Z/C` to `KEY_UP/DOWN/LEFT/RIGHT`.
 2. The input layer normalizes the built-in keypad's F/X/Z/C into `semantic_key` (`KEY_UP/DOWN/LEFT/RIGHT`) and the LVGL key value. Pages read `semantic_key` or the native `LV_EVENT_KEY`; `UIIpPanelPage` no longer converts them itself. External keyboards keep their F/X/Z/C.
 
-3. Games directly use evdev numbers: `KEY_MOVE_UP = 33`, `KEY_MOVE_DOWN = 45`, `KEY_MOVE_LEFT = 44`, `KEY_MOVE_RIGHT = 46` in `UITankBattlePage`.
+3. Games use `game_input_action()` with `semantic_key`; the built-in F/X/Z/C move, while external keyboards keep their letters.
 
 New pages should prefer symbolic names such as `KEY_F` and avoid bare numbers. If numeric values are kept for compatibility with historical hints, comments should state the corresponding key names.
 
@@ -375,6 +376,6 @@ New pages should follow these rules:
 - Game pages: handle continuous actions on `launcher_ui::events::is_key_pressed(e)` and accept repeat if needed.
 - Text input pages: prefer `key_item::utf8` and reuse `launcher_ui::text_input::key_text()`.
 - Back key: ESC must exit the current page or current popup; for multi-level views, return to the previous level first, then return home.
-- Direction substitute keys: if the device keyboard is supported, consistently support `F/X/Z/C`.
+- Direction substitute keys: the input layer normalizes built-in `F/X/Z/C`; read `semantic_key` or the native `LV_EVENT_KEY`. External keyboards keep `F/X/Z/C`.
 - Do not save `struct key_item *` pointers; copy `key_code`, `utf8`, and other fields when asynchronous handling is needed.
 - For keys that can be held down, explicitly distinguish `KBD_KEY_PRESSED`, `KBD_KEY_REPEATED`, and `KBD_KEY_RELEASED` to avoid repeated confirmation or repeated launch.

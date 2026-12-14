@@ -396,6 +396,6 @@ Configuration reads and writes report results through `cp0_signal_config_api` ca
 | SDL2 builds successfully | `CONFIG_DEFAULT_FILE=linux_x86_sdl2_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | Device cross build succeeds | `CONFIG_DEFAULT_FILE=linux_x86_cross_cp0_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | Icons display correctly | Check logs for `set panel icon missing/unreadable` |
-| Page can return home | Built-in page calls `navigate_home()` on ESC; external page exits itself or returns on long ESC press |
+| Page can return home | Built-in page calls `navigate_home()` on ESC; external page exits itself or returns on a long built-in ESC press |
 | `.desktop` is loaded | Filename ends in `.desktop` and contains `[Desktop Entry]`, `Name`, and `Exec` |
 | Settings are saved | Check whether the corresponding key is written to `/var/lib/applaunch/settings` |

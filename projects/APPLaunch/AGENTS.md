@@ -195,7 +195,9 @@ intercept state during teardown.
 
 The implementation sources of truth are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c` for device builds,
-`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` for SDL builds, and
+`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` for SDL builds,
+`projects/CardputerZero-Emulator/src/cp0_web_runtime.cpp` for the Windows/Web
+emulator (set `semantic_key` and `builtin` there too), and
 `ext_components/cp0_lvgl/include/keyboard_input.h` for the custom event
 contract.
 

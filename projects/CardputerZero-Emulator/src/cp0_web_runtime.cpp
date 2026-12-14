@@ -7,6 +7,7 @@
 #include "cp0_lvgl_app.h"
 #include "cp0_lvgl_app_runner.hpp"
 #include "cp0_esc_state.h"
+#include "cp0_keyboard_navigation_contract.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
 
@@ -296,21 +297,6 @@ uint32_t scancode_to_linux_key(SDL_Scancode scancode)
     }
 }
 
-/* The Windows/Web runtime defines KEY_* locally and cannot include
- * input_keys.h, which pulls in <linux/input.h>. Keep in sync with
- * cp0_keyboard_navigation_contract.h. */
-static uint32_t web_semantic_key(uint32_t key, cp0_keyboard_input_context_t context)
-{
-    if (context == KBD_INPUT_CONTEXT_TEXT) return key;
-    switch (key) {
-    case KEY_F: return KEY_UP;
-    case KEY_X: return KEY_DOWN;
-    case KEY_Z: return KEY_LEFT;
-    case KEY_C: return KEY_RIGHT;
-    default: return key;
-    }
-}
-
 void fill_key_meta(WebKeyboard *kbd, const SDL_KeyboardEvent *event)
 {
     std::memset(&kbd->current, 0, sizeof(kbd->current));
@@ -320,7 +306,7 @@ void fill_key_meta(WebKeyboard *kbd, const SDL_KeyboardEvent *event)
     kbd->current.key_state = event->repeat ? KBD_KEY_REPEATED : KBD_KEY_PRESSED;
     kbd->current.codepoint = ctrl_to_lv_key(event->keysym.sym);
     kbd->current.input_context = cp0_keyboard_get_input_context();
-    kbd->current.semantic_key = web_semantic_key(
+    kbd->current.semantic_key = cp0_keyboard_semantic_key(
         kbd->current.key_code, kbd->current.input_context);
     kbd->current.builtin = true;
 
