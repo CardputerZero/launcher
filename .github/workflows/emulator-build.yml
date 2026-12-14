@@ -231,6 +231,8 @@ jobs:
         cp build-web/index.js dist-web/
         cp build-web/index.wasm dist-web/
         cp build-web/index.data dist-web/
+        cp ../../LICENSE dist-web/LICENSE
+        cp -r ../../LICENSES dist-web/licenses
         cd dist-web && zip -r ../CardputerZero-Emulator-Web.zip .
     - name: Smoke packed Web build
       timeout-minutes: 1

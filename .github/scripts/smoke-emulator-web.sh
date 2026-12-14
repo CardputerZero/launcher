@@ -5,12 +5,16 @@
 set -euo pipefail
 
 dist="${1:?usage: smoke-emulator-web.sh <web-dist>}"
-for file in index.html index.js index.wasm index.data; do
+for file in index.html index.js index.wasm index.data LICENSE; do
   if [[ ! -f "$dist/$file" ]]; then
     echo "Missing Web build file: $dist/$file" >&2
     exit 1
   fi
 done
+if [[ ! -d "$dist/licenses" ]]; then
+  echo "Missing Web package directory: $dist/licenses" >&2
+  exit 1
+fi
 scratch="$(mktemp -d)"
 server_pid=
 cleanup() {
@@ -21,6 +25,8 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 browser="${CHROME:-}"
 if [[ -z "$browser" ]]; then
@@ -59,7 +65,7 @@ if [[ ! -s "$scratch/port" ]]; then
 fi
 port="$(cat "$scratch/port")"
 
-if ! timeout 30 "$browser" \
+if ! timeout -k 5 30 "$browser" \
     --headless=new --no-sandbox --disable-gpu --enable-unsafe-swiftshader \
     --enable-logging=stderr --virtual-time-budget=3000 --dump-dom \
     "http://127.0.0.1:$port/index.html" > "$scratch/dom.html" 2> "$scratch/browser.log"; then
