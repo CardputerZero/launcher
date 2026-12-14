@@ -97,6 +97,7 @@ assert 'launcher_platform::path("lockscreen.png")' in SOURCE
 # ~/.config/APPLaunch/config.json is resolved before the cache is filled.
 assert "lockscreen_wallpaper::config_file_path" in SOURCE
 assert "lockscreen_wallpaper::choose" in SOURCE
+assert "lockscreen_wallpaper::to_lvgl_path" in SOURCE
 assert "prepare_lockscreen_background()" in SOURCE
 assert "lv_draw_buf_dup(decoder.decoded)" in SOURCE
 assert "panel.black ? nullptr : s_background_cache.image()" in SOURCE

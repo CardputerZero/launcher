@@ -98,6 +98,20 @@ std::string resolve_path(const std::string &entry, const std::string &home)
     return std::filesystem::path(path).lexically_normal().string();
 }
 
+std::string to_lvgl_path(const std::string &native_path, const std::string &lvgl_root)
+{
+    if (native_path.empty() || lvgl_root.empty()) return native_path;
+
+    const bool has_drive =
+        native_path.size() >= 2 && std::isalpha(static_cast<unsigned char>(native_path[0])) && native_path[1] == ':';
+    if (has_drive || native_path.front() != '/') return native_path;
+
+    const std::filesystem::path relative = std::filesystem::path(native_path).lexically_relative(lvgl_root);
+    if (relative.empty()) return native_path;
+    if (relative == ".") return "A:/";
+    return "A:/" + relative.generic_string();
+}
+
 Choice choose(const std::string &json_text,
               const std::string &home,
               const std::function<bool(const std::string &)> &is_readable,
