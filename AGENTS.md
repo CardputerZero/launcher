@@ -181,7 +181,7 @@ cd projects/APPLaunch && bear -- scons -j$(nproc)   # writes ./compile_commands.
 | --- | --- | --- |
 | `.github/workflows/launcher-build.yml` | push to `master`/`ci/**` (path-filtered), PR, manual | Cross-builds APPLaunch/AppStore/Calculator/LaunchWizard/ZClaw → aggregates → `debian_packager.py` produces the `.deb`; a separate `unit-tests` job runs the `cp0_lvgl` tests |
 | `.github/workflows/launcher-release.yml` | manual | Release publishing (whether prereleases are published automatically varies by branch, see §10.1) |
-| `.github/workflows/emulator-build.yml` | push/PR (paths such as `projects/CardputerZero-Emulator/**`) | 4 jobs: macos / linux / windows / web; macOS/Linux build a production package (`BUILD_TESTING=OFF`) and a test binary (`BUILD_TESTING=ON`), run CTest and the instrumentation guard, and smoke-test unpacked packages |
+| `.github/workflows/emulator-build.yml` | push/PR (paths such as `projects/CardputerZero-Emulator/**`) | 4 jobs: macos / linux / windows / web; macOS/Linux build a production package (`BUILD_TESTING=OFF`) and a test binary (`BUILD_TESTING=ON`) and run CTest and the instrumentation guard; the three native packages are smoke-tested after unpacking |
 
 Release pipeline (local equivalent): `scripts/build_cardputerzero_release_local.sh <ver> m5stack1`
 → cross-build the five projects → aggregate `dist/` → build `cardputer-adb-hotplug` → `scripts/debian_packager.py` → `applaunch_<ver>-m5stack1_arm64.deb`.
