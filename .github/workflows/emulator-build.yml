@@ -61,6 +61,7 @@ jobs:
         cp -r build-package/assets dist/CardputerZero-Emulator/
         cp -r build-package/images dist/CardputerZero-Emulator/
         cp -r build-package/APPLaunch dist/CardputerZero-Emulator/
+        cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
         cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
         bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
         cd dist && tar czf ../CardputerZero-Emulator-macOS.tar.gz CardputerZero-Emulator
@@ -117,6 +118,7 @@ jobs:
         cp -r build-package/assets dist/CardputerZero-Emulator/
         cp -r build-package/images dist/CardputerZero-Emulator/
         cp -r build-package/APPLaunch dist/CardputerZero-Emulator/
+        cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
         cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
         bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
         cd dist && tar czf ../CardputerZero-Emulator-Linux.tar.gz CardputerZero-Emulator
@@ -175,6 +177,7 @@ jobs:
         cp -r build/assets dist/CardputerZero-Emulator/ 2>/dev/null || true
         cp -r build/images dist/CardputerZero-Emulator/ 2>/dev/null || true
         cp -r build/APPLaunch dist/CardputerZero-Emulator/
+        cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
         cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
         bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
         ldd build/cardputer-zero-emu.exe | grep mingw64 | awk '{print $3}' | while read dll; do
