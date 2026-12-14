@@ -82,8 +82,9 @@ must not treat the two event parameters as interchangeable or retain the
 dispatcher-owned `key_item` after the callback returns.
 
 `key_item` carries `semantic_key` (context-normalized navigation) and `builtin`
-(true when the event came from the built-in TCA8418 keypad). The device backend
-enumerates `ID_INPUT_KEYBOARD=1` external keyboards through udev and follows
+(true for the built-in keypad and for the emulator or injected events that
+stand in for it: SDL, the Windows/Web emulator and RPC injection). The device
+backend enumerates `ID_INPUT_KEYBOARD=1` external keyboards through udev and follows
 hotplug with a udev monitor; the built-in keypad is added explicitly. The
 TCA8418 custom key table, Fn state and F/X/Z/C navigation aliases apply only
 to the built-in keypad; external keyboards use the US xkbcommon mapping and

@@ -237,8 +237,8 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 
 | Input | Trigger timing | 挙動 |
 | --- | --- | --- |
-| `KEY_LEFT` or `Z` | pressed/repeat | `switch.wav` を再生し、`switch_right()` を呼び、右方向に次の項目へ回転 |
-| `KEY_RIGHT` or `C` | pressed/repeat | `switch.wav` を再生し、`switch_left()` を呼び、左方向に次の項目へ回転 |
+| `KEY_LEFT`（または内蔵キーボードの `Z`） | pressed/repeat | `switch.wav` を再生し、`switch_right()` を呼び、右方向に次の項目へ回転 |
+| `KEY_RIGHT`（または内蔵キーボードの `C`） | pressed/repeat | `switch.wav` を再生し、`switch_left()` を呼び、左方向に次の項目へ回転 |
 | `KEY_ENTER` | released | `enter.wav` を再生し、現在のアプリを起動 |
 | `KEY_UP` / `KEY_DOWN` or `F` / `X` | pressed/repeat | ホーム画面では現在アクション未定義 |
 
@@ -262,7 +262,7 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 
 CardputerZero キーボードでは、`F/X/Z/C` が矢印キーの代替としてよく使われます。コードベースには 3 つのパターンがあります。
 
-1. ホーム画面 `ui_launch_page_input.cpp`: `fzxc_to_arrow()` が `F/X/Z/C` を `KEY_UP/DOWN/LEFT/RIGHT` へ変換します。
+1. ホーム画面 `ui_launch_page_input.cpp`: 内蔵キーボードの F/X/Z/C は `semantic_key` 経由で矢印になります。`fzxc_to_arrow()` は `semantic_key` が空のときのフォールバックです。
 2. 入力層が内蔵キーボードの F/X/Z/C を `semantic_key`（`KEY_UP/DOWN/LEFT/RIGHT`）と LVGL キー値に正規化します。ページは `semantic_key` またはネイティブの `LV_EVENT_KEY` を読み、`UIIpPanelPage` はもう自分で変換しません。外付けキーボードは F/X/Z/C のままです。
 
 3. ゲームは `game_input_action()` で `semantic_key` を読みます。内蔵 F/X/Z/C は移動、外付けキーボードは文字のままです。

@@ -20,6 +20,8 @@ void exec_shell_as_configured_user(const char *) { std::abort(); }
 
 namespace {
 std::atomic<long long> g_hint_ns{0};
+std::atomic<long long> g_hide_ns{0};
+std::atomic<int> g_hint_count{0};
 long long now_ns()
 {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -29,7 +31,12 @@ long long now_ns()
 
 extern "C" void ui_external_esc_hint(int visible)
 {
-    if (visible) g_hint_ns.store(now_ns());
+    if (visible) {
+        g_hint_count.fetch_add(1);
+        g_hint_ns.store(now_ns());
+    } else {
+        g_hide_ns.store(now_ns());
+    }
 }
 
 int main()
@@ -98,6 +105,55 @@ int main()
     close(marker2[1]);
     close(keys2[0]);
     close(keys2[1]);
+
+    // Forwarded ESC release and re-press: the hint must hide within 300 ms of
+    // the release and reappear on the next press.
+    cp0_esc_state_reset();
+    g_hint_ns.store(0);
+    g_hide_ns.store(0);
+    g_hint_count.store(0);
+    int keys3[2];
+    assert(pipe2(keys3, O_CLOEXEC) == 0);
+    const std::string keyboard3 = "/proc/self/fd/" + std::to_string(keys3[0]);
+    assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard3.c_str(), 1) == 0);
+    int marker3[2];
+    assert(pipe(marker3) == 0);
+    const std::string short_app = "printf R > /proc/self/fd/" + std::to_string(marker3[1]) +
+        "; exec sleep 2";
+    std::atomic<long long> release_ns{0};
+    std::atomic<long long> first_hide_ns{0};
+    std::thread sequence([&] {
+        char byte3;
+        assert(read(marker3[0], &byte3, 1) == 1);
+        cp0_esc_state_write(1);
+        for (int i = 0; i < 200 && g_hint_count.load() < 1; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        assert(g_hint_count.load() >= 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        release_ns.store(now_ns());
+        cp0_esc_state_write(0);
+        for (int i = 0; i < 100; ++i) {
+            const long long hidden = g_hide_ns.load();
+            if (hidden >= release_ns.load()) {
+                first_hide_ns.store(hidden);
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        cp0_esc_state_write(1);
+        for (int i = 0; i < 100 && g_hint_count.load() < 2; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+    assert(cp0_external_app_runner::run(short_app.c_str(), true) == 0);
+    sequence.join();
+    const long long hidden = first_hide_ns.load();
+    const long long released = release_ns.load();
+    assert(hidden >= released && hidden - released < 300000000LL);
+    assert(g_hint_count.load() >= 2);
+    close(marker3[0]);
+    close(marker3[1]);
+    close(keys3[0]);
+    close(keys3[1]);
     close(marker[0]);
     close(marker[1]);
     close(keys[0]);

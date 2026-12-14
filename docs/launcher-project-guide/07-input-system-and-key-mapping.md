@@ -235,8 +235,8 @@ Home screen behavior:
 
 | Input | Trigger timing | Behavior |
 | --- | --- | --- |
-| `KEY_LEFT` or `Z` | pressed/repeat | Play `switch.wav`, call `switch_right()`, and rotate right to the next item |
-| `KEY_RIGHT` or `C` | pressed/repeat | Play `switch.wav`, call `switch_left()`, and rotate left to the next item |
+| `KEY_LEFT` (or `Z` on the built-in keypad) | pressed/repeat | Play `switch.wav`, call `switch_right()`, and rotate right to the next item |
+| `KEY_RIGHT` (or `C` on the built-in keypad) | pressed/repeat | Play `switch.wav`, call `switch_left()`, and rotate left to the next item |
 | `KEY_ENTER` | released | Play `enter.wav` and launch the current app |
 | `KEY_UP` / `KEY_DOWN` or `F` / `X` | pressed/repeat | No action is currently defined on the home screen |
 
@@ -260,7 +260,7 @@ Each page independently binds `LV_EVENT_KEYBOARD` on its `root_screen_`. Common 
 
 On the CardputerZero keyboard, `F/X/Z/C` are commonly used as arrow-key substitutes. The codebase uses three patterns:
 
-1. Home screen `ui_launch_page_input.cpp`: `fzxc_to_arrow()` converts `F/X/Z/C` to `KEY_UP/DOWN/LEFT/RIGHT`.
+1. Home screen `ui_launch_page_input.cpp`: the built-in keypad's `F/X/Z/C` arrive as arrows through `semantic_key`; `fzxc_to_arrow()` is only the fallback when `semantic_key` is empty.
 2. The input layer normalizes the built-in keypad's F/X/Z/C into `semantic_key` (`KEY_UP/DOWN/LEFT/RIGHT`) and the LVGL key value. Pages read `semantic_key` or the native `LV_EVENT_KEY`; `UIIpPanelPage` no longer converts them itself. External keyboards keep their F/X/Z/C.
 
 3. Games use `game_input_action()` with `semantic_key`; the built-in F/X/Z/C move, while external keyboards keep their letters.

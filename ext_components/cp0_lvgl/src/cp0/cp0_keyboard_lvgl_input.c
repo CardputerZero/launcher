@@ -66,7 +66,7 @@ int cp0_keyboard_get_lvgl_keypad_intercept(void)
     return lvgl_keypad_intercept;
 }
 
-static uint32_t lvgl_key_from_evdev(uint16_t code)
+static uint32_t lvgl_key_from_evdev(uint16_t code, bool builtin)
 {
     switch (code) {
     case KEY_UP: return LV_KEY_UP;
@@ -83,7 +83,7 @@ static uint32_t lvgl_key_from_evdev(uint16_t code)
     case KEY_PREVIOUS: return LV_KEY_PREV;
     case KEY_HOME: return LV_KEY_HOME;
     case KEY_END: return LV_KEY_END;
-    default: return code;
+    default: return builtin ? code : 0;
     }
 }
 
@@ -130,7 +130,7 @@ static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
                 const uint32_t semantic_key = item->semantic_key
                                                   ? item->semantic_key
                                                   : item->key_code;
-                data->key = lvgl_key_from_evdev((uint16_t)semantic_key);
+                data->key = lvgl_key_from_evdev((uint16_t)semantic_key, item->builtin);
                 if (data->key)
                     data->state = (lv_indev_state_t)item->key_state;
             }
