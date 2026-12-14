@@ -81,8 +81,9 @@ the cp0 input backend and is delivered before the native LVGL path. Consumers
 must not treat the two event parameters as interchangeable or retain the
 dispatcher-owned `key_item` after the callback returns. Custom
 `LV_EVENT_KEYBOARD` confirm paths must accept both `KEY_ENTER` and
-`KEY_KPENTER`; text input ignores Ctrl/Alt combinations and control
-characters.
+`KEY_KPENTER`; `key_text()` ignores Ctrl/Alt combinations, bytes below 0x20
+and DEL, while other text paths that read `utf8` directly reject control
+characters but do not filter Alt.
 
 `key_item` carries `semantic_key` (context-normalized navigation) and `builtin`
 (true for the built-in keypad and for the emulator or injected events that

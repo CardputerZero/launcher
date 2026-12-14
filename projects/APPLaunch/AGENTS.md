@@ -148,7 +148,9 @@ so the built-in keypad keeps these controls and external keyboards keep the
 letters. Custom `LV_EVENT_KEYBOARD` handlers that confirm on Enter must match
 both `KEY_ENTER` and `KEY_KPENTER`; the native `LV_EVENT_KEY` path receives
 `LV_KEY_ENTER` for both. `launcher_ui::text_input::key_text()` returns empty
-for Ctrl/Alt combinations and control characters, including DEL. Use
+for Ctrl/Alt combinations, bytes below 0x20 and DEL (0x7f); other text paths
+that read `utf8` directly must reject control characters themselves and may
+still accept Alt+letter. Use
 `key_item::builtin` when a shortcut must apply only to the
 built-in keypad. The native `LV_EVENT_KEY` path receives the context-normalized
 LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/`LV_KEY_LEFT`/

@@ -291,7 +291,7 @@ const uint32_t key = launcher_ui::events::keyboard_key(event);
 model_.append(launcher_ui::text_input::key_text(key, item));
 ```
 
-`key_text()` returns empty for Ctrl/Alt combinations and control characters, including DEL, so text input ignores them on both keyboards. Character case, Shift, and multibyte input come from `key_item`'s `utf8` / `codepoint` fields; read those fields when full text capability is needed.
+`key_text()` returns empty for Ctrl/Alt combinations, bytes below 0x20 and DEL (0x7f). Other text pages that read `utf8` directly reject control characters but do not check Alt, so Alt+letter may still insert the letter there. Character case, Shift, and multibyte input come from `key_item`'s `utf8` / `codepoint` fields; read those fields when full text capability is needed.
 
 ### 9.2 Terminal Input
 

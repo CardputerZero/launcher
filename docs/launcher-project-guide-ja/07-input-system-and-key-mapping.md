@@ -293,7 +293,7 @@ const uint32_t key = launcher_ui::events::keyboard_key(event);
 model_.append(launcher_ui::text_input::key_text(key, item));
 ```
 
-`key_text()` は Ctrl/Alt の組み合わせと制御文字（DEL を含む）に対して空文字を返すため、テキスト入力では両方のキーボードでこれらを無視します。文字の大文字小文字、Shift、マルチバイト入力は `key_item` の `utf8` / `codepoint` フィールドが提供します。完全なテキスト入力が必要な場合はこれらのフィールドを読んでください。
+`key_text()` は Ctrl/Alt の組み合わせ、0x20 未満のバイト、および DEL（0x7f）に対して空文字を返します。`utf8` を直接読む他のテキストページは制御文字を拒否しますが Alt をチェックしないため、Alt+文字はそのまま入力される場合があります。文字の大文字小文字、Shift、マルチバイト入力は `key_item` の `utf8` / `codepoint` フィールドが提供します。完全なテキスト入力が必要な場合はこれらのフィールドを読んでください。
 
 ### 9.2 ターミナル入力
 

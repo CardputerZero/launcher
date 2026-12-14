@@ -833,6 +833,9 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
         SLOGW("[KBD] udev enumerate match failed: %s", strerror(errno));
         fflush(stdout);
         udev_enumerate_unref(enumerate);
+        ++kc->hotplug_retry_attempts;
+        const uint32_t retry_ms = cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
+        if (retry_ms != 0) schedule_hotplug_rescan(kc, retry_ms);
         return;
     }
     if (udev_enumerate_scan_devices(enumerate) != 0) {
@@ -846,6 +849,7 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
     }
 
     struct udev_list_entry *entry = NULL;
+    bool add_failed = false;
     udev_list_entry_foreach(entry, udev_enumerate_get_list_entry(enumerate)) {
         const char *syspath = udev_list_entry_get_name(entry);
         if (!syspath) continue;
@@ -860,12 +864,14 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
         if (cp0_keyboard_devnode_is_event(devnode) && (keyboard_property || builtin)) {
             const enum kbd_add_result result =
                 kbd_add_device_path(kc, devnode, syspath, sysname);
+            if (result == KBD_ADD_FAILED) add_failed = true;
             handle_kbd_add_result(kc, result, devnode);
         }
         udev_device_unref(ud);
     }
 
     udev_enumerate_unref(enumerate);
+    if (!add_failed) kc->hotplug_retry_attempts = 0;
 }
 
 static bool handle_udev_monitor_event(struct kbd_ctx *kc, struct udev_monitor *mon,
@@ -897,6 +903,8 @@ static bool handle_udev_monitor_event(struct kbd_ctx *kc, struct udev_monitor *m
     const cp0_keyboard_hotplug_action_t hotplug_action =
         cp0_keyboard_hotplug_action(action, devnode, keyboard_property, builtin);
     if (hotplug_action == CP0_KEYBOARD_HOTPLUG_ADD) {
+        if (kc->hotplug_retry_attempts > CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
+            kc->hotplug_retry_attempts = 0;
         const enum kbd_add_result result =
             kbd_add_device_path(kc, devnode, syspath, sysname);
         handle_kbd_add_result(kc, result, devnode);

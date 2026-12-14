@@ -49,6 +49,12 @@ int main()
     item.mods = KBD_MOD_ALT;
     assert(key_text(KEY_C, &item).empty());
 
+    item = {};
+    item.key_code = KEY_DELETE;
+    item.utf8[0] = '\x7f';
+    item.utf8[1] = '\0';
+    assert(key_text(KEY_DELETE, &item).empty());
+
     std::string buffer = "abc";
     assert(append_limited(buffer, "de", 5) && buffer == "abcde");
     assert(!append_limited(buffer, "f", 5));
