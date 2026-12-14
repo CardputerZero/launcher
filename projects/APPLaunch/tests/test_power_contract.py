@@ -10,8 +10,8 @@ the network polling hold) and the packaging that makes the sysfs nodes
 writable for the device user.
 """
 
+import re
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "../../ext_components/cp0_lvgl"
@@ -78,6 +78,29 @@ RUNNER = (PLATFORM / "src/cp0_lvgl_app_runner.cpp").read_text()
 LAUNCHER = (ROOT / "main/ui/ui_screensaver.cpp").read_text()
 assert "void cp0_lvgl_set_idle(bool idle);" in RUNNER_HEADER
 assert "runner_idle.load" in RUNNER
+# The idle branch waits indefinitely; the UI-lock and normal paths stay bounded.
+assert re.search(r"void wait_for_lvgl\(\)\s*\{", RUNNER)
+assert re.search(
+    r"if \(runner_idle\.load\(std::memory_order_acquire\)\) \{\s*"
+    r"wait_for_lvgl\(\s*\)\s*;\s*continue;\s*\}",
+    RUNNER,
+)
+assert re.search(
+    r"if \(milliseconds == LV_NO_TIMER_READY\)\s*"
+    r"wait_for_lvgl\(\s*ui_lock\.wait_ms\(\)\s*\)",
+    RUNNER,
+)
+assert re.search(
+    r"wait_for_lvgl\(\s*std::min\(\s*milliseconds\s*,\s*ui_lock\.wait_ms\(\)\s*\)\s*\)",
+    RUNNER,
+)
+assert re.search(
+    r"if \(ui_lock\.update\(\)\) \{.*?"
+    r"wait_for_lvgl\(\s*ui_lock\.wait_ms\(\)\s*\);\s*continue;",
+    RUNNER,
+    re.S,
+)
+assert len(re.findall(r"\bwait_for_lvgl\(\s*\)\s*;", RUNNER)) == 1
 assert "cp0_lvgl_set_idle(true);" in LAUNCHER
 assert "cp0_lvgl_set_idle(false);" in LAUNCHER
 
