@@ -66,4 +66,5 @@ wallpapers, and starting external apps are not supported on Windows yet.
 The Web build is single-threaded and can be served from any static file server
 (for example `python3 -m http.server`). Packaged images are loaded from the
 preloaded `/images` directory; audio and fonts are not bundled in the Web
-archive.
+archive. The Web runtime implements only the `Path` filesystem command;
+settings pages that depend on device services report them as unavailable.
