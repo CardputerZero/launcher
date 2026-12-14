@@ -33,6 +33,22 @@ int main()
     item.utf8[1] = '\0';
     assert(key_text(0, &item).empty());
 
+    item = {};
+    item.key_code = KEY_C;
+    item.utf8[0] = '\x03';
+    item.utf8[1] = '\0';
+    assert(key_text(KEY_C, &item).empty());
+
+    item = {};
+    item.key_code = KEY_C;
+    item.mods = KBD_MOD_CTRL;
+    assert(key_text(KEY_C, &item).empty());
+
+    item = {};
+    item.key_code = KEY_C;
+    item.mods = KBD_MOD_ALT;
+    assert(key_text(KEY_C, &item).empty());
+
     std::string buffer = "abc";
     assert(append_limited(buffer, "de", 5) && buffer == "abcde");
     assert(!append_limited(buffer, "f", 5));

@@ -314,6 +314,7 @@ void UISTPage::event_cb(lv_event_t *event)
         return;
     }
     const bool help_key = key->key_code == KEY_HELP ||
+                          key->key_code == KEY_F1 ||
                           (key->key_code == KEY_H && (key->mods & KBD_MOD_FN) != 0);
     if (help_visible()) {
         if (key->key_state == KBD_KEY_PRESSED && (help_key || key->key_code == KEY_ESC))

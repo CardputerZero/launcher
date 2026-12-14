@@ -5,6 +5,7 @@
  */
 
 #include "cp0_keyboard_lvgl_input.h"
+#include "cp0_keyboard_lvgl_key_policy.h"
 #include "../cp0_keyboard_queue.h"
 #include "../cp0_keyboard_input_lifecycle.h"
 
@@ -15,6 +16,19 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_HOME == LV_KEY_HOME, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_END == LV_KEY_END, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_BACKSPACE == LV_KEY_BACKSPACE, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_NEXT == LV_KEY_NEXT, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_ENTER == LV_KEY_ENTER, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_PREV == LV_KEY_PREV, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_UP == LV_KEY_UP, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_DOWN == LV_KEY_DOWN, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_RIGHT == LV_KEY_RIGHT, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_LEFT == LV_KEY_LEFT, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_ESC == LV_KEY_ESC, "LVGL key mismatch");
+_Static_assert(CP0_KEYBOARD_LVGL_KEY_DEL == LV_KEY_DEL, "LVGL key mismatch");
 
 #undef SLOGD
 #define SLOGD(...) do { } while (0)
@@ -68,25 +82,7 @@ int cp0_keyboard_get_lvgl_keypad_intercept(void)
 
 static uint32_t lvgl_key_from_evdev(uint16_t code, bool builtin)
 {
-    switch (code) {
-    case KEY_UP: return LV_KEY_UP;
-    case KEY_DOWN: return LV_KEY_DOWN;
-    case KEY_RIGHT: return LV_KEY_RIGHT;
-    case KEY_LEFT: return LV_KEY_LEFT;
-    case KEY_ESC: return LV_KEY_ESC;
-    case KEY_DELETE: return LV_KEY_DEL;
-    case KEY_BACKSPACE: return LV_KEY_BACKSPACE;
-    case KEY_ENTER:
-    case KEY_KPENTER: return LV_KEY_ENTER;
-    case KEY_NEXT: return LV_KEY_NEXT;
-    case KEY_PAGEUP:
-    case KEY_PAGEDOWN: return code;
-    case KEY_TAB: return KEY_TAB;
-    case KEY_PREVIOUS: return LV_KEY_PREV;
-    case KEY_HOME: return LV_KEY_HOME;
-    case KEY_END: return LV_KEY_END;
-    default: return builtin ? code : 0;
-    }
+    return cp0_keyboard_lvgl_key_from_evdev(code, builtin);
 }
 
 static void keypad_read(lv_indev_t *indev, lv_indev_data_t *data)

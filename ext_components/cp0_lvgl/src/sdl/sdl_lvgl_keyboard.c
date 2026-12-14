@@ -438,6 +438,7 @@ static void cp0_sdl_fill_key_meta(cp0_sdl_keyboard_t *kbd, const SDL_KeyboardEve
     memset(&kbd->current, 0, sizeof(kbd->current));
     kbd->current_scancode = scancode;
     kbd->current.key_code = cp0_sdl_scancode_to_linux_key(scancode);
+    kbd->current.builtin = true;
     kbd->current.input_context = cp0_keyboard_get_input_context();
     kbd->current.semantic_key = cp0_keyboard_semantic_key(
         kbd->current.key_code, kbd->current.input_context);
@@ -467,6 +468,7 @@ static void cp0_sdl_set_text_key(cp0_sdl_keyboard_t *kbd, const char *utf8)
 {
     if (!kbd->current_valid) {
         memset(&kbd->current, 0, sizeof(kbd->current));
+        kbd->current.builtin = true;
         kbd->current.key_state = KBD_KEY_PRESSED;
         kbd->current_valid = true;
     }

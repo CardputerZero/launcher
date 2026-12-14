@@ -23,6 +23,15 @@ int main()
     item.key_code = KEY_H;
     item.semantic_key = KEY_HELP;
     assert(ip_panel_shortcut_action(&item) == IpPanelShortcutAction::SHOW_HELP);
+
+    item = {};
+    item.key_code = KEY_F1;
+    assert(ip_panel_shortcut_action(&item) == IpPanelShortcutAction::SHOW_HELP);
+
+    item = {};
+    item.key_code = KEY_F1;
+    item.semantic_key = KEY_F1;
+    assert(ip_panel_shortcut_action(&item) == IpPanelShortcutAction::SHOW_HELP);
     assert(ip_panel_shortcut_action(nullptr) == IpPanelShortcutAction::NONE);
     return 0;
 }

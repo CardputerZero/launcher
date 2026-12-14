@@ -1325,6 +1325,7 @@ void handle_keyboard_event(lv_event_t *event)
     if (g.account_warning_visible) {
         switch (key->key_code) {
         case KEY_ENTER:
+        case KEY_KPENTER:
         case KEY_ESC:
         case KEY_TAB:
             g.account_warning_visible = false;
@@ -1340,6 +1341,7 @@ void handle_keyboard_event(lv_event_t *event)
     if (g.time_warning_visible) {
         switch (key->key_code) {
         case KEY_ENTER:
+        case KEY_KPENTER:
         case KEY_ESC:
         case KEY_TAB:
             g.time_warning_visible = false;
@@ -1444,6 +1446,7 @@ void handle_keyboard_event(lv_event_t *event)
             move_focus(1);
         return;
     case KEY_ENTER:
+    case KEY_KPENTER:
         handle_enter();
         return;
     case KEY_BACKSPACE:

@@ -482,6 +482,16 @@ fi
     "$root/tests/test_keyboard_contract.c" -o "$binary"
 "$binary"
 
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/tests/test_keyboard_lvgl_key_policy.c" -o "$binary"
+"$binary"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/tests/test_keyboard_hotplug_policy.c" -o "$binary"
+"$binary"
+
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pthread -fsanitize=thread -g \
     -I"$root/include" "$root/src/cp0_esc_state.c" \
     "$root/tests/test_esc_state_tsan.c" -o "$binary"

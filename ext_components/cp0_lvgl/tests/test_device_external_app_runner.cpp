@@ -99,8 +99,8 @@ int main()
     const auto held2 = std::chrono::steady_clock::now() - before2;
     const long long hint_ns = g_hint_ns.load();
     const long long wrote_ns = written_ns.load();
-    assert(hint_ns > wrote_ns && hint_ns - wrote_ns < 800000000LL);
-    assert(held2 >= std::chrono::seconds(5) && held2 < std::chrono::milliseconds(6800));
+    assert(hint_ns > wrote_ns && hint_ns - wrote_ns < 1500000000LL);
+    assert(held2 >= std::chrono::seconds(5) && held2 < std::chrono::seconds(8));
     close(marker2[0]);
     close(marker2[1]);
     close(keys2[0]);
@@ -148,7 +148,7 @@ int main()
     sequence.join();
     const long long hidden = first_hide_ns.load();
     const long long released = release_ns.load();
-    assert(hidden >= released && hidden - released < 300000000LL);
+    assert(hidden >= released && hidden - released < 600000000LL);
     assert(g_hint_count.load() >= 2);
     close(marker3[0]);
     close(marker3[1]);

@@ -781,7 +781,7 @@ void key_event_impl(lv_event_t *event)
         }
         return;
     }
-    if (key->key_code == KEY_ENTER) {
+    if (key->key_code == KEY_ENTER || key->key_code == KEY_KPENTER) {
         if (key->key_state == KBD_KEY_PRESSED)
             g_confirm_key_gate.press();
         else if (key->key_state == KBD_KEY_RELEASED && g_confirm_key_gate.release())

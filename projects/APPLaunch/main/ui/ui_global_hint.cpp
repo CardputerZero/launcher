@@ -106,6 +106,7 @@ void on_key(const struct key_item *elm) noexcept
         (elm->mods & KBD_MOD_CTRL) != 0,
         (elm->mods & KBD_MOD_ALT) != 0,
         (elm->mods & KBD_MOD_SHIFT) != 0,
+        elm->builtin,
     });
 
     switch (action) {
