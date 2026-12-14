@@ -63,6 +63,7 @@ static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
 #ifdef __linux__
 void keyboard_pause(void) {
     keyboard_paused_flag = 1;
+    cp0_esc_state_reset();
     SLOGI("[KBD] keyboard_pause()");
 }
 void keyboard_resume(void) {
@@ -348,6 +349,7 @@ int cp0_keyboard_inject(uint32_t key_code, int key_state, uint32_t mods)
     item.mods = mods;
     item.input_context = cp0_keyboard_get_input_context();
     item.semantic_key = cp0_keyboard_semantic_key(key_code, item.input_context);
+    item.builtin = true;
     const char *ctrl = cp0_keyboard_control_utf8(key_code);
     if (ctrl) snprintf(item.utf8, sizeof(item.utf8), "%s", ctrl);
     snprintf(item.sym_name, sizeof(item.sym_name), "RPC_%u", key_code);
@@ -368,6 +370,7 @@ int cp0_keyboard_inject_text(const char *utf8)
 
         struct key_item item = {0};
         item.key_state = KBD_KEY_RELEASED;
+        item.builtin = true;
         memcpy(item.utf8, cursor, length);
         item.codepoint = codepoint;
         snprintf(item.sym_name, sizeof(item.sym_name), "RPC_TEXT");
@@ -401,19 +404,6 @@ static void repeat_stop(struct kbd_ctx *kc) {
     kc->repeating = false;
 }
 
-static void kbd_reset_modifiers(struct kbd_ctx *kc)
-{
-    if (!kc->state || !kc->keymap) return;
-    struct xkb_state *state = xkb_state_new(kc->keymap);
-    if (!state) return;
-    xkb_state_unref(kc->state);
-    kc->state = state;
-    if (kc->compose_state) xkb_compose_state_reset(kc->compose_state);
-    kc->fn_pressed = false;
-    repeat_stop(kc);
-    cp0_esc_state_reset();
-}
-
 /* Encode a UTF-32 code point as UTF-8 and return the byte count */
 /* ============================================================
  *  Core: handle one key event
@@ -427,6 +417,7 @@ static void process_key(struct kbd_ctx *kc, uint32_t code, int pressed)
     item.key_state = pressed ? KBD_KEY_PRESSED : KBD_KEY_RELEASED;
     item.input_context = cp0_keyboard_get_input_context();
     const bool builtin = is_builtin_tca8418_device(kc, kc->dev);
+    item.builtin = builtin;
     item.semantic_key = cp0_keyboard_device_semantic_key(
         builtin, code, item.input_context);
     const bool fn_active = cp0_keyboard_device_fn_active(
@@ -438,7 +429,7 @@ static void process_key(struct kbd_ctx *kc, uint32_t code, int pressed)
 
     /* ---------- 1. TCA8418 custom keycodes first (built-in keypad only) ---------- */
     const struct cp0_keyboard_keymap_entry *mapped =
-        builtin ? cp0_keyboard_keymap_lookup(code) : NULL;
+        cp0_keyboard_device_keymap_lookup(builtin, code);
     if (mapped) {
         xkb_keysym_t sym = xkb_keysym_from_name(mapped->sym_name,
                                                 XKB_KEYSYM_NO_FLAGS);
@@ -614,8 +605,7 @@ static void free_xkb(struct kbd_ctx *kc) {
     if (kc->ctx)    xkb_context_unref(kc->ctx);
 }
 
-/* Optional: rebuild state on VT wakeup while preserving locked mods/layout (see uxkb_dev_wake_up) */
-static void kbd_wake_up(struct kbd_ctx *kc) {
+static void kbd_reset_state(struct kbd_ctx *kc) {
     xkb_mod_mask_t locked_mods = xkb_state_serialize_mods(kc->state,
                                                           XKB_STATE_MODS_LOCKED);
     xkb_layout_index_t locked_layout = xkb_state_serialize_layout(
@@ -677,6 +667,10 @@ static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
     if (!kc || !dev) return;
     for (size_t i = 0; i < kc->device_count; ++i) {
         if (kc->devices[i].dev != dev) continue;
+        SLOGI("[KBD] keyboard removed: %s (%s)",
+              libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
+              kc->devices[i].devnode);
+        fflush(stdout);
         if (kc->dev == dev) kc->dev = NULL;
         if (kc->repeat_dev == dev) repeat_stop(kc);
         libinput_path_remove_device(dev);
@@ -698,12 +692,7 @@ static void kbd_remove_device_path(struct kbd_ctx *kc, const char *path)
     for (size_t i = 0; i < kc->device_count; ++i) {
         if (strcmp(kc->devices[i].devnode, devnode) == 0 ||
             strcmp(kc->devices[i].devnode, path) == 0) {
-            struct libinput_device *dev = kc->devices[i].dev;
-            SLOGI("[KBD] keyboard removed: %s (%s)",
-                  libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
-                  kc->devices[i].devnode);
-            fflush(stdout);
-            kbd_forget_device(kc, dev);
+            kbd_forget_device(kc, kc->devices[i].dev);
             return;
         }
     }
@@ -780,16 +769,18 @@ static void drain_libinput_events(struct kbd_ctx *kc, bool process_keys)
         enum libinput_event_type ev_type = libinput_event_get_type(ev);
         if (ev_type == LIBINPUT_EVENT_DEVICE_REMOVED) {
             kbd_forget_device(kc, libinput_event_get_device(ev));
-        } else if (process_keys && ev_type == LIBINPUT_EVENT_KEYBOARD_KEY) {
+        } else if (ev_type == LIBINPUT_EVENT_KEYBOARD_KEY) {
             struct libinput_event_keyboard *kev =
                 libinput_event_get_keyboard_event(ev);
             uint32_t code = libinput_event_keyboard_get_key(kev);
-            kc->dev = libinput_event_get_device(ev);
             enum libinput_key_state ks =
                 libinput_event_keyboard_get_key_state(kev);
-            process_key(kc, code,
-                        ks == LIBINPUT_KEY_STATE_PRESSED ? 1 : 0);
-            kc->dev = NULL;
+            const int pressed = ks == LIBINPUT_KEY_STATE_PRESSED ? 1 : 0;
+            if (process_keys) {
+                kc->dev = libinput_event_get_device(ev);
+                process_key(kc, code, pressed);
+                kc->dev = NULL;
+            }
         }
         libinput_event_destroy(ev);
     }
@@ -823,7 +814,6 @@ void *keyboard_read_thread(void *argv) {
     /* Discover existing USB/Bluetooth keyboards across all seats and watch hotplug. */
     udev = udev_new();
     if (udev) {
-        kbd_scan_udev_keyboards(&kc, udev);
         mon = udev_monitor_new_from_netlink(udev, "udev");
         if (mon) {
             udev_monitor_filter_add_match_subsystem_devtype(mon, "input", NULL);
@@ -834,6 +824,7 @@ void *keyboard_read_thread(void *argv) {
                 mon = NULL;
             }
         }
+        kbd_scan_udev_keyboards(&kc, udev);
     } else {
         fprintf(stderr, "Warning: udev_new failed; external keyboard hotplug disabled\n");
     }
@@ -864,16 +855,19 @@ void *keyboard_read_thread(void *argv) {
     bool paused = false;
     while (!atomic_load_explicit(&keyboard_shutdown_requested,
                                  memory_order_acquire)) {
-        const bool now_paused = keyboard_paused_flag != 0;
-        if (now_paused && !paused)
-            kbd_reset_modifiers(&kc);
-        paused = now_paused;
-
         int pr = poll(pfds, nfds, 100);
         if (pr < 0) {
             if (errno == EINTR) continue;
             perror("poll"); break;
         }
+
+        const bool now_paused = keyboard_paused_flag != 0;
+        if (now_paused && !paused) {
+            kbd_reset_state(&kc);
+            kc.fn_pressed = false;
+            repeat_stop(&kc);
+        }
+        paused = now_paused;
         if (pr == 0) continue;
 
         /* keyboard event */
@@ -903,9 +897,9 @@ void *keyboard_read_thread(void *argv) {
     }
 
 out:
+    kbd_remove_all_devices(&kc);
     if (kc.repeat_fd >= 0) close(kc.repeat_fd);
     free_xkb(&kc);
-    kbd_remove_all_devices(&kc);
     if (mon) udev_monitor_unref(mon);
     if (kc.li) libinput_unref(kc.li);
     if (udev) udev_unref(udev);

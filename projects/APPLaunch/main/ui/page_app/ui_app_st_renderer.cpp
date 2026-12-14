@@ -319,9 +319,11 @@ void UISTPage::event_cb(lv_event_t *event)
         if (key->key_state == KBD_KEY_PRESSED && (help_key || key->key_code == KEY_ESC))
             hide_help();
         else if (key->key_state) {
-            const bool up = key->key_code == KEY_UP || key->key_code == KEY_F ||
+            const bool up = key->key_code == KEY_UP ||
+                            (key->builtin && key->key_code == KEY_F) ||
                             key->semantic_key == KEY_UP;
-            const bool down = key->key_code == KEY_DOWN || key->key_code == KEY_X ||
+            const bool down = key->key_code == KEY_DOWN ||
+                              (key->builtin && key->key_code == KEY_X) ||
                               key->semantic_key == KEY_DOWN;
             if (up || down) scroll_help(up ? 1 : -1);
         }

@@ -469,7 +469,8 @@ if [ "$(uname -s)" = "Linux" ]; then
 
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
         -I"$root/include" -I"$root/src/cp0" \
-        "$root/tests/test_keyboard_device_policy.c" -o "$binary"
+        "$root/src/cp0/cp0_keyboard_keymap.c" \
+        "$root/tests/test_keyboard_device_policy.c" -lxkbcommon -o "$binary"
     "$binary"
 fi
 

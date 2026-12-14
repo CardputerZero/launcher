@@ -98,17 +98,6 @@ void UIIpPanelPage::static_lvgl_handler(lv_event_t *event) noexcept
     }
 }
 
-uint32_t UIIpPanelPage::fzxc_to_lv_arrow(uint32_t key)
-{
-    switch (key) {
-    case KEY_F: return LV_KEY_UP;
-    case KEY_X: return LV_KEY_DOWN;
-    case KEY_Z: return LV_KEY_LEFT;
-    case KEY_C: return LV_KEY_RIGHT;
-    default: return key;
-    }
-}
-
 void UIIpPanelPage::event_handler(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_DELETE &&
@@ -134,12 +123,12 @@ void UIIpPanelPage::event_handler(lv_event_t *event)
     if (lv_event_get_code(event) != LV_EVENT_KEY) return;
 
     if (view_state_ == ViewState::HELP) {
-        if (fzxc_to_lv_arrow(lv_event_get_key(event)) == LV_KEY_ESC)
+        if (lv_event_get_key(event) == LV_KEY_ESC)
             close_help();
         return;
     }
 
-    switch (fzxc_to_lv_arrow(lv_event_get_key(event))) {
+    switch (lv_event_get_key(event)) {
     case LV_KEY_UP:
         if (model_.select_previous()) build_list_rows();
         break;

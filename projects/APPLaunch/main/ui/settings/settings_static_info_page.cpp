@@ -307,14 +307,10 @@ void LvSettingStaticInfoPage3::keyboard_event_cb(lv_event_t *event)
     auto *self = static_cast<LvSettingStaticInfoPage3 *>(lv_event_get_user_data(event));
     auto *item = static_cast<const key_item *>(lv_event_get_param(event));
     if (!self || !item || item->key_state != KBD_KEY_REPEATED) return;
-    // The shared Cardputer keyboard reports the physical F/X keys for
-    // navigation, so repeated navigation is matched by key_code.
-    switch (item->key_code) {
-    case KEY_F:
+    switch (item->semantic_key) {
     case KEY_UP:
         self->handle_repeated_key(KEY_UP);
         break;
-    case KEY_X:
     case KEY_DOWN:
         self->handle_repeated_key(KEY_DOWN);
         break;

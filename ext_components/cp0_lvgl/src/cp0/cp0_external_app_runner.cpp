@@ -180,8 +180,8 @@ int run(const char *command, bool keep_root)
                  static_cast<int>(pid),
                  leader_reaped ? 1 : 0);
     if (keyboard_fd >= 0) close(keyboard_fd);
-    keyboard_resume();
     cp0_esc_state_reset();
+    keyboard_resume();
     std::printf("[cp0] Returned to launcher\n");
     std::fflush(stdout);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;

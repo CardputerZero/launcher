@@ -130,7 +130,7 @@ This path can also be queried with `cp0_file_path("keyboard_device")`.
 
 This setting names the built-in keyboard. At startup the launcher also enumerates every keyboard with `ID_INPUT_KEYBOARD=1` through udev and follows hotplug with a udev monitor; external USB and Bluetooth keyboards do not need a configuration entry.
 
-The TCA8418 custom key table, the Fn state and the F/X/Z/C navigation aliases apply only to the built-in keyboard. External keyboards use the standard xkbcommon mapping and keep F/X/Z/C as letters. While an external app runs the keyboard thread keeps polling but discards keys; hotplug is still handled, so the devices do not need to be reopened when the launcher returns.
+The TCA8418 custom key table, the Fn state and the F/X/Z/C navigation aliases apply only to the built-in keyboard. External keyboards use the US xkbcommon mapping and keep F/X/Z/C as letters. While a non-terminal external app runs the keyboard thread keeps polling but discards keys; the built-in ESC still exits the app. Hotplug is still handled, so the devices do not need to be reopened when the launcher returns.
 
 ### 4.2 Reading and Enqueuing
 

@@ -6,10 +6,12 @@
 
 #pragma once
 
+#include "cp0_keyboard_keymap.h"
 #include "cp0_keyboard_navigation_contract.h"
 #include "input_keys.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 static inline bool cp0_keyboard_device_fn_active(
@@ -30,4 +32,10 @@ static inline uint32_t cp0_keyboard_device_repeat_delay_ms(
 {
     return builtin ? cp0_keyboard_repeat_delay_ms(physical_key, context)
                    : CP0_KEYBOARD_TEXT_REPEAT_DELAY_MS;
+}
+
+static inline const struct cp0_keyboard_keymap_entry *
+cp0_keyboard_device_keymap_lookup(bool builtin, uint32_t code)
+{
+    return builtin ? cp0_keyboard_keymap_lookup(code) : NULL;
 }
