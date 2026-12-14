@@ -428,6 +428,7 @@ void copy_cstr(char *dst, size_t dst_size, const char *src)
     std::snprintf(dst, dst_size, "%s", src ? src : "");
 }
 
+#if defined(_WIN32)
 bool has_parent_component(const std::string &path)
 {
     std::size_t start = 0;
@@ -440,6 +441,7 @@ bool has_parent_component(const std::string &path)
     }
     return false;
 }
+#endif
 
 std::string web_resource_path(const std::string &file)
 {
