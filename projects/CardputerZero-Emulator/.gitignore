@@ -1,4 +1,6 @@
 build/
 build-*/
 dist/
+dist-web/
 CardputerZero-Emulator-*.tar.gz
+CardputerZero-Emulator-Web.zip
