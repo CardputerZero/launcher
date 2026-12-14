@@ -87,29 +87,6 @@ typedef struct {
     char hostname[128];
 } cp0_account_info_t;
 
-typedef struct {
-    int initialized;
-    int hw_ready;
-    int tx_mode;
-    int tx_in_progress;
-    int has_sent_message;
-    int rx_event;
-    int tx_event;
-    char spi_device[64];
-    char last_rx[128];
-    char last_tx[128];
-    char diag[256];
-    char probe_summary[256];
-    char probe_display[128];
-    char pi4io_status[160];
-    float rssi;
-    float snr;
-} cp0_lora_info_t;
-
-/* Request cancellation of an in-flight LoRa initialization. */
-void cp0_lora_request_stop(void);
-void cp0_lora_clear_stop(void);
-
 typedef void *cp0_watcher_t;
 typedef int cp0_pid_t;
 typedef enum {
@@ -213,6 +190,23 @@ cp0_battery_info_t cp0_battery_read(void);
 int cp0_backlight_read(void);
 int cp0_backlight_max(void);
 int cp0_backlight_write(int val);
+/* Red status LED staging for the screen-off state: suspend turns the trigger
+ * off and the led dark while remembering the previous trigger and brightness;
+ * restore brings them back.  Both degrade to a no-op (negative return) when
+ * the sysfs nodes are missing or not writable. */
+int cp0_status_led_suspend(void);
+void cp0_status_led_restore(void);
+/* CPU frequency staging: 1 pins the cpufreq governor to powersave, 0 restores
+ * the previously active governor.  Negative when the node is not writable. */
+int cp0_cpufreq_powersave_set(int enable);
+/* Startup safety net: if the governor is still sitting on powersave from a
+ * previous process that died during the screen-off stage, restore the
+ * platform default (ondemand).  Returns 1 when a stale pin was cleared. */
+int cp0_cpufreq_wake_reset(void);
+/* LCD panel power through the framebuffer blanking ioctl: 1 blanks the panel
+ * (display off + MIPI sleep), 0 wakes it again and flushes the framebuffer
+ * back.  0 on success, negative when no framebuffer can be blanked. */
+int cp0_panel_fb_blank(int blank);
 void cp0_time_str(char *buf, int buf_size);
 
 #ifdef __cplusplus

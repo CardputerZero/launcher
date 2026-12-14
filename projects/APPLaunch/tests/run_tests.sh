@@ -9,7 +9,9 @@ python3 "$test_root/test_carousel_border_contract.py"
 python3 "$test_root/test_external_framebuffer_ownership.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
+python3 "$test_root/test_settings_persistence_contract.py"
 python3 "$test_root/test_settings_wifi_enable_copy_contract.py"
+python3 "$test_root/test_settings_wifi_signal_contract.py"
 python3 "$test_root/test_settings_ethernet_layout_contract.py"
 python3 "$test_root/test_settings_rtc_layout_contract.py"
 python3 "$test_root/test_settings_volume_initial_selection.py"
@@ -18,7 +20,9 @@ python3 "$test_root/test_settings_storage_build_contract.py"
 python3 "$test_root/test_settings_software_page_contract.py"
 python3 "$test_root/test_static_resource_staging.py"
 python3 "$test_root/test_lockscreen_contract.py"
+python3 "$test_root/test_power_contract.py"
 python3 "$test_root/test_home_icon_fallback_contract.py"
+python3 "$test_root/test_lodepng_override_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
 build_dir="${TMPDIR:-/tmp}/applaunch-tests"
@@ -121,16 +125,6 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -o "$build_dir/test_keyboard_text_input"
 "$build_dir/test_keyboard_text_input"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
-    "$test_root/test_mesh_page_model.cpp" \
-    "$test_root/../main/ui/model/mesh_page_model.cpp" \
-    -o "$build_dir/test_mesh_page_model"
-"$build_dir/test_mesh_page_model"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
-    "$test_root/test_lora_page_model.cpp" \
-    "$test_root/../main/ui/model/lora_page_model.cpp" \
-    -o "$build_dir/test_lora_page_model"
-"$build_dir/test_lora_page_model"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_tank_battle_model.cpp" \
     "$test_root/../main/ui/model/tank_battle_model.cpp" \
     -o "$build_dir/test_tank_battle_model"
@@ -147,6 +141,22 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$settings_ui_root/settings_boot_action_policy.cpp" \
     -o "$build_dir/test_settings_models"
 "$build_dir/test_settings_models"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_bluetooth_power_restore.cpp" \
+    -o "$build_dir/test_bluetooth_power_restore"
+"$build_dir/test_bluetooth_power_restore"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$settings_ui_root" \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/github_source/eventpp/include" \
+    "$test_root/test_settings_extport.cpp" \
+    "$settings_ui_root/settings_extport.cpp" \
+    -o "$build_dir/test_settings_extport"
+"$build_dir/test_settings_extport"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_settings_wifi_signal.cpp" \
+    -o "$build_dir/test_settings_wifi_signal"
+"$build_dir/test_settings_wifi_signal"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$settings_ui_root" \
     "$test_root/test_settings_ethernet_controller.cpp" \
@@ -200,6 +210,12 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_lockscreen_state_model.cpp" \
     -o "$build_dir/test_lockscreen_state_model"
 "$build_dir/test_lockscreen_state_model"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    "$test_root/test_lockscreen_wallpaper.cpp" \
+    "$test_root/../main/ui/model/lockscreen_wallpaper.cpp" \
+    -o "$build_dir/test_lockscreen_wallpaper"
+"$build_dir/test_lockscreen_wallpaper"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
     "$test_root/test_esc_hold_lifecycle_model.cpp" \
@@ -272,23 +288,48 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
 
-# Exercise the real Bluetooth page and LVGL event dispatch on the host.
+# Exercise font fallback and the Bluetooth page with real LVGL on the host.
 repo_root=$(CDPATH= cd -- "$test_root/../../.." && pwd)
-lvgl_root="$repo_root/SDK/github_source/lvgl/lvgl_9_5/lvgl"
+lvgl_root="${LVGL_ROOT:-$repo_root/SDK/github_source/lvgl/lvgl_9_5/lvgl}"
 bluetooth_build_dir="$build_dir/bluetooth_ui"
 mkdir -p "$bluetooth_build_dir"
-sdl_cflags=$(pkg-config --cflags sdl2)
-sdl_libs=$(pkg-config --libs sdl2)
+sdl_cflags=$(pkg-config --cflags sdl2 freetype2)
+sdl_cflags="$sdl_cflags -DLV_USE_FREETYPE=1 -DLV_FONT_MONTSERRAT_12=1"
+sdl_libs=$(pkg-config --libs sdl2 freetype2)
 find "$lvgl_root/src" -type f -name '*.c' -print > "$bluetooth_build_dir/lvgl_sources"
+printf '%s\n' "$repo_root"/ext_components/cp0_lvgl/src/cp0_montserrat_medium_latin_*.c \
+    "$test_root/../main/ui/launcher_montserrat_bold_latin_16.c" \
+    >> "$bluetooth_build_dir/lvgl_sources"
 set --
 while IFS= read -r source; do
-    object="$bluetooth_build_dir/${source#"$lvgl_root/"}.o"
+    relative_source=${source#"$lvgl_root/"}
+    if [ "$relative_source" = "$source" ]; then relative_source=${source##*/}; fi
+    object="$bluetooth_build_dir/$relative_source.o"
     mkdir -p "$(dirname "$object")"
     ${CC:-gcc} -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
         -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
         $sdl_cflags -c "$source" -o "$object"
     set -- "$@" "$object"
 done < "$bluetooth_build_dir/lvgl_sources"
+
+gc_sections_flag="-Wl,--gc-sections"
+if [ "$(uname -s)" = "Darwin" ]; then
+    gc_sections_flag="-Wl,-dead_strip"
+fi
+${CXX:-g++} -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$repo_root/ext_components/cp0_lvgl/include" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    -I"$repo_root/SDK/github_source/eventpp/include" \
+    -I"$repo_root/SDK/components/utilities/include" \
+    $sdl_cflags \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_font_service.cpp" \
+    "$test_root/../main/ui/ui_launch_page_carousel_view.cpp" \
+    "$test_root/test_font_fallbacks.cpp" \
+    "$@" -lm $sdl_libs -o "$bluetooth_build_dir/test_font_fallbacks"
+"$bluetooth_build_dir/test_font_fallbacks" "$test_root/../APPLaunch/share/font"
+
 ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
     -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
@@ -303,3 +344,16 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     "$test_root/bluetooth_ui/test_bluetooth_ui.cpp" \
     "$@" -lm $sdl_libs -o "$bluetooth_build_dir/test_bluetooth_ui"
 "$bluetooth_build_dir/test_bluetooth_ui"
+
+# Carousel titles must not rewrite label->text in place (LVGL dots mode).
+title_clip_dir="$build_dir/title_clip_ui"
+mkdir -p "$title_clip_dir"
+${CXX:-g++} -std=c++17 -pthread \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$test_root/../main/ui" -I"$test_root/../main/ui/animation" \
+    $sdl_cflags \
+    "$test_root/../main/ui/animation/ui_launcher_animation.cpp" \
+    "$test_root/title_clip_ui/test_title_clip.cpp" \
+    "$@" -lm $sdl_libs -o "$title_clip_dir/test_title_clip"
+"$title_clip_dir/test_title_clip"

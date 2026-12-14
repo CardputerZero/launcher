@@ -88,6 +88,65 @@ compiled using `zic` (provided by `libc-bin` on the Debian device image) into
 and root access; failure stops setup and offers retry. Host timezone tests use
 temporary files and never change the host's timezone.
 
+## Hostname
+
+Applying the hostname writes `/etc/hostname` through `hostnamectl` and updates
+the `127.0.1.1` mapping in `/etc/hosts` in place. Other hosts entries
+(localhost, IPv6 aliases, user additions) are preserved, and a missing mapping
+is appended. Without that mapping, tools such as `sudo` print
+`unable to resolve host <name>` on every invocation. Re-running the wizard from
+APPLaunch's "Run Setup Again" re-applies the hostname step, which repairs
+devices provisioned by older images.
+
+## Root filesystem expansion
+
+On the first boot the wizard grows the root filesystem just before it finishes.
+The expansion is the second-to-last step of the apply pipeline: it runs after
+the timezone, hostname, account, network, and SSH steps and before the final step
+that disables `LaunchWizard.service` and drops the OOBE markers, so it always
+happens before the restart that ends the OOBE. It runs the packaged
+`/usr/bin/raspi-config --expand-rootfs`, which recreates the root partition with
+the card's full length and installs `/etc/init.d/resize2fs_once`; the actual
+`resize2fs` then runs during that reboot.
+
+The step only runs while the OOBE is configuring the device. It is skipped when
+the OOBE was re-armed from APPLaunch's "Run Setup Again" entry, because that card
+is already expanded and its partition table must not be rewritten again; a
+factory marker that is still present always wins, so a re-arm that races an
+unfinished first boot cannot leave the card unexpanded.
+
+### Skipped first boot
+
+A factory image that was provisioned before its first boot (Raspberry Pi Imager
+renamed the user or set a password) skips the OOBE, so the apply pipeline — and
+with it the expansion step — would never run. After the keyboard guide, the skip
+path therefore expands the root filesystem itself and reboots instead of starting
+APPLaunch: it runs the same `/usr/bin/raspi-config --expand-rootfs`, drops the
+OOBE markers, and issues `systemctl reboot`, so `resize2fs_once` grows the
+filesystem during that reboot. The next boot sees no factory marker and hands off
+to APPLaunch without touching the partition table. If the expansion cannot be
+scheduled, or the marker cannot be dropped, the wizard falls back to the normal
+handoff and warns on stderr rather than rebooting into a repeat expansion.
+
+The image gets exactly one expansion attempt for its whole lifetime. Before
+`raspi-config` runs, the wizard records the attempt in
+`/var/lib/LaunchWizard/rootfs-expansion-attempted` and never removes it, so a
+successful expansion, a failed one, and an interrupted apply or reboot all
+consume the attempt: nothing retries it automatically, neither a re-run of the
+OOBE nor a later boot. To retry a genuinely failed expansion by hand, run
+`sudo raspi-config --expand-rootfs` and reboot (the marker only stops the wizard,
+not the command).
+
+Expansion is best effort. `raspi-config` exits 0 even when it refuses to
+repartition (for example when the root partition is not the last one), so the
+wizard verifies that `resize2fs_once` was installed, warns on stderr otherwise,
+and never blocks the rest of the setup. If the apply is interrupted after this
+step, the init script stays armed and the next boot still expands the card; if
+the command itself failed, the one-shot attempt is already consumed, so the card
+stays unexpanded until the command is run manually.
+The image must provide the `raspi-config` package with `parted`, `fdisk`, and
+`resize2fs` (`e2fsprogs`).
+
 ## Key sound
 
 The wizard uses the same six active cues and per-cue volumes as Keyboard-Guide:

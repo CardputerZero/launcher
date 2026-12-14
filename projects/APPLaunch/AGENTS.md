@@ -210,11 +210,18 @@ Initialize the lock screen after `launcher_ui::init()` and deinitialize it in
 `ui_screensaver_set_foreground(0)` before handing off input/timers to an external
 process and `ui_screensaver_set_foreground(1)` after restoring home. This clears
 the lock and restarts the idle interval; it does not resume a previous lock state.
+`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`, wired to
+`Cp0LvglRunOptions::on_ui_lock` in `main/src/main.cpp`) makes the same calls when an
+outside process takes and releases the screen through the screen token
+`/tmp/M5CardputerZero-APPLaunch_fcntl.lock`; it also detaches and restores the
+keypad input group. The token is the exclusive `flock(LOCK_EX)` held by whoever
+owns the screen (see §6.1 of the root `AGENTS.md`).
 
 `settings/settings_screen_timeout_page.*` implements Screen -> DarkTime.
 It reads and saves `dark_time` through `GetInt`, `SetInt`, and `Save`, with
-rollback on write/save failure. Never/10S/30S/60S/300S map to 0/10/30/60/300
-seconds. The default is 30 seconds; 0 disables automatic locking only.
+rollback on write/save failure. Never/10S/30S/60S/120S/180S/300S map to
+0/10/30/60/120/180/300 seconds. The default is 30 seconds; 0 disables
+automatic locking only.
 The lock-screen runtime reads this setting during its idle checks.
 
 While unlocked, the filter observes TAB without consuming its press/release,
@@ -238,6 +245,17 @@ as the working brightness. The static wallpaper sits below the 20 px top bar;
 its black-backed yellow unlock hint is a top-layer sibling over the title.
 Cache and own the decoded wallpaper buffer until teardown. Animate exit using
 the stored panel rectangle, not potentially stale LVGL layout geometry.
+
+The wallpaper is `share/images/lockscreen.png` unless the per-user override
+`~/.config/APPLaunch/config.json` contains
+`{"lockscreen_wallpaper": "<absolute, ~/ or config-relative path>"}`. That file
+is separate from the shared settings in
+`~/.config/cardputerzero/config.json`; `model/lockscreen_wallpaper.*` owns the
+path/JSON policy (pure, unit-tested in `tests/test_lockscreen_wallpaper.cpp`).
+Resolve it once while the lock screen initializes. A missing file, bad JSON, a
+missing/unreadable entry, or an image that fails to decode (or exceeds
+`lockscreen_wallpaper::kMaxPixels`) must fall back to the packaged asset — never
+leave the overlay without a wallpaper, and never re-read the file per lock entry.
 
 Keep `lock.mp3`, `select.mp3`, `blocked.mp3`, and `unlock.mp3` in `share/audio/`.
 Register them with `RegisterSystemSounds` and play them via

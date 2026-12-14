@@ -10,6 +10,7 @@
 // Project name: zero
 
 #include "ui.h"
+#include "launcher_bluetooth_power.h"
 #include "launcher_media_controls.h"
 #include "launcher_ui_app_page.hpp"
 #include "ui_low_battery.h"
@@ -33,6 +34,10 @@
 std::unique_ptr<LauncherUiRuntime> home;
 
 namespace launcher_ui {
+namespace {
+bool external_ui_locked = false;
+lv_group_t *external_ui_saved_group = nullptr;
+}
 
 void init()
 {
@@ -44,18 +49,40 @@ void init()
     cp0_keyboard_set_global_key_handler(ui_global_hint::on_key);
     home = std::make_unique<LauncherUiRuntime>();
     home->start();
+    launcher_bluetooth_power::restore_startup_power();
     launcher_battery_ui::init_warning();
 }
 
 void deinit()
 {
     cp0_keyboard_set_global_key_handler(nullptr);
+    launcher_bluetooth_power::stop_restore();
     launcher_media_controls::stop_volume_cache();
     ui_global_hint::shutdown();
     launcher_battery_ui::shutdown_warning();
     ui_loading::shutdown();
     ui_screensaver_deinit();
     home.reset();
+}
+
+void set_external_ui_lock(bool locked)
+{
+    if (locked == external_ui_locked) return;
+    external_ui_locked = locked;
+    lv_indev_t *indev = lv_indev_get_next(nullptr);
+    if (locked) {
+        // Same hand-off as Launch::launch_Exec: no lock screen and no key focus
+        // while the external process draws.
+        ui_screensaver_set_foreground(0);
+        external_ui_saved_group = indev ? lv_indev_get_group(indev) : nullptr;
+        if (indev) lv_indev_set_group(indev, nullptr);
+        SLOGI("[UI_LOCK] external process owns the screen");
+    } else {
+        if (indev) lv_indev_set_group(indev, external_ui_saved_group);
+        external_ui_saved_group = nullptr;
+        ui_screensaver_set_foreground(1);
+        SLOGI("[UI_LOCK] screen returned to launcher");
+    }
 }
 
 } // namespace launcher_ui

@@ -162,7 +162,7 @@ Different stopping points suggest different directions:
 | No `[BOOT] lv_init()` | Program did not execute or crashed very early | systemd, binary path, dynamic libraries, permissions |
 | Stops at `cp0_lvgl_init() starting` | Display/input/audio/hardware initialization stuck | framebuffer, evdev, audio device, hardware HAL |
 | `ui_init done` appears but screen is black | First-frame flush failed, backlight is 0, assets make objects invisible | framebuffer, backlight, asset paths |
-| Black after entering main loop | Page drawing issue or external app locked the display | Logs, lock file, external process |
+| Black after entering main loop | Page drawing issue or an external app holds the screen token | Logs, the token holder (`lsof`/`fuser`), external process |
 
 ### 3.3 Check Framebuffer and Backlight
 

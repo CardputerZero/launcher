@@ -36,12 +36,15 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<void(bool locked)> on_ui_lock;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 The runner supports one successful run per process. Its order is `lv_init`, `after_lvgl_init`, `cp0_lvgl_init`, `after_resource_init`, `setup`, the LVGL timer loop, `teardown`, and service cleanup. A false `setup`, an exception, or a missing display returns 1. `should_quit` ends the loop; `cp0_lvgl_wake()` wakes a loop waiting for the next LVGL timer.
+
+Screen token: another program takes the screen through `cp0_file_path("lock_file")` (`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` on the device and SDL). The protocol is one rule: whoever writes the framebuffer holds `flock(LOCK_EX)` on that file for as long as it owns the screen, for example `exec 9>>"$lock"; flock 9` (blocking) or `flock -n 9`. The kernel drops the lock when the holder dies - normal exit, crash, `SIGKILL`, OOM - so writers need no cleanup protocol and the runner reads neither `/proc` nor pids. Before each update the runner tries `flock(LOCK_EX | LOCK_NB)`: only the holder of the token runs `lv_timer_handler()` and flushes, then releases it immediately, so an external program can take the screen between updates. While another program holds it, the runner skips LVGL timers, stops dispatching input, sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`) - the device backend does not poll. When the token comes back the runner sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen, because the framebuffer may have been painted while it slept; the same full repaint follows any unbounded sleep. `on_ui_lock(true/false)` runs on the LVGL thread on each transition. The file content is ignored (an empty file is fine), and the token is bound to the inode, so do not delete or recreate the lock file while programs use it. If the file cannot be opened, or on Windows/Web backends, the runner draws without the token instead of freezing the UI.
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
 
@@ -94,7 +97,7 @@ int cp0_wifi_radio_set_enabled(int enabled);
 
 `cp0_battery_read` reads the latest background snapshot and performs no hardware I/O; use it only when `valid == 1`. Battery units are mV, mA, 0.1 C, mAh, and percent SOC. `cp0_bq27220_calibrate` accepts indices 0..3. `cp0_backlight_write` clamps to 0..max. `cp0_time_set` requires `YYYY-MM-DD HH:MM:SS`; manual RTC persistence requires NTP to be disabled. `cp0_time_ntp_get/set` controls NTP.
 
-Other C functions read Ethernet/default network information, account information, time text, desktop execution safety, start background updates, and request/clear LoRa initialization stop.
+Other C functions read Ethernet/default network information, account information, time text, desktop execution safety, and start background updates.
 
 ## Complete `cp0_signal_*` Usage
 
@@ -106,7 +109,7 @@ All `args` below are `std::list<std::string>` with the command at element zero. 
 - `cp0_signal_audio_cap(bool enable)`: one-way start/stop capture.
 - `cp0_signal_system_play(std::string name)`: play a system sound name. Register extra names first with `RegisterSystemSounds`.
 - `cp0_signal_audio_setup`: `{"set_callback"}`, `{"set_waveform"}` or `{"set_waveform","0"}`, and `{"stop_play"}` set status callbacks, waveform reporting, and stop playback.
-- `cp0_signal_audio_api`: `PlayFile path`, `Play asset`, `PlayPause`, `PlayContinue`, `PlayEnd`, `Cap`, `CapPause`, `CapContinue`, `CapEnd`, `CapFileSave path`, `SetCallback`, `Preload`, `VolumeRead`, `VolumeWrite 0..100`, `DefaultSink` (sink name, or code -1 with empty data when the backend has no real sink), `MuteRead`, `MuteToggle`, `SetSystemSoundNames [up to 3 names]`, `RegisterSystemSounds [1..32 names]`, `SystemSoundPlay 0..2`, `SystemSoundSuspend`, `SystemSoundPrepare`, and `SystemSoundEnable [0|1/on/off...]`. `Preload` loads the mixer client ahead of the first volume action; `Play` resolves a separator-free name as a resource; `PlayFile` uses the supplied path. Errors are negative codes with text.
+- `cp0_signal_audio_api`: `PlayFile path`, `Play asset`, `PlayPause`, `PlayContinue`, `PlayEnd`, `Cap`, `CapPause`, `CapContinue`, `CapEnd`, `CapFileSave path`, `SetCallback`, `Preload`, `VolumeRead`, `VolumeWrite 0..100`, `DefaultSink` (sink name, or code -1 with empty data when the backend has no real sink), `MuteRead`, `MuteToggle`, `SetSystemSoundNames [up to 3 names]`, `RegisterSystemSounds [1..32 names]`, `SystemSoundPlay 0..2`, `SystemSoundSuspend`, `SystemSoundPrepare`, and `SystemSoundEnable [0|1/on/off...]`. `Preload` loads the mixer client ahead of the first volume action; `Play` resolves a separator-free name as a resource; `PlayFile` uses the supplied path. Errors are negative codes with text. The cached system-sound engine stays open while the launcher is on screen; `SystemSoundSuspend` only releases the playback stream after the queue and any playing sound are done (about 10 s idle), so a lock-screen cue queued right behind it is not cut, and `SystemSoundPrepare` reopens and warms the player. Releasing the engine while the app is still on screen is wrong: reopening the stream can outlast the warm-up and swallow a short cue such as the 40 ms key beep.
 
 ### PTY
 
@@ -119,10 +122,6 @@ All `args` below are `std::list<std::string>` with the command at element zero. 
 ### Filesystem signal: `cp0_signal_filesystem_api(args, cb)`
 
 Commands are `Path logical_name`, `DirList path`, `DirListDetail path`, `Exists path`, `ReadFile path [max_bytes]`, `EnsureDirForUser path`, `Touch path`, `Remove path`, `WatchStart path`, `WatchPoll handle`, and `WatchStop handle`. `Exists` returns `1/0`; `WatchStart` returns a handle; directory data is line-encoded. Empty or NUL-containing paths are invalid. Unknown commands return code -2.
-
-### LoRa: `cp0_signal_lora_api(args, cb)`
-
-Commands are `Init`, `Poll`, `Info`, `SendText text`, `StartReceive`, `SetTxMode 0|1`, and `Shutdown`. Text must be nonempty and at most 127 bytes. `Poll` and `Info` return raw `cp0_lora_info_t` bytes; `Poll` performs hardware polling while `Info` only reads state. `cp0_lora_request_stop` and `cp0_lora_clear_stop` control initialization cancellation.
 
 ### Wi-Fi
 

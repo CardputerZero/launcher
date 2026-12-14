@@ -49,7 +49,7 @@ launcher/
 ├── SDK/                       # [submodule] M5Stack_Linux_Libs: component libs + SCons toolchain + 3rd-party source cache
 ├── ext_components/            # vendored external components (cp0_lvgl is the core platform layer)
 │   ├── cp0_lvgl/              #   ★ platform adapter: LVGL runner, AppPage bases, cp0_signal_* service bus
-│   ├── Miniaudio/ RadioLib/ Sigslot/ SmoothUI/ Spdlog/ bluectl/ nmtui/
+│   ├── Miniaudio/ Sigslot/ SmoothUI/ Spdlog/ bluectl/ nmtui/
 │   └── THIRD_PARTY_NOTICES.md
 ├── projects/
 │   ├── APPLaunch/             # ★ core: on-device launcher (carousel home + built-in pages + .desktop app management)
@@ -57,7 +57,7 @@ launcher/
 │   │   ├── *_config_defaults.mk  # 7 build profiles (see §4.1)
 │   │   ├── main/              #   main/{src,ui,ui/{animation,model,page_app,settings},include}/ + main/SConstruct
 │   │   ├── APPLaunch/         #   runtime resource tree (copied wholesale into dist/): bin share lib applications adb
-│   │   ├── tests/             #   43 .cpp unit tests + 15 Python source-contract tests + run_tests.sh (+ low_battery_ui/ runner)
+│   │   ├── tests/             #   42 .cpp unit tests + 17 Python source-contract tests + run_tests.sh (+ low_battery_ui/ runner)
 │   │   └── dist/ build/       #   artifacts (git-ignored, wholly replaced on every build)
 │   ├── ZClaw/                 # ZeroClaw chat/config frontend (SCons, 37 tests)
 │   ├── LaunchWizard/          # OOBE first-boot wizard (SCons for the GUI + CMake for pure-logic tests)
@@ -96,8 +96,8 @@ scons distclean && scons -j$(nproc)
 file dist/M5CardputerZero-APPLaunch            # expect ARM aarch64
 
 # 3. Run tests after changing code (run both; CI only runs the second)
-sh projects/APPLaunch/tests/run_tests.sh          # 42 C++ + 15 Python contracts
-sh ext_components/cp0_lvgl/tests/run_tests.sh     # 85 C++
+sh projects/APPLaunch/tests/run_tests.sh          # 42 C++ + 17 Python contracts
+sh ext_components/cp0_lvgl/tests/run_tests.sh     # 81 C++
 
 # 4. Build the .deb (**does not compile anything** — packages the existing dist/)
 python3 scripts/debian_packager.py
@@ -203,13 +203,13 @@ Release pipeline (local equivalent): `scripts/build_cardputerzero_release_local.
 
 ```
 main/src/main.cpp  main()
-  ├─ system(bash_init)                    # unzip /var/template.zip → ~/Downloads
   ├─ options.after_resource_init          # backlight to 0 → restore previous brightness
   ├─ options.setup   → launcher_ui::init() [ui/ui.cpp:36] + ui_screensaver_init()
   └─ cp0_lvgl_run(options)                # ★ the real main loop
         [ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp  cp0_lvgl_run()]
         lv_init() → cp0_lvgl_init() → setup() → first frame →
-        while: ms = lv_timer_handler(); semaphore wait for ms  → teardown()
+        while: try screen token (flock, §6.1) → if another program holds it: sleep, skip LVGL;
+               else ms = lv_timer_handler(); release token; semaphore wait ms  → teardown()
 ```
 
 - **The main loop is not under `projects/APPLaunch/main/`**; it lives in `ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp`.
@@ -236,6 +236,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | `.desktop` scanning/filtering/limit | `main/ui/desktop_app_loader.cpp` | `launcher_append_desktop_apps` (limit 128, `desktop_app_loader.hpp`) |
 | `.desktop` directory watching | `main/ui/app_directory_watcher.cpp` | `WATCH_POLL_PERIOD_MS` (3000ms) |
 | External app launch / return home | `main/ui/launch.cpp` | `Launch::launch_Exec` (ordering is locked by `tests/test_external_framebuffer_ownership.py`) |
+| UI lock / screen token (outside process takes the screen) | `ext_components/cp0_lvgl/src/cp0_ui_lock.{hpp,cpp}` + `cp0_lvgl_app_runner.cpp`; APPLaunch hook `launcher_ui::set_external_ui_lock` in `main/ui/ui.cpp` | `cp0::ui_lock::ScreenToken` (flock ownership), `Cp0LvglRunOptions::on_ui_lock`; tested by `ext_components/cp0_lvgl/tests/test_ui_lock.cpp` |
 | Terminal app (PTY) | `main/ui/page_app/ui_app_st_session.cpp` | `pty_open`, `poll_cb`, `stop_pty` |
 | Terminal rendering / escape sequences | `main/ui/page_app/ui_app_st_parser.cpp`, `ui_app_st_renderer.cpp` | parsing and rendering are separated |
 | Terminal key encoding | `main/ui/model/st_key_encoder.cpp` + `tests/test_st_key_encoder.cpp` | — |
@@ -258,7 +259,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | Volume/brightness OSD | `main/ui/launcher_media_osd.cpp` | `model/launcher_media_model.hpp` |
 | Toast styling | `main/ui/launcher_toast.cpp` | `kShowDurationMs` |
 | Loading overlay | `main/ui/ui_loading.cpp` | `show` / `hide` |
-| Lock screen (timeout/unlock/wallpaper) | `main/ui/ui_screensaver.cpp` + `model/lockscreen_state_model.hpp`, `model/screensaver_model.hpp` | constrained by `tests/test_lockscreen_contract.py` |
+| Lock screen (timeout/unlock/wallpaper) | `main/ui/ui_screensaver.cpp` + `model/lockscreen_state_model.hpp`, `model/screensaver_model.hpp`, `model/lockscreen_wallpaper.*` (per-user `~/.config/APPLaunch/config.json` override) | constrained by `tests/test_lockscreen_contract.py` |
 | Low-battery policy / appearance / sound cues | `main/ui/low_battery_flow.hpp` / `ui_low_battery.cpp` | the policy is pure logic and unit-tested; cues register with `RegisterSystemSounds` and play via `cp0_signal_system_play` |
 | Settings menu structure | `main/ui/settings/settings_page.cpp` | `create_page_detail` (node order = menu order), `UISettingTreePage` |
 | Settings entry policy/gating | `main/ui/settings/settings_tree_types.hpp` | `SettingEntry`, `SettingActivationPolicy`, `activation_gate` |
@@ -280,6 +281,16 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | **Terminal-style** (CLI, Python, `Terminal=true`) | `Launch::launch_Exec_in_terminal()` + `UISTPage` | goes through `cp0_signal_pty_api`, 30ms polling, ESC long-press to exit |
 
 The framebuffer hand-off order for external apps is **asserted point by point** by `tests/test_external_framebuffer_ownership.py` — read that test before refactoring the code.
+
+A third path hands the screen to a program APPLaunch did **not** start (SSH, systemd, a script): the **screen token** `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` (`cp0_file_path("lock_file")`).
+
+- The protocol is one rule: **whoever writes the framebuffer holds `flock(LOCK_EX)` on that file for as long as it owns the screen**. The kernel drops the lock when the holder dies (exit, crash, `SIGKILL`, OOM), so writers need no cleanup protocol and the runner never reads `/proc` or pids:
+  `exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock; flock 9; # ... draw ... # exit releases it`
+- `cp0_lvgl_run()` tries the token before every update and releases it right after the flush, so an external program can take the screen between updates. While another process holds it the loop skips `lv_timer_handler()`, sets `LVGL_RUN_FLAGE = 0`, clears the key queue and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`) — it does **not** poll. APPLaunch's `on_ui_lock` hook also stops the lock-screen idle timer and detaches the input group.
+- When the token comes back the loop sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen: another process may have painted the framebuffer while the loop slept. The same full repaint follows any unbounded semaphore wait, because a takeover during that sleep is invisible by design.
+- The file content is ignored (an empty file is fine). The token is bound to the inode: do **not** delete or recreate the lock file while programs use it. There is **no** forced-exit key for a holder; kill it or wait for it to exit.
+- `ScreenToken::try_acquire()` returns `busy` (another holder), `acquired`, or `unavailable`; on `unavailable` (Windows/Web, or an unreadable path) the runner draws without the token instead of freezing the UI.
+- Do not reintroduce pid records, `/proc` liveness checks or periodic lock polling in the runner loop; they were removed in favour of kernel ownership.
 
 ### 6.2 Adding a built-in page (minimal checklist)
 
@@ -360,17 +371,17 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 
 | Scope | Command | Size (driven by that runner) | CI |
 | --- | --- | --- | --- |
-| APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 42 `.cpp` + 15 Python contract tests | ❌ not run |
+| APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 42 `.cpp` + 17 Python contract tests | ❌ not run |
 | APPLaunch (LVGL UI) | `sh projects/APPLaunch/tests/low_battery_ui/run_tests.sh` | 1 `.cpp` (needs an LVGL build) | ❌ |
-| cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 85 `.cpp` | ✅ run |
+| cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 81 `.cpp` | ✅ run |
 | cp0_lvgl (Bluetooth, on-device) | `run_bluetooth_reset_test.sh`, `build_bluetooth_backend_smoke.sh` | 2 `.cpp` (need real hardware) | ❌ |
 | ZClaw | `sh projects/ZClaw/tests/run_tests.sh` | 37 | ❌ |
 | LaunchWizard | `cmake --preset dev && ctest --preset dev` | 10 | ❌ |
 | Repo-root `tests/` | — | **empty directory, not an entry point** | — |
 
-On-disk file counts are 43 (APPLaunch) and 87 (cp0_lvgl); the difference is exactly the 1 + 2 hardware/LVGL-dependent tests that have their own dedicated runners above.
+On-disk file counts are 42 (APPLaunch) and 83 (cp0_lvgl); the hardware/LVGL-dependent tests have their own dedicated runners above.
 
-**Key insight**: `projects/APPLaunch/tests/` contains **15 Python "source contract" tests** that `read_text()` the `.cpp`/`.h` sources directly and assert on **textual structure, call ordering, and specific strings**. Therefore:
+**Key insight**: `projects/APPLaunch/tests/` contains **17 Python "source contract" tests** that `read_text()` the `.cpp`/`.h` sources directly and assert on **textual structure, call ordering, and specific strings**. Therefore:
 
 - changing UI source code can break a test **without a single compile error**;
 - before refactoring, `grep projects/APPLaunch/tests/` for assertions covering the code you are about to touch;
@@ -388,17 +399,6 @@ On-disk file counts are 43 (APPLaunch) and 87 (cp0_lvgl); the difference is exac
 
 Known **branch-dependent points** (never treat these as fixed facts):
 
-- **LoRa / RadioLib is a three-layer switch** — and how tightly the layers are coupled **differs by branch**, so read the actual files:
-  1. `CONFIG_CP0_LVGL_INIT_LORA` — service sources + signal registration;
-  2. `CONFIG_RADIOLIB_COMPONENT_ENABLED` — component registration;
-  3. the `RadioLib` entry in `REQUIREMENTS` of `main/SConstruct` — linking.
-
-  Two known shapes of layer 3, both live in this repo's history:
-  - **Coupled** (`master`, `fix/radiolib-lora-disabled-by-default`): `REQUIREMENTS += ['RadioLib']` sits inside `if 'CONFIG_CP0_LVGL_INIT_LORA' in os.environ:`, so dropping layer 1 also drops the link flag — no link error, but LoRa silently disappears from the build.
-  - **Uncoupled** (`pr-231`): `RadioLib` is hard-coded in the base `REQUIREMENTS` list, so disabling layer 1 alone leaves a bare `-lRadioLib` → **link failure**.
-
-  Practical rule: after touching LoRa, run one build and grep the link line for `RadioLib`. Which defaults are `=y` versus commented out also varies per branch — **always go by the current branch's actual contents**, never by this document.
-
 - **Whether CI publishes prereleases automatically**, and which workflow files exist, vary by branch.
 - **Whether `.workbuddy/` is git-ignored** varies by branch (some branches lack that line).
 
@@ -409,6 +409,7 @@ Known **branch-dependent points** (never treat these as fixed facts):
 - **A `page_app/*.cpp` missing `#define APP_PAGE_IMPLEMENTATION_UNIT`** pulls in conflicting headers.
 - **There is no `ui_app_page.hpp` in `main/ui/`**: the page base classes live in `ext_components/cp0_lvgl/include/`.
 - **`ui_app_setup.hpp` does not exist**: the settings page is `UISettingTreePage` in `main/ui/settings/settings_page.cpp`.
+- **LoRa moved out of this repo; the feature still exists**: the in-repo LoRa/Mesh pages, the cp0 LoRa service and `ext_components/RadioLib` were removed. LoRa now ships as the standalone `.desktop` apps `CardputerZero/Cap-LoRa-1262` and `CardputerZero/Cap-LoRa-1262-GPS`, which build RadioLib themselves. **Do not delete** the references that support those apps: `"lora"`/`"gps"` in `kBuiltInAppOrder` and `cap-lora-1262*.desktop` in `kManagedDesktopFilenames` (`main/ui/app_display_order.cpp`), the `cap-lora-1262*` package rows in `main/ui/settings/settings_software_model.cpp` and `scripts/debian_packager.py`, the RadioLib entry in the About license list (`main/ui/settings/settings_about_help_model.cpp`), and the tests that assert them.
 
 ### 10.3 Untracked leftover directories — do not `git add`
 
@@ -476,7 +477,7 @@ docs/launcher-project-guide-ja/  # Japanese — parts 02/04/05/12 are old; do no
 docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-project-guide-ja.md  # three index pages
 ```
 
-**All three guide sets were batch-snapshotted on 2026-09-23**; the code has kept refactoring since (settings pages migrated, the LoRa entry point removed, `launcher_platform::path()` replacing the old API). **Treat them as architecture tours, not API references.**
+**All three guide sets were batch-snapshotted on 2026-09-23**; the code has kept refactoring since (settings pages migrated, `launcher_platform::path()` replacing the old API). **Treat them as architecture tours, not API references.**
 
 **Topical docs** (newer than the guides and mostly kept in sync with the code):
 
@@ -509,12 +510,13 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | Change the emulator | `projects/CardputerZero-Emulator/` | CMake, not SCons |
 | Debug a blank screen / boot failure | `docs/.../11-debugging-and-troubleshooting.md` | `journalctl --user -u APPLaunch.service -f` |
 | Debug an external app that never returns | §6.1 of this file + `tests/test_external_framebuffer_ownership.py` | `main/ui/launch.cpp` |
+| Launcher stops drawing / ignores keys for no visible reason | §6.1 (screen token); find the flock holder (`lsof`/`fuser` on `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`) and look for `cp0_lvgl: UI locked` in the log | `ext_components/cp0_lvgl/src/cp0_ui_lock.cpp` |
 
 ---
 
 ## 13. Collaboration and Commits
 
-- **Commit messages**: Conventional Commits — `type(scope): one-line summary`, with type ∈ `feat|fix|chore|refactor|docs|ci|test|perf|style`; details go in the body as `-` bullets. Examples (from `git log`): `fix(audio): stop the saved-volume restore when audio tears down`, `chore(config): disable RadioLib/LoRa by default and pin RadioLib commit`.
+- **Commit messages**: Conventional Commits — `type(scope): one-line summary`, with type ∈ `feat|fix|chore|refactor|docs|ci|test|perf|style`; details go in the body as `-` bullets. Examples (from `git log`): `fix(audio): stop the saved-volume restore when audio tears down`, `feat(launchwizard): expand the root filesystem on first boot`.
 - **Branches**: prefixes `fix/`, `feat/`, `feature/`, `refactor/`, `ci/`, `codex/`; PRs land on `master` via merge commits; release tags are `launcher-vX.Y.Z`.
 - **There is no CONTRIBUTING file, no PR template, and no issue template.**
 - **Licensing**: the root [`LICENSE`](LICENSE) is MIT (M5Stack code). [`LICENSES/`](LICENSES/) holds verbatim third-party texts plus provenance and **does not relicense this repo**.

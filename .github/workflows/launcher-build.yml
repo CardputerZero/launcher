@@ -317,13 +317,13 @@ jobs:
       with:
         persist-credentials: false
 
-    - name: Initialize submodules (SDK)
-      run: git submodule update --init --depth=1 SDK
+    - name: Initialize submodules (SDK and LVGL)
+      run: git submodule update --init --depth=1 SDK projects/CardputerZero-Emulator/lib/lvgl
 
     - name: Install test dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y libxkbcommon-dev
+        sudo apt-get install -y libxkbcommon-dev libsdl2-dev libfreetype-dev
 
     - name: Pre-download eventpp headers (pinned to the revision scons resolves)
       run: |
@@ -350,10 +350,10 @@ jobs:
     - name: Run cp0_lvgl unit tests
       run: sh ext_components/cp0_lvgl/tests/run_tests.sh
 
-    - name: Run APPLaunch packaging tests
-      # Guards the release workflow contract (publish gate, tag/version rules,
-      # channel assets, rollback alias) on every CI run.
-      run: python3 projects/APPLaunch/tests/test_updater_packaging.py
+    - name: Run APPLaunch tests
+      env:
+        LVGL_ROOT: ${{ github.workspace }}/projects/CardputerZero-Emulator/lib/lvgl
+      run: TMPDIR="$RUNNER_TEMP" sh projects/APPLaunch/tests/run_tests.sh
 
   # Publishing is manual on purpose: launcher-release.yml calls this workflow with
   # publish=true after the merged change has been reviewed. Pushes, pull requests
@@ -447,31 +447,39 @@ jobs:
           artifacts/*.update-info
           artifacts/M5CardputerZero-APPLaunch
 
+    # The channel is refreshed by uploading assets only. It must not go through
+    # action-gh-release: that action PATCHes the release (name, draft state,
+    # target commitish) before uploading, and the channel release is anchored on
+    # a tag whose commit has a different .github/workflows tree than the default
+    # branch. GitHub therefore demands the `workflows` scope for the release
+    # call, which GITHUB_TOKEN can never hold, and the step dies with
+    # "Resource not accessible by integration" (#update-a-release). Asset upload
+    # is not subject to that check.
+    #
+    # Side effect: the release title and prerelease flag are no longer maintained
+    # here; they only affect the GitHub web page, and devices resolve the channel
+    # by tag name and ignore both.
+    #
+    # This job has no actions/checkout, so `gh` cannot infer the repository from
+    # a git remote ("failed to run git: fatal: not a git repository"). Every gh
+    # call here must pin --repo explicitly.
     - name: Publish launcher update channel (payload)
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: launcher-latest
-        name: "APPLauncher Update Channel"
-        # The channel pointer stays a pre-release on purpose: it must not take
-        # the repository's "Latest release" badge. Devices download these assets
-        # by tag name and ignore the flag.
-        prerelease: true
-        overwrite_files: true
-        preserve_order: true
-        fail_on_unmatched_files: true
-        files: |
-          artifacts/applaunch_arm64.deb.update-abi
-          artifacts/applaunch_arm64.deb
-          artifacts/applaunch_arm64.deb.sha256
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        for asset in \
+          artifacts/applaunch_arm64.deb.update-abi \
+          artifacts/applaunch_arm64.deb \
+          artifacts/applaunch_arm64.deb.sha256; do
+          gh release upload --repo "${GITHUB_REPOSITORY}" launcher-latest "$asset" --clobber
+        done
 
     - name: Publish launcher update channel (metadata)
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: launcher-latest
-        prerelease: true
-        overwrite_files: true
-        fail_on_unmatched_files: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
         # Written last: the update check reads this file, so devices only see a
         # new version after the payload above is fully uploaded.
-        files: |
-          artifacts/applaunch_arm64.deb.update-info
+        gh release upload --repo "${GITHUB_REPOSITORY}" launcher-latest artifacts/applaunch_arm64.deb.update-info --clobber

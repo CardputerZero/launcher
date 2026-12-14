@@ -6,6 +6,7 @@
 
 #include "cp0_audio_system_sound_player.hpp"
 
+#include "cp0_audio_idle_close_policy.hpp"
 #include "hal_lvgl_bsp.h"
 #include "miniaudio.h"
 
@@ -33,9 +34,14 @@ constexpr ma_uint32 kPeriodMilliseconds = 20;
 // The first output frames after a PulseAudio stream is opened can be swallowed
 // while the sink settles. Let the device warm up before starting short sounds.
 constexpr auto kDeviceWarmupDuration = std::chrono::milliseconds(300);
-// Close the output stream once no system sound has played for this long. An open
-// engine keeps a playback stream running in the sound server, so the codec, the
-// sound server and this process keep processing silence while the device idles.
+// Close the output stream once the platform suspended system sounds (lock
+// screen / screen off) and nothing played for this long. An open engine keeps a
+// playback stream running in the sound server, so the codec, the sound server
+// and this process keep processing silence while the device sleeps. The engine
+// must NOT close while the launcher is on screen: the next short sound would
+// open a fresh stream, and the sink/codec resume can outlast the warm-up, which
+// swallows a 40 ms key beep (the multi-second startup chime hides the same
+// loss). See cp0_audio_should_close_idle().
 constexpr auto kIdleCloseAfter = std::chrono::seconds(10);
 
 std::string resolve_asset(const std::string &name)
@@ -260,12 +266,15 @@ private:
                         break;
                     }
 
-                    if (!engine_initialized_) {
+                    if (!engine_initialized_ || !suspend_requested_) {
+                        /* Nothing to time out while the launcher is on screen:
+                         * the stream stays open until a suspend request. */
                         wake_.wait(lock);
                         continue;
                     }
                     if (wake_.wait_for(lock, kIdleCloseAfter) == std::cv_status::timeout &&
-                        commands_.empty() && !stopping_ && !any_sound_playing()) {
+                        cp0_audio::should_close_idle(suspend_requested_, !commands_.empty(),
+                                                     any_sound_playing())) {
                         idle_close = true;
                         break;
                     }
@@ -300,10 +309,15 @@ private:
                 if (!enabled_.load(std::memory_order_acquire)) close_engine();
                 break;
             case CommandType::Suspend:
-                close_engine();
+                // Do not tear the engine down here. A sound queued right behind
+                // the request (the lock-screen cue plays after the suspend
+                // request) still expects the warm engine; the idle close above
+                // releases the stream once the queue and the sounds are done.
+                suspend_requested_ = true;
                 break;
             case CommandType::Prepare:
             {
+                suspend_requested_ = false;
                 const bool ready = open_engine();
                 if (ready) wait_for_engine_warmup();
                 if (command.callback) {
@@ -466,6 +480,9 @@ private:
     std::vector<std::string> names_{"Ding2.wav", "key_back.wav", "key_back.wav"};
     std::atomic<bool> enabled_{true};
     bool stopping_ = false;
+    // Set by SystemSoundSuspend and cleared by SystemSoundPrepare; only the
+    // worker thread reads or writes it, so it needs no lock of its own.
+    bool suspend_requested_ = false;
     std::thread worker_;
 
     std::vector<CachedSound> cache_;

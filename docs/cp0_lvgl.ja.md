@@ -36,12 +36,15 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<void(bool locked)> on_ui_lock;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner は 1 プロセスにつき成功する実行を 1 回だけ許可します。順序は `lv_init`、`after_lvgl_init`、`cp0_lvgl_init`、`after_resource_init`、`setup`、LVGL timer loop、`teardown`、サービス解放です。`setup` が false、例外、または display 作成失敗の場合は 1 を返します。`should_quit` が true になると終了し、`cp0_lvgl_wake()` は次の timer を待つ loop を起こします。
+
+画面トークン: 他のプログラムは `cp0_file_path("lock_file")`（デバイスと SDL では `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）で画面を取得します。プロトコルは 1 つだけです。**framebuffer に書き込む側が、画面を所有している間ずっとそのファイルの `flock(LOCK_EX)` を保持します**。例: `exec 9>>"$lock"; flock 9`（ブロッキング）または `flock -n 9`。保持プロセスが終了・クラッシュ・`SIGKILL`・OOM で死ぬとカーネルがロックを解放するため、書き込み側に後始末は不要で、runner は `/proc` も pid も読みません。runner は各更新の前に `flock(LOCK_EX | LOCK_NB)` を試し、取得できたときだけ `lv_timer_handler()` を呼び出して描画し、直後に解放します。したがって外部プログラムは更新と更新の間でいつでも画面を奪えます。他のプログラムが保持している間は LVGL timer を止め、入力の配信も止め、`LVGL_RUN_FLAGE = 0` にして次の wake（キーボードまたは `cp0_lvgl_wake()`）まで眠ります。デバイスバックエンドはポーリングを行いません。トークンが戻ると `LVGL_RUN_FLAGE = 1` にして画面全体を再描画します（眠っている間に外部プログラムが描画した可能性があるため）。無界の sleep から復帰した場合も同様に再描画します。遷移ごとに LVGL スレッドで `on_ui_lock(true/false)` を呼びます。ファイルの内容は判定に使いません（空で構いません）。トークンは inode に紐づくので、使用中にロックファイルを削除・再作成しないでください。ファイルを開けない場合や Windows/Web バックエンドでは、runner はトークンなしで描画を続け、UI を凍結しません。
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
 
@@ -75,7 +78,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ### バッテリー、バックライト、時刻
 
-`cp0_battery_read` は最新のバックグラウンド snapshot のみを読み、ハードウェア I/O は行いません。`valid == 1` の場合だけ利用します。`cp0_bq27220_calibrate` の index は 0..3、バックライト書き込みは 0..max に clamp されます。`cp0_time_set` の形式は `YYYY-MM-DD HH:MM:SS` で、RTC を永続化するには NTP を無効にします。Ethernet/account 情報、時刻文字列、背景更新、LoRa 初期化停止 API も提供します。
+`cp0_battery_read` は最新のバックグラウンド snapshot のみを読み、ハードウェア I/O は行いません。`valid == 1` の場合だけ利用します。`cp0_bq27220_calibrate` の index は 0..3、バックライト書き込みは 0..max に clamp されます。`cp0_time_set` の形式は `YYYY-MM-DD HH:MM:SS` で、RTC を永続化するには NTP を無効にします。Ethernet/account 情報、時刻文字列、背景更新も提供します。
 
 ## `cp0_signal_*` 完全な使い方
 
@@ -87,7 +90,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 - `cp0_signal_audio_cap(bool enable)`: 録音の開始/停止。
 - `cp0_signal_system_play(std::string name)`: システム音を名前で再生。追加名は `RegisterSystemSounds` で登録します。
 - `cp0_signal_audio_setup`: `{"set_callback"}`、`{"set_waveform"}` または `{"set_waveform","0"}`、`{"stop_play"}`。
-- `cp0_signal_audio_api`: `PlayFile path`、`Play asset`、`PlayPause`、`PlayContinue`、`PlayEnd`、`Cap`、`CapPause`、`CapContinue`、`CapEnd`、`CapFileSave path`、`SetCallback`、`Preload`、`VolumeRead`、`VolumeWrite 0..100`、`DefaultSink`（sink 名。実 sink がない backend は code -1 と空 data）、`MuteRead`、`MuteToggle`、`SetSystemSoundNames [最大3名]`、`RegisterSystemSounds [1..32名]`、`SystemSoundPlay 0..2`、`SystemSoundSuspend`、`SystemSoundPrepare`、`SystemSoundEnable [0/1 または on/off]`。`Preload` は最初の音量操作より前にミキサークライアントを読み込みます。`Play` は区切り文字のない名前を resource として解決し、`PlayFile` は指定パスを使います。
+- `cp0_signal_audio_api`: `PlayFile path`、`Play asset`、`PlayPause`、`PlayContinue`、`PlayEnd`、`Cap`、`CapPause`、`CapContinue`、`CapEnd`、`CapFileSave path`、`SetCallback`、`Preload`、`VolumeRead`、`VolumeWrite 0..100`、`DefaultSink`（sink 名。実 sink がない backend は code -1 と空 data）、`MuteRead`、`MuteToggle`、`SetSystemSoundNames [最大3名]`、`RegisterSystemSounds [1..32名]`、`SystemSoundPlay 0..2`、`SystemSoundSuspend`、`SystemSoundPrepare`、`SystemSoundEnable [0/1 または on/off]`。`Preload` は最初の音量操作より前にミキサークライアントを読み込みます。`Play` は区切り文字のない名前を resource として解決し、`PlayFile` は指定パスを使います。キャッシュされたシステム音エンジンはランチャー表示中は開いたままです。`SystemSoundSuspend` はキューと再生中の音が終わってから（約 10 秒のアイドル後）に再生ストリームを解放するため、直後にキューされたロック画面の通知音は途切れません。`SystemSoundPrepare` はプレイヤーを開き直してウォームアップします。アプリが表示中のままエンジンを解放すると、ストリームの再オープンがウォームアップより長引き、40 ms のキー音のような短い通知音が欠落します。
 
 ### PTY
 
@@ -99,9 +102,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 `cp0_signal_filesystem_api` は `Path logical_name`、`DirList path`、`DirListDetail path`、`Exists path`、`ReadFile path [max_bytes]`、`EnsureDirForUser path`、`Touch path`、`Remove path`、`WatchStart path`、`WatchPoll handle`、`WatchStop handle` を提供します。`Exists` は `1/0`、空または NUL を含むパスは無効、未知コマンドは code -2 です。
 
-### LoRa: `cp0_signal_lora_api(args, cb)` と Wi-Fi: `cp0_signal_wifi_api(args, cb)`
-
-LoRa のコマンドは `Init`、`Poll`、`Info`、`SendText text`、`StartReceive`、`SetTxMode 0|1`、`Shutdown`。text は空でなく最大 127 byte、`Poll`/`Info` の data は raw `cp0_lora_info_t` です。`Poll` は hardware poll を実行し、`Info` は状態だけを読みます。
+### Wi-Fi: `cp0_signal_wifi_api(args, cb)`
 
 Wi-Fi のコマンドは `Status`、`Scan [0..32]`、`Connect ssid [password]`、`ConnectHidden ssid [password]`、`Disconnect`、`ProfileForget ssid`、`ProfileExists ssid`、`ProfileDisconnectActive`、`RadioEnabled`、`RadioSetEnabled on|off|1|0|true|false`。Status は `connected:ssid:ip:signal:ethernet`、Scan は 1 行ごとに `ssid:signal:security:in_use:saved` です。backslash、colon、LF、CR は escape されます。
 

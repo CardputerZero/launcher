@@ -40,12 +40,26 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
+    std::function<void(bool locked)> on_ui_lock;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> `after_lvgl_init` -> `cp0_lvgl_init` -> `after_resource_init` -> `setup` -> LVGL timer loop -> `teardown` -> 服务释放。`setup` 返回 false 会触发清理并返回 1；回调抛异常也返回 1。`should_quit` 返回 true 时退出主循环。后台线程或外部事件需要唤醒等待中的 LVGL loop 时调用 `cp0_lvgl_wake()`。
+
+#### 外部屏幕令牌（UI lock）
+
+其他程序可以通过锁文件 `cp0_file_path("lock_file")`（设备和 SDL 上为 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）接管屏幕。协议只有一条：**谁写 framebuffer，谁就对该文件持有 `flock(LOCK_EX)`，并在整个占屏期间保持**。例如：
+
+```sh
+exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock
+flock 9          # 阻塞直到 APPLaunch 让出屏幕；也可以用 flock -n 9 非阻塞
+# … 接管屏幕、绘制 …
+# 进程以任何方式退出（正常退出 / 崩溃 / kill -9 / OOM）时，内核自动关闭 fd 并释放锁
+```
+
+runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿到才调用 `lv_timer_handler()` 并刷屏，刷完立即释放，因此外部程序可以在两次更新之间随时接管；拿不到就停止 LVGL timer、停止派发按键、置 `LVGL_RUN_FLAGE = 0`，并睡到下一次唤醒（键盘或 `cp0_lvgl_wake()`）再试——**设备后端不做任何轮询**，也不读取 `/proc` 或记录 pid。释放由内核在持有进程死亡时完成，所以崩溃 / `kill -9` 不需要清理协议。令牌回到 runner 后置 `LVGL_RUN_FLAGE = 1` 并整屏重绘（外部程序可能已经画过 framebuffer）；从任意无界睡眠醒来后也同样整屏重绘。进入和退出占屏时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件内容不参与判定（可以为空）；令牌绑定 inode，使用期间不要删除或重建锁文件。锁文件打不开或 Windows/Web 后端上，runner 不持有令牌而继续绘制，不会冻结 UI。
 
 ### 页面
 
@@ -153,7 +167,6 @@ int cp0_time_ntp_set(int enable);
 - `cp0_account_info_read`：读取当前 user 和 hostname。
 - `cp0_system_apt_update_background`、`cp0_system_update_launcher_background`：启动后台更新。
 - `cp0_desktop_exec_is_safe`：返回安全检查结果并写入原因。
-- `cp0_lora_request_stop`、`cp0_lora_clear_stop`：取消/清除 LoRa 初始化停止请求。
 
 ## 4. `cp0_signal_*` 完整用法
 
@@ -193,11 +206,13 @@ int cp0_time_ntp_set(int enable);
 | `SetSystemSoundNames` | 最多 3 个名称 | 重置平台索引音效名 |
 | `RegisterSystemSounds` | 1..32 个名称 | 追加应用音效名 |
 | `SystemSoundPlay` | 索引 0..2 | 播放索引音效 |
-| `SystemSoundSuspend` | 无 | 暂停系统音效队列 |
-| `SystemSoundPrepare` | 无 | 预热系统音效播放器 |
+| `SystemSoundSuspend` | 无 | 请求释放系统音效引擎：队列与播放清空后关闭输出流（锁屏/熄屏省电）；不会打断紧随其后的提示音 |
+| `SystemSoundPrepare` | 无 | 重新打开并预热系统音效播放器（锁屏解除后调用） |
 | `SystemSoundEnable` | 可省略，或 0/1、on/off 等 | data 为当前 0/1 |
 
 `Play` 的无分隔文件名按资源路径解析；`PlayFile` 按原始路径处理。无 callback 时通常使用 `set_callback` 设置的状态回调。播放/录音错误会返回负 code 和说明文本。
+
+系统音效引擎在 `SystemSoundSuspend` 之前、以及队列非空或仍有音效播放时不会释放输出流；只有显式 suspend 后、队列和播放都清空约 10 秒才关闭。锁屏/熄屏时先 `SystemSoundSuspend` 再播放锁屏提示音是受支持的顺序，提示音不会被截断。不要在应用仍在前台时释放引擎：重新打开输出流时 sink/codec 的恢复可能超过预热时间，会吞掉很短的提示音（例如 40ms 的按键音）。
 
 ### PTY：`cp0_signal_pty_api(args, cb)`
 
@@ -231,10 +246,6 @@ int cp0_time_ntp_set(int enable);
 ### 文件系统：`cp0_signal_filesystem_api(args, cb)`
 
 命令：`Path logical_name`（解析路径）、`DirList path`、`DirListDetail path`、`Exists path`、`ReadFile path [max_bytes]`、`EnsureDirForUser path`、`Touch path`、`Remove path`、`WatchStart path`、`WatchPoll handle`、`WatchStop handle`。成功的 `Exists` data 为 `1/0`；`WatchStart` data 为句柄；`WatchPoll` data 为轮询结果；目录列表为编码后的逐行记录。路径不能为空且不能包含 NUL；未知命令 code=-2。
-
-### LoRa：`cp0_signal_lora_api(args, cb)`
-
-命令：`Init`、`Poll`、`Info`、`SendText text`、`StartReceive`、`SetTxMode 0|1`、`Shutdown`。`SendText` 非空且最多 127 字节。`Poll`/`Info` 成功 data 是原始 `cp0_lora_info_t` 二进制（必须按同一 ABI 解码），字段见 `cp0_lvgl_app.h`。`Poll` 会先执行硬件轮询，`Info` 只读当前状态。
 
 ### Wi-Fi：`cp0_signal_wifi_api(args, cb)`
 

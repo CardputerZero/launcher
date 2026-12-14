@@ -8,6 +8,9 @@ selection inventory is in [OPEN_SOURCE_COMPONENTS.md](../docs/OPEN_SOURCE_COMPON
 | --- | --- |
 | M5Stack-SDK-MIT.txt | SDK/LICENSE |
 | LVGL-MIT.txt | SDK/github_source/lvgl/lvgl_9_5/lvgl/LICENCE.txt |
+| Noto-CJK-OFL.txt | [Noto Sans CJK 2.004 LICENSE](https://github.com/notofonts/noto-cjk/blob/Sans2.004/LICENSE), identical to the [Noto Serif CJK license](https://github.com/notofonts/noto-cjk/blob/main/Serif/LICENSE) |
+| FontAwesome5-LVGL-LICENSE.txt | [LVGL Font Awesome 5 license](https://github.com/lvgl/lvgl/blob/85aa60d18b3d5e5588d7b247abf90198f07c8a63/scripts/built_in_font/font_license/FontAwesome5/LICENSE.txt) |
+| DejaVu-LICENSE.txt | [DejaVu Fonts 2.37 LICENSE](https://github.com/dejavu-fonts/dejavu-fonts/blob/version_2_37/LICENSE) |
 | eventpp-Apache-2.0.txt | SDK/github_source/eventpp/license |
 | libhv-BSD-3-Clause.txt | SDK/github_source/libhv/LICENSE |
 | fmt-MIT.txt | SDK/components/utilities/party/fmt/LICENSE.rst |
@@ -29,13 +32,22 @@ Package metadata confirms `libv4l-0t64`, version `1.32.0-2ubuntu1`, `arm64`;
 SHA-256 is `9a3a5c89c2b367d04734bc07ce285ed559228373cda1eef038c24da1d9c2098a`.
 The development package's documentation is a symlink to this runtime package.
 
-Wrapper-local LICENSE files for RadioLib, Sigslot, SmoothUI and Spdlog were
+Wrapper-local LICENSE files for Sigslot, SmoothUI and Spdlog were
 copied from their corresponding SDK/github_source trees. Miniaudio/LICENSE
 is the complete dual-license block extracted from its single header.
 APPLaunch's local LVGL directory contains copies of the LVGL and FreeType
-notices. Keyboard Guide's NotoSans/OFL.txt comes from LVGL's
+notices; `projects/APPLaunch/main/lvgl/lodepng.c` is a modified copy of LVGL's
+LodePNG file and keeps the upstream zlib notice inline (issue #268).
+Keyboard Guide's NotoSans/OFL.txt comes from LVGL's
 scripts/built_in_font/font_license/NotoSansSC/OFL.txt; the input font's
 embedded metadata confirms the same Adobe copyright and OFL-1.1 license.
+`projects/APPLaunch/APPLaunch/share/font/NotoSansCJK-Regular.ttf` is the
+`Noto Sans CJK SC` face extracted from the upstream
+`NotoSansCJK-Regular.ttc` (Noto Sans CJK 2.004) with fontTools
+(`TTFont(src, fontNumber=2).save(dst)`). It stays under the same
+[Noto-CJK-OFL.txt](Noto-CJK-OFL.txt) terms; only the packaging changes from a
+multi-face collection to a single-face file so the launcher font service can
+resolve it by name.
 
 Retain original per-file notices and any nested dependency licenses. Recheck
 these copies whenever dependency revisions change, especially unpinned downloads.

@@ -43,5 +43,21 @@ int main()
     assert(launcher_builtin_desktop_filename_is_managed("cap-cc1101-nfc.desktop"));
     assert(launcher_builtin_desktop_filename_is_managed("cap-cc1101-subg-chat.desktop"));
     assert(!launcher_builtin_desktop_filename_is_managed("downloaded.desktop"));
+
+    constexpr std::array<std::string_view, 9> reserved = {
+        "Settings", "Store", "CLI", "Python", "SSH", "IP Panel", "Calculator", "Snake", "Tank",
+    };
+    for (const std::string_view label : reserved)
+        assert(launcher_builtin_app_label_is_reserved(label));
+    assert(launcher_builtin_app_label_is_reserved("IP_PANEL"));
+    assert(launcher_builtin_app_label_is_reserved("ip panel"));
+    assert(launcher_builtin_app_label_is_reserved("S.S.H"));
+    assert(launcher_builtin_app_label_is_reserved("TANK"));
+    assert(!launcher_builtin_app_label_is_reserved(""));
+    assert(!launcher_builtin_app_label_is_reserved("Vim"));
+    assert(!launcher_builtin_app_label_is_reserved("ZClaw"));
+    assert(!launcher_builtin_app_label_is_reserved("Files"));
+    assert(!launcher_builtin_app_label_is_reserved("Camera"));
+    assert(!launcher_builtin_app_label_is_reserved("Python3"));
     return 0;
 }

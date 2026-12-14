@@ -23,13 +23,16 @@ public:
     using ConfigInvoker = std::function<void(Arguments, Callback)>;
     enum class DefaultValue : int {
         DarkTimeSeconds = 30,
+        // Index of DarkTimeSeconds in setup_values::kDarkTimePresets. A static_assert in
+        // settings_screen_timeout_page.cpp keeps this in sync with the policy.
+        DarkTimeIndex = 2,
     };
 
     enum class DarkTimeReadStatus : uint8_t { Ok, Defaulted, BackendError, InvalidPayload };
     struct DarkTimeReadResult {
         DarkTimeReadStatus status = DarkTimeReadStatus::BackendError;
         int seconds = static_cast<int>(DefaultValue::DarkTimeSeconds);
-        int index = 2;
+        int index = static_cast<int>(DefaultValue::DarkTimeIndex);
         std::string message;
         bool usable() const noexcept;
         bool defaulted() const noexcept;
@@ -40,7 +43,7 @@ public:
     struct DarkTimeWriteResult {
         DarkTimeWriteStatus status = DarkTimeWriteStatus::ReadFailed;
         int previous_seconds = static_cast<int>(DefaultValue::DarkTimeSeconds);
-        int previous_index = 2;
+        int previous_index = static_cast<int>(DefaultValue::DarkTimeIndex);
         int applied_seconds = static_cast<int>(DefaultValue::DarkTimeSeconds);
         bool rollback_attempted = false;
         bool rollback_succeeded = false;
@@ -108,7 +111,7 @@ private:
     bool loaded_ = false;
     std::uint64_t generation_ = 0;
     int saved_seconds_ = static_cast<int>(DefaultValue::DarkTimeSeconds);
-    int saved_index_ = 2;
+    int saved_index_ = static_cast<int>(DefaultValue::DarkTimeIndex);
     lv_obj_t *status_label_ = nullptr;
     std::function<void()> back_callback_;
 };

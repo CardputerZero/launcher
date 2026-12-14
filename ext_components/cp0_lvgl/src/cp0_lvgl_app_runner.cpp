@@ -12,7 +12,14 @@
 
 #include "cp0_runner_contract.hpp"
 #include "cp0_runner_shutdown.hpp"
+#include "cp0_keyboard_queue.h"
+#include "cp0_ui_lock.hpp"
 #include "hal_lvgl_bsp.h"
+
+#if !defined(HAL_PLATFORM_SDL)
+#include "cp0/cp0_keyboard_lvgl_input.h"
+#include <atomic>
+#endif
 
 #include <chrono>
 #include <cerrno>
@@ -47,6 +54,18 @@ void post_lvgl_semaphore()
     sem_post(&lvgl_sem);
 #endif
 }
+
+std::atomic<bool> runner_idle{false};
+
+#if !defined(HAL_PLATFORM_SDL)
+std::atomic<bool> keyboard_pending{false};
+
+void wake_for_keyboard()
+{
+    keyboard_pending.store(true, std::memory_order_release);
+    post_lvgl_semaphore();
+}
+#endif
 
 void resume_cb(void *)
 {
@@ -134,11 +153,14 @@ void stop_rpc() noexcept
 #endif
 }
 
-void stop_lora() noexcept
+void notify_ui_lock(const std::function<void(bool)> &callback, bool locked)
 {
-#ifdef CONFIG_CP0_LVGL_INIT_LORA
-    deinit_lora();
-#endif
+    if (!callback) return;
+    try {
+        callback(locked);
+    } catch (...) {
+        std::fprintf(stderr, "cp0_lvgl: on_ui_lock threw an exception\n");
+    }
 }
 
 } // namespace
@@ -146,6 +168,11 @@ void stop_lora() noexcept
 void cp0_lvgl_wake()
 {
     post_lvgl_semaphore();
+}
+
+void cp0_lvgl_set_idle(bool idle)
+{
+    runner_idle.store(idle, std::memory_order_release);
 }
 
 int cp0_lvgl_run(Cp0LvglRunOptions options)
@@ -173,6 +200,11 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
     auto cleanup = [&](bool teardown) {
         if (cleaned_up) return false;
         cleaned_up = true;
+        cp0_lvgl_set_idle(false);
+#if !defined(HAL_PLATFORM_SDL)
+        if (options.wake_on_keyboard_input)
+            cp0_keyboard_queue_set_wake_callback(nullptr);
+#endif
 
         bool teardown_failed = false;
         if (teardown && options.teardown) {
@@ -186,7 +218,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
         lv_timer_handler_set_resume_cb(nullptr, nullptr);
         cp0::runner::shutdown_services(
             stop_sudo, stop_rpc, stop_camera, stop_audio, stop_pty,
-            deinit_input, deinit_wifi, stop_lora, deinit_battery, lv_deinit);
+            deinit_input, deinit_wifi, deinit_battery, lv_deinit);
         std::lock_guard<std::mutex> lock(runner_mutex);
         semaphore_ready = false;
 #if defined(__APPLE__)
@@ -222,17 +254,106 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
             }
         }
 
-        lv_obj_invalidate(lv_screen_active());
-        lv_refr_now(nullptr);
+#if !defined(HAL_PLATFORM_SDL)
+        if (options.wake_on_keyboard_input) {
+            keyboard_pending.store(true, std::memory_order_relaxed);
+            cp0_keyboard_queue_set_wake_callback(wake_for_keyboard);
+        }
+#endif
+
+        // Screen ownership: whoever draws holds flock(LOCK_EX) on the lock
+        // file. The kernel drops the lock when the holder dies, so the runner
+        // never inspects pids or polls: it takes the token before each update
+        // and sleeps when another program owns the screen.
+        cp0::ui_lock::ScreenToken screen(cp0_file_path("lock_file"));
+        bool screen_paused = false;
+        bool force_full_refresh = true;
 
         while (!options.should_quit || !options.should_quit()) {
+            if (!screen.owns()) {
+                const auto acquired = screen.try_acquire();
+                if (acquired == cp0::ui_lock::Acquire::busy) {
+                    if (!screen_paused) {
+                        screen_paused = true;
+                        std::fprintf(stderr, "cp0_lvgl: UI locked by %s, LVGL loop paused\n",
+                                     screen.path().c_str());
+                        notify_ui_lock(options.on_ui_lock, true);
+                        LVGL_RUN_FLAGE = 0;
+                        cp0_keyboard_queue_clear();
+                    }
+                    // The input that woke us belongs to the external program.
+                    // No polling: sleep until the next wake, then try again.
+                    cp0_keyboard_queue_clear();
+#if !defined(HAL_PLATFORM_SDL)
+                    if (options.wake_on_keyboard_input) {
+                        keyboard_pending.store(false, std::memory_order_relaxed);
+                        // Device backend: sleep until a real wake (keyboard or
+                        // cp0_lvgl_wake()); nothing polls the screen token.
+                        wait_for_lvgl();
+                    } else {
+                        // Without the keyboard wake no event can re-check the
+                        // token, so fall back to a bounded retry instead of
+                        // freezing the UI forever.
+                        wait_for_lvgl(200);
+                    }
+#else
+                    // The SDL backend pumps window/keyboard events from an
+                    // LVGL timer, so a paused SDL loop would never see them.
+                    // Retry the token periodically on this development
+                    // backend only; the device backend has no such timer.
+                    wait_for_lvgl(100);
+#endif
+                    continue;
+                }
+                if (screen_paused) {
+                    screen_paused = false;
+                    std::fprintf(stderr, "cp0_lvgl: UI lock released, LVGL loop resumed\n");
+                    cp0_keyboard_queue_clear();
+#if !defined(HAL_PLATFORM_SDL)
+                    if (options.wake_on_keyboard_input)
+                        keyboard_pending.store(false, std::memory_order_relaxed);
+#endif
+                    LVGL_RUN_FLAGE = 1;
+                    notify_ui_lock(options.on_ui_lock, false);
+                    force_full_refresh = true;
+                }
+            }
+
+            if (force_full_refresh) {
+                // The framebuffer may have been painted by another program
+                // while this loop slept: repaint everything, not just the
+                // dirty areas. It also draws the first frame after setup.
+                lv_obj_invalidate(lv_screen_active());
+                lv_refr_now(nullptr);
+                force_full_refresh = false;
+            }
+
+#if !defined(HAL_PLATFORM_SDL)
+            if (options.wake_on_keyboard_input &&
+                keyboard_pending.exchange(false, std::memory_order_acquire))
+                cp0_keyboard_dispatch_pending();
+#endif
+            if (runner_idle.load(std::memory_order_acquire)) {
+                // The panel is off and only input can resume the UI: yield the
+                // token and sleep. Another program may paint while we sleep,
+                // so the next wake needs a full repaint.
+                screen.release();
+                force_full_refresh = true;
+                wait_for_lvgl();
+                continue;
+            }
             uint32_t milliseconds = lv_timer_handler();
+            screen.release();
             if (options.should_quit && options.should_quit())
                 break;
-            if (milliseconds == LV_NO_TIMER_READY)
+            if (milliseconds == LV_NO_TIMER_READY) {
+                // Nothing schedules a redraw; the next wake may find a screen
+                // another program painted while this loop slept.
+                force_full_refresh = true;
                 wait_for_lvgl();
-            else
+            } else {
                 wait_for_lvgl(milliseconds);
+            }
         }
 
         return cleanup(true) ? 1 : 0;
