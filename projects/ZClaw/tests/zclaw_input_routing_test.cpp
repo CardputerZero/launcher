@@ -8,6 +8,7 @@
 #include "zclaw_key_event_adapter.h"
 #include "zclaw_key_router.h"
 
+#include "cp0_keyboard_navigation_contract.h"
 #include "keyboard_input.h"
 
 #include <linux/input.h>
@@ -73,8 +74,8 @@ int main()
     assert(adapted.key == Key::PageUp && adapted.phase == KeyPhase::Released);
     adapted = zclaw::adapt_key_event(KEY_PAGEDOWN, KBD_KEY_RELEASED, 0, "");
     assert(adapted.key == Key::PageDown && adapted.phase == KeyPhase::Released);
-#ifdef KEY_HELP
-    adapted = zclaw::adapt_key_event(KEY_HELP, KBD_KEY_RELEASED, 0, "");
+#ifdef KEY_F1
+    adapted = zclaw::adapt_key_event(KEY_F1, KBD_KEY_RELEASED, 0, "");
     assert(adapted.key == Key::Help && adapted.phase == KeyPhase::Released);
 #endif
 #ifdef KEY_HELP
@@ -84,6 +85,18 @@ int main()
     adapted = zclaw::adapt_key_event(KEY_RESERVED, 99, KBD_MOD_CTRL, "x");
     assert(adapted.key == Key::Other && adapted.phase == KeyPhase::Unknown);
     assert(!adapted.shift && adapted.text == "x");
+
+    assert(cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_UP);
+    assert(cp0_keyboard_semantic_key(KEY_X, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_DOWN);
+    assert(cp0_keyboard_semantic_key(KEY_Z, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_LEFT);
+    assert(cp0_keyboard_semantic_key(KEY_C, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_RIGHT);
+    assert(cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_TEXT) == KEY_F);
+    adapted = zclaw::adapt_key_event(
+        cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_NAVIGATION),
+        KBD_KEY_RELEASED, 0, "");
+    assert(adapted.key == Key::Up);
+    adapted = zclaw::adapt_key_event(KEY_F, KBD_KEY_PRESSED, 0, "f");
+    assert(adapted.key == Key::F && adapted.text == "f");
 
     const auto routed = [](const KeyRouteContext &context, KeyPhase phase,
                            Key key, bool shift = false,
@@ -106,6 +119,10 @@ int main()
         routed(context, KeyPhase::Pressed, Key::Other, false, "hello");
     assert(action.type == KeyActionType::InputInsertText &&
            action.text == "hello");
+    action = routed(context, KeyPhase::Pressed, Key::F, false, "f");
+    assert(action.type == KeyActionType::InputInsertText && action.text == "f");
+    action = routed(context, KeyPhase::Pressed, Key::Z, false, "z");
+    assert(action.type == KeyActionType::InputInsertText && action.text == "z");
     assert(routed(context, KeyPhase::Repeated, Key::Backspace).type ==
            KeyActionType::InputEraseBefore);
     assert(routed(context, KeyPhase::Pressed, Key::Delete).type ==
@@ -160,10 +177,14 @@ int main()
 
     context.input_open = false;
     context.approval_pending = true;
-    assert(routed(context, KeyPhase::Released, Key::Z).type ==
+    assert(routed(context, KeyPhase::Released, Key::Left).type ==
            KeyActionType::ApprovalMoveLeft);
-    assert(routed(context, KeyPhase::Released, Key::C).type ==
+    assert(routed(context, KeyPhase::Released, Key::Right).type ==
            KeyActionType::ApprovalMoveRight);
+    assert(routed(context, KeyPhase::Released, Key::Z).type ==
+           KeyActionType::None);
+    assert(routed(context, KeyPhase::Released, Key::C).type ==
+           KeyActionType::None);
     assert(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::ApprovalSubmitSelected);
     assert(routed(context, KeyPhase::Released, Key::Y).type ==
@@ -205,10 +226,14 @@ int main()
            KeyActionType::SettingsBack);
     assert(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::SettingsActivate);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    assert(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::SettingsMoveUp);
-    assert(routed(context, KeyPhase::Released, Key::X).type ==
+    assert(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::SettingsMoveDown);
+    assert(routed(context, KeyPhase::Released, Key::F).type ==
+           KeyActionType::None);
+    assert(routed(context, KeyPhase::Released, Key::X).type ==
+           KeyActionType::None);
     assert(routed(context, KeyPhase::Released, Key::Delete).type ==
            KeyActionType::None);
     context.settings_view = zclaw::SettingsView::ProviderDetail;
@@ -223,10 +248,14 @@ int main()
            KeyActionType::ToggleHelp);
     assert(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    assert(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Repeated, Key::X).type ==
+    assert(routed(context, KeyPhase::Repeated, Key::Down).type ==
            KeyActionType::ChatScrollDown);
+    assert(routed(context, KeyPhase::Released, Key::F).type ==
+           KeyActionType::None);
+    assert(routed(context, KeyPhase::Repeated, Key::X).type ==
+           KeyActionType::None);
     context.help_visible = false;
     assert(routed(context, KeyPhase::Unknown, Key::Enter).type ==
            KeyActionType::None);
@@ -239,13 +268,17 @@ int main()
     assert(routed(context, KeyPhase::Repeated, Key::Down).type ==
            KeyActionType::ChatScrollDown);
     assert(routed(context, KeyPhase::Repeated, Key::F).type ==
-           KeyActionType::ChatScrollUp);
+           KeyActionType::None);
     assert(routed(context, KeyPhase::Repeated, Key::X).type ==
-           KeyActionType::ChatScrollDown);
+           KeyActionType::None);
     assert(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Released, Key::X).type ==
+    assert(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::ChatScrollDown);
+    assert(routed(context, KeyPhase::Released, Key::F).type ==
+           KeyActionType::None);
+    assert(routed(context, KeyPhase::Released, Key::X).type ==
+           KeyActionType::None);
     assert(routed(context, KeyPhase::Released, Key::PageUp).type ==
            KeyActionType::ChatPageUp);
     assert(routed(context, KeyPhase::Released, Key::PageDown).type ==
@@ -262,19 +295,23 @@ int main()
            KeyActionType::ToggleHelp);
     assert(routed(context, KeyPhase::Released, Key::Backspace).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    assert(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Released, Key::X).type ==
+    assert(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::ChatScrollDown);
+    assert(routed(context, KeyPhase::Released, Key::F).type ==
+           KeyActionType::None);
+    assert(routed(context, KeyPhase::Released, Key::X).type ==
+           KeyActionType::None);
     assert(routed(context, KeyPhase::Released, Key::PageUp).type ==
            KeyActionType::ChatPageUp);
     assert(routed(context, KeyPhase::Released, Key::PageDown).type ==
            KeyActionType::ChatPageDown);
     assert(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Repeated, Key::F).type ==
+    assert(routed(context, KeyPhase::Repeated, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Repeated, Key::X).type ==
+    assert(routed(context, KeyPhase::Repeated, Key::Down).type ==
            KeyActionType::ChatScrollDown);
     context.help_visible = false;
     assert(routed(context, KeyPhase::Released, Key::Help).type ==

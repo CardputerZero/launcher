@@ -63,7 +63,7 @@ void HelpView::create(lv_obj_t *parent, const FontManager *fonts)
     const lv_coord_t title_height = lv_font_get_line_height(fonts_->font_12());
     widgets::label(panel, "Help", 11, 6, 120, title_height,
                    fonts_->font_12(), theme::kText);
-    widgets::label(panel, "KEY_HELP", 190, 7, 98, title_height,
+    widgets::label(panel, "F1/Fn+H", 190, 7, 98, title_height,
                    fonts_->font_10(), theme::kPurple, LV_TEXT_ALIGN_RIGHT);
 
     lv_obj_t *separator = widgets::box(panel, 11, 27, 278, 1, theme::kPanelLine);
@@ -103,10 +103,10 @@ void HelpView::create(lv_obj_t *parent, const FontManager *fonts)
     lv_label_set_long_mode(controls, LV_LABEL_LONG_WRAP);
     lv_label_set_text(controls,
                       "Enter: start typing a message\n"
-                      "F / X: scroll up / down\n"
+                      "Up / Down: scroll up / down\n"
                       "Tab: settings");
 
-    widgets::label(panel, "KEY_HELP / ESC  close", 11, 143, 278,
+    widgets::label(panel, "F1 / Fn+H / ESC  close", 11, 143, 278,
                    lv_font_get_line_height(fonts_->font_10()),
                    fonts_->font_10(), theme::kText);
     hide();
