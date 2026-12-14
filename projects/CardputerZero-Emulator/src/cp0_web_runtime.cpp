@@ -428,6 +428,19 @@ void copy_cstr(char *dst, size_t dst_size, const char *src)
     std::snprintf(dst, dst_size, "%s", src ? src : "");
 }
 
+bool has_parent_component(const std::string &path)
+{
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const std::size_t end = path.find_first_of("/\\", start);
+        const std::size_t length = (end == std::string::npos ? path.size() : end) - start;
+        if (length == 2 && path.compare(start, length, "..") == 0) return true;
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return false;
+}
+
 std::string web_resource_path(const std::string &file)
 {
     if (file.empty()) return "";
@@ -478,7 +491,8 @@ void emu_init_windows_resource_paths(void)
                 callback(-2, "unsupported Windows emulator filesystem command");
                 return;
             }
-            if (args.size() != 2 || args.back().find('\0') != std::string::npos) {
+            if (args.size() != 2 || args.back().find('\0') != std::string::npos ||
+                has_parent_component(args.back())) {
                 callback(-1, "invalid Path arguments");
                 return;
             }
