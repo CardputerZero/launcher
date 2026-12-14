@@ -32,7 +32,7 @@ under the build directory instead of the developer's home configuration.
 
 Run `build/emulator/cardputer-zero-emu` to open the compact device skin. The native
 cp0 input runtime handles physical/on-screen keys and side buttons; the CLI uses
-a Darwin PTY. Lock-screen binding is handled separately in PR #236.
+a Darwin PTY.
 
 The emulator is not a hardware simulator. OS information, battery, Wi-Fi, and
 audio controls still use placeholder or Linux-oriented implementations; macOS
@@ -54,3 +54,10 @@ can be found:
 cd CardputerZero-Emulator
 ./cardputer-zero-emu
 ```
+
+On Windows, resource paths also resolve relative to the working directory;
+start the emulator from the extracted package directory. The Windows runtime
+implements only the `Path` filesystem command, so directory listing, file
+reads, directory watching, and launch/process controls are unavailable.
+Desktop app scanning, custom wallpapers, and starting external apps are not
+supported on Windows yet.
