@@ -30,11 +30,15 @@ main loop and teardown to `cp0_lvgl_run()`.
 
 The bouncing-image screensaver has been removed, but the lock screen remains.
 The legacy `ui_screensaver_*` API names now refer only to the lock screen.
-Settings -> Screen -> DarkTime controls its idle timeout (`0/10/30/60/300`
+Settings -> Screen -> DarkTime controls its idle timeout (`0/10/30/60/120/180/300`
 seconds, default `30`); `0` disables automatic locking, not the manual TAB hold.
 Holding TAB for 3 seconds also locks. A fresh key press wakes the black screen,
 then TAB and ENTER unlock it. The wallpaper `lockscreen.png` and four lock
-sounds remain required assets. External process handoff pauses lock-screen
+sounds remain required assets; a per-user
+`~/.config/APPLaunch/config.json` with
+`{"lockscreen_wallpaper": "<path>"}` overrides the packaged wallpaper at startup
+and falls back to `lockscreen.png` when the entry is absent or unusable.
+External process handoff pauses lock-screen
 activity and restarts the idle interval on return; UI teardown calls
 `ui_screensaver_deinit()`.
 
@@ -61,8 +65,8 @@ services.
 | Input | Native LVGL key delivery plus the shared `LV_EVENT_KEYBOARD` event and `key_item` contract |
 | Launcher shell | `projects/APPLaunch/main/ui/launcher_ui_runtime.*`, `launch.*`, registry, desktop loader, and page models |
 | Settings | `projects/APPLaunch/main/ui/settings` with policy/model/page files and generated UI component data |
-| Built-in pages | `projects/APPLaunch/main/ui/page_app` for game, IP, LoRa, mesh, SSH, ST terminal, and tank battle pages |
-| External applications | `.desktop` discovery in `desktop_app_loader.*`, process policy in cp0, and process-group cleanup in `cp0_external_app_runner.*` |
+| Built-in pages | `projects/APPLaunch/main/ui/page_app` for game, IP, SSH, ST terminal, and tank battle pages |
+| External applications | `.desktop` discovery in `desktop_app_loader.*`, process policy in cp0, and process-group cleanup in `cp0_external_app_runner.*`. LoRa moved out of this repo and ships this way as the Cap-LoRa-1262 / Cap-LoRa-1262-GPS apps; the launcher keeps only their home ordering, enable toggles, update package rows and About license entry |
 | ZClaw | `projects/ZClaw/main/ui` implements provider setup, webhook/WebSocket transports, approvals, persistence, and chat presentation |
 | Bluetooth | `ext_components/bluectl` provides the C DBus API; cp0 contains the C++ BlueZ bridge |
 | Wi-Fi | `ext_components/nmtui` implements the NetworkManager signal adapter for the cp0 Wi-Fi contract |
@@ -89,10 +93,10 @@ The setup callback does not register another event. Native navigation uses
 ## Optional services
 
 `ext_components/cp0_lvgl/Kconfig` exposes filesystem, configuration, PTY, RPC,
-audio, process, sudo, OS information, screenshot, LoRa, Wi-Fi, Bluetooth,
+audio, process, sudo, OS information, screenshot, Wi-Fi, Bluetooth,
 settings, BQ27220, saved settings, battery, camera, and sound-card services.
 The SConstruct file maps enabled services to compile definitions and links
-Miniaudio for audio and RadioLib for LoRa. Native builds additionally use
+Miniaudio for audio. Native builds additionally use
 DBus/GIO/GLib, NetworkManager, BlueZ, libcamera, udev, xkbcommon, and optional
 ZeroMQ; SDL builds select the SDL platform sources.
 

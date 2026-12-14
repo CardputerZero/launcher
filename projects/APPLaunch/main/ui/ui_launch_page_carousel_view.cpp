@@ -15,6 +15,44 @@
 #include <cstdint>
 #include <string>
 
+extern "C" {
+LV_FONT_DECLARE(launcher_montserrat_bold_latin_16)
+}
+
+namespace {
+
+// The embedded bitmap is a read-only build artifact, so keep a writable copy
+// to hang extra fallbacks behind it. Refreshing the pointer on every call also
+// covers a font-service release/reinit cycle.
+lv_font_t *latin_bitmap_with_fallback(const lv_font_t *fallback)
+{
+    static lv_font_t font = launcher_montserrat_bold_latin_16;
+    font.fallback = fallback;
+    return &font;
+}
+
+} // namespace
+
+const lv_font_t *launcher_ui::carousel_title_font()
+{
+    // Montserrat-Bold is a Latin-only subset. Store-installed apps may carry a
+    // Chinese Name (e.g. "起卦"); without a CJK fallback those glyphs resolve
+    // to a zero-size placeholder and the title renders blank.
+    // Keep the same order as AppStore: Latin first, then Noto Sans CJK, then
+    // AlibabaPuHuiTi as the last resort. The embedded Latin Extended-A bitmap
+    // stays between the bold face and the CJK face so bold titles keep their
+    // weight. Noto ships as a single-face .ttf (the .ttc collection is not
+    // resolvable as a font resource and its face 0 is the Japanese variant).
+    auto &fonts = launcher_fonts();
+    constexpr auto render = LV_FREETYPE_FONT_RENDER_MODE_BITMAP;
+    lv_font_t *alibaba = fonts.get("AlibabaPuHuiTi-3-55-Regular.ttf", 16,
+                                   LV_FREETYPE_FONT_STYLE_NORMAL, render);
+    lv_font_t *cjk = fonts.get("NotoSansCJK-Regular.ttf", 16,
+                               LV_FREETYPE_FONT_STYLE_NORMAL, render, alibaba);
+    return fonts.get("Montserrat-Bold.ttf", 16, LV_FREETYPE_FONT_STYLE_BOLD, render,
+                     latin_bitmap_with_fallback(cjk));
+}
+
 namespace {
 
 using launcher_carousel_layout::Slot;
@@ -133,7 +171,7 @@ lv_obj_t *create_carousel_title(lv_obj_t *parent, const Slot &slot,
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(
         title,
-        launcher_fonts().get("Montserrat-Bold.ttf", 16, LV_FREETYPE_FONT_STYLE_BOLD),
+        launcher_ui::carousel_title_font(),
         LV_PART_MAIN | LV_STATE_DEFAULT);
     launcher_home_animation::set_title_text(title, text);
     lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);

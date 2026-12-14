@@ -6,9 +6,11 @@
 
 #include "ui_app_page.hpp"
 #include "cp0_callback_contract.hpp"
+#include "cp0_font_service.hpp"
 #include "cp0_pointer_lifecycle.hpp"
 #include "cp0_status_lifecycle.hpp"
 #include "cp0_status_component_contract.hpp"
+#include "cp0_status_pause.h"
 
 namespace {
 
@@ -346,7 +348,7 @@ void AppTopBarTitleComponent::on_create(lv_obj_t *obj)
     lv_obj_set_size(label_, LV_PCT(100), LV_PCT(100));
     lv_label_set_long_mode(label_, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_color(label_, lv_color_hex(0xCCAA00), 0);
-    lv_obj_set_style_text_font(label_, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(label_, cp0_fonts().fallback(14), 0);
     lv_obj_set_style_text_align(label_, LV_TEXT_ALIGN_LEFT, 0);
     lv_label_set_text(label_, title_.c_str());
 }
@@ -1020,6 +1022,7 @@ AppTopBarComponent *AppTopBarRegion::component(const std::string &id) const
 
 void AppTopBarRegion::battery_event_cb(lv_event_t *event)
 {
+    if (cp0_status_pause_get()) return;  // screen off: nothing on the panel is visible
     auto *self = static_cast<AppTopBarRegion *>(lv_event_get_user_data(event));
     auto *battery = static_cast<const cp0_battery_info_t *>(lv_event_get_param(event));
     if (!battery) return;
@@ -1029,6 +1032,7 @@ void AppTopBarRegion::battery_event_cb(lv_event_t *event)
 
 void AppTopBarRegion::time_timer_cb(lv_timer_t *timer)
 {
+    if (cp0_status_pause_get()) return;  // screen off: skip the per-second redraw
     auto *self = static_cast<AppTopBarRegion *>(lv_timer_get_user_data(timer));
     cp0::callback::invoke_if_present(
         self, [](AppTopBarRegion &region) { region.update_time(); });
@@ -1036,6 +1040,7 @@ void AppTopBarRegion::time_timer_cb(lv_timer_t *timer)
 
 void AppTopBarRegion::status_timer_cb(lv_timer_t *timer)
 {
+    if (cp0_status_pause_get()) return;  // screen off: the network worker pauses too
     auto *self = static_cast<AppTopBarRegion *>(lv_timer_get_user_data(timer));
     cp0::callback::invoke_if_present(
         self, [](AppTopBarRegion &region) { region.update_status(); });

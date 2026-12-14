@@ -110,7 +110,7 @@ if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-
 if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 ```
 
-Note: SDL mode only makes APPLaunch runnable on a development machine. It does not mean every device resource exists. For example, camera, LoRa, and some Linux device pages may be excluded by compile-time conditions or unavailable at runtime.
+Note: SDL mode only makes APPLaunch runnable on a development machine. It does not mean every device resource exists. For example, camera and some Linux device pages may be excluded by compile-time conditions or unavailable at runtime.
 
 ### 3.3 `cp0_file_path_c()` Cache
 
@@ -294,7 +294,6 @@ The `Launcher` menu in `UISetupPage` saves `app_<Name>`:
 | `app_Game` | `1` | GAME entry | always-on, cannot be disabled |
 | `app_Setting` | `1` | SETTING entry | always-on, cannot be disabled |
 | `app_Math` | `1` | Calculator external application | Configurable |
-| `app_LoRa` | `1` | LORA built-in page | Configurable and registered for every build target |
 | `app_IP_Panel` | `1` | IP_PANEL built-in page | Configurable; registered only in Linux non-SDL builds |
 | `app_SSH` | `1` | SSH built-in page | Configurable; registered only in Linux non-SDL builds |
 | `app_Tank` | `1` | TANK built-in page | Configurable; registered only in Linux non-SDL builds |
@@ -307,18 +306,18 @@ These entries come from `BUILTIN_APPS[]` in `projects/APPLaunch/main/ui/builtin_
 | --- | --- | --- |
 | `brightness` | `UISetupPage`, `ext_components/cp0_lvgl/src/commount.cpp` | Backlight brightness value; restored at startup and written by the settings page |
 | `volume` | `UISetupPage`, `commount.cpp` | System volume; restored at startup and written by the settings page |
-| `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | Idle lock timeout: `0/10/30/60/300` seconds, default `30`; `0` disables automatic locking only |
+| `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | Idle lock timeout: `0/10/30/60/120/180/300` seconds, default `30`; `0` disables automatic locking only |
 | `bt_named_only` | Bluetooth settings | Whether to show only named Bluetooth devices; defaults to `1` |
+| `bt_power` | Bluetooth settings, `launcher_bluetooth_power.cpp` | Persisted adapter power choice (`0/1`); written by the settings page and re-applied after startup, leaving BlueZ's default power-on alone when absent |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | User configuration for dropping privileges in external processes / PTY commands |
 
-`extport_usb` and `extport_5vout` are GPIO names passed to `cp0_signal_settings_api`, not configuration-file keys.
+`extport_usb` and `extport_5vout` are GPIO names for `cp0_signal_settings_api` (aliases of `GROVE5V` and `EXT5V`), not configuration-file keys. The ExtPort Ext 5V / Grove 5V switches are not persisted: `init_lvgl_saved_settings()` drives both outputs off on every startup.
 
 ### 7.3 Temporary Business Inputs
 
 The following are mostly in-memory page state and are not persisted by default:
 
 - Host/Port/User defaults in `UISSHPage` are initialized in the constructor and are not written to configuration.
-- The `UIMeshPage` message input buffer only exists in page memory.
 - The network interface list in `UIIpPanelPage` is refreshed every second from `cp0_network_list()`.
 
 ## 8. Settings-Page Configuration Write Paths

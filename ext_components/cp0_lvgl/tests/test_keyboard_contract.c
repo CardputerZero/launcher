@@ -25,7 +25,8 @@ static unsigned wake_count;
 
 static void wake_for_keyboard(void)
 {
-    assert(cp0_keyboard_queue_has_data());
+    /* The runner must be woken even when LVGL_RUN_FLAGE made the queue drop
+     * the key: the paused runner re-checks the screen token on every wake. */
     ++wake_count;
 }
 
@@ -124,5 +125,17 @@ int main(void)
     assert(cp0_keyboard_queue_push(&source) == 0);
     assert(wake_count == 2);
     cp0_keyboard_queue_clear();
+
+    /* A key dropped because another process owns the screen must still wake
+     * the runner, otherwise keyboard-only devices could never unpause. */
+    cp0_keyboard_queue_set_wake_callback(wake_for_keyboard);
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&source) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(wake_count == 3);
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_queue_set_wake_callback(NULL);
+    cp0_keyboard_queue_clear();
+
     return 0;
 }

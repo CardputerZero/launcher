@@ -110,7 +110,7 @@ if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-
 if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 ```
 
-注意: SDL モードは、APPLaunch を開発マシンで実行できるようにするためのものです。すべてのデバイスリソースが存在するという意味ではありません。たとえば camera、LoRa、一部の Linux デバイスページは、コンパイル時条件で除外されるか、実行時に利用できない場合があります。
+注意: SDL モードは、APPLaunch を開発マシンで実行できるようにするためのものです。すべてのデバイスリソースが存在するという意味ではありません。たとえば camera、一部の Linux デバイスページは、コンパイル時条件で除外されるか、実行時に利用できない場合があります。
 
 ### 3.3 `cp0_file_path_c()` のキャッシュ
 
@@ -281,7 +281,6 @@ cp0_signal_config_api({"Save"}, save_callback);
 | `app_Game` | `1` | GAME エントリ | 常時有効、無効化不可 |
 | `app_Setting` | `1` | SETTING エントリ | 常時有効、無効化不可 |
 | `app_Math` | `1` | Calculator 外部アプリケーション | 設定可能 |
-| `app_LoRa` | `1` | LORA 組み込みページ | 設定可能。すべてのビルドターゲットで登録 |
 | `app_IP_Panel` | `1` | IP_PANEL 組み込みページ | 設定可能。Linux 非 SDL ビルドのみ登録 |
 | `app_SSH` | `1` | SSH 組み込みページ | 設定可能。Linux 非 SDL ビルドのみ登録 |
 | `app_Tank` | `1` | TANK 組み込みページ | 設定可能。Linux 非 SDL ビルドのみ登録 |
@@ -294,18 +293,18 @@ cp0_signal_config_api({"Save"}, save_callback);
 | --- | --- | --- |
 | `brightness` | `UISetupPage`, `ext_components/cp0_lvgl/src/commount.cpp` | バックライト輝度値。起動時に復元され、設定ページから書き込まれる |
 | `volume` | `UISetupPage`, `commount.cpp` | システム音量。起動時に復元され、設定ページから書き込まれる |
-| `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | 自動ロックまでの待機時間：`0/10/30/60/300` 秒、既定値 `30`。`0` は自動ロックだけを無効にする |
+| `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | 自動ロックまでの待機時間：`0/10/30/60/120/180/300` 秒、既定値 `30`。`0` は自動ロックだけを無効にする |
 | `bt_named_only` | Bluetooth 設定 | 名前のある Bluetooth デバイスだけを表示するか。既定値は `1` |
+| `bt_power` | Bluetooth 設定、`launcher_bluetooth_power.cpp` | アダプタ電源の選択を永続化する値（`0/1`）。設定ページが書き込み、起動後に再適用する。未設定時は BlueZ の既定の電源投入動作をそのまま使う |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | 外部プロセス / PTY コマンドで権限を下げる際のユーザー設定 |
 
-`extport_usb` と `extport_5vout` は `cp0_signal_settings_api` に渡す GPIO 名であり、設定ファイルの key ではありません。
+`extport_usb` と `extport_5vout` は `cp0_signal_settings_api` の GPIO 名（`GROVE5V`、`EXT5V` の別名）であり、設定ファイルの key ではありません。ExtPort の Ext 5V / Grove 5V スイッチは永続化されません。`init_lvgl_saved_settings()` は起動のたびに両方の出力をオフにします。
 
 ### 7.3 一時的な業務入力
 
 次のものは主にメモリ上のページ状態で、既定では永続化されません。
 
 - `UISSHPage` の Host/Port/User のデフォルト値はコンストラクタで初期化され、設定には書き込まれません。
-- `UIMeshPage` のメッセージ入力バッファはページメモリ内にだけ存在します。
 - `UIIpPanelPage` のネットワークインターフェース一覧は `cp0_network_list()` から毎秒更新されます。
 
 ## 8. 設定ページの書き込み経路

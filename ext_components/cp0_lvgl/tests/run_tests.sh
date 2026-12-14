@@ -32,6 +32,10 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
     -I"$root/src" "$root/tests/test_audio_runtime_lifecycle.cpp" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+    -I"$root/src/cp0" "$root/tests/test_audio_idle_close_policy.cpp" -o "$binary"
+"$binary"
+
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/src/cp0" \
     -I"$root/../Miniaudio/include" \
@@ -100,6 +104,7 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
     -I"$root/include" -I"$root/../../SDK/github_source/eventpp/include" \
     "$root/src/cp0/cp0_network_policy.cpp" \
     "$root/src/cp0_network_api_contract.cpp" \
+    "$root/src/cp0_status_pause.c" \
     "$root/tests/test_wifi_connection.cpp" -o "$binary"
 "$binary"
 
@@ -196,31 +201,6 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src/cp0" \
-    "$root/src/cp0/cp0_lora_runtime_policy.cpp" \
-    "$root/tests/test_lora_runtime_policy.cpp" -o "$binary"
-"$binary"
-
-"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -I"$root/src/cp0" \
-    "$root/tests/test_lora_gpio_offset_policy.cpp" -o "$binary"
-"$binary"
-
-"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
-    -I"$root/include" -I"$root/src" \
-    "$root/src/cp0_lora_contract.cpp" \
-    "$root/tests/test_lora_contract.cpp" -o "$binary"
-"$binary"
-
-"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
-    -I"$root/include" -I"$root/src" \
-    -I"$root/../../SDK/github_source/eventpp/include" \
-    "$root/src/cp0_lora_contract.cpp" \
-    "$root/src/sdl/sdl_lvgl_lara.cpp" \
-    "$root/tests/test_sdl_lora_registration.cpp" -o "$binary"
-"$binary"
-
-"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -I"$root/src/cp0" \
     "$root/src/cp0/cp0_network_policy.cpp" \
     "$root/tests/test_network_policy.cpp" -o "$binary"
 "$binary"
@@ -275,6 +255,14 @@ fi
     "$root/src/sdl/sdl_external_app_runner.cpp" \
     "$root/tests/test_sdl_external_app_runner.cpp" -o "$binary"
 "$binary"
+
+if [ "$(uname -s)" = Linux ]; then
+    "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+        -I"$root/include" -I"$root/src" "$esc_state_object" \
+        "$root/src/cp0/cp0_external_app_runner.cpp" \
+        "$root/tests/test_device_external_app_runner.cpp" -o "$binary"
+    "$binary"
+fi
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/include" -I"$root/src" \
@@ -495,4 +483,9 @@ TSAN_OPTIONS="halt_on_error=1" "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/include" "$root/tests/test_keyboard_input_context.cpp" -o "$binary"
+"$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+    -I"$root/src" "$root/src/cp0_ui_lock.cpp" \
+    "$root/tests/test_ui_lock.cpp" -o "$binary"
 "$binary"

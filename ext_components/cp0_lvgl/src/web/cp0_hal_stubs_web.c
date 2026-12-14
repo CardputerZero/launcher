@@ -70,9 +70,6 @@ int cp0_sudo_run_argv_async_ex(const char *const *argv,
 int cp0_sudo_cancel(uint64_t request_id)
 { (void)request_id; return -ENOTSUP; }
 
-void cp0_lora_request_stop(void) {}
-void cp0_lora_clear_stop(void) {}
-
 void hal_audio_init(void) {}
 void hal_audio_play(const char *path) { (void)path; }
 void hal_audio_play_sync(const char *path) { (void)path; }
@@ -135,3 +132,9 @@ void hal_time_str(char *buf, int buf_size)
     if (t) snprintf(buf, buf_size, "%02d:%02d", t->tm_hour, t->tm_min);
     else if (buf_size > 0) buf[0] = '\0';
 }
+
+int cp0_status_led_suspend(void) { return 0; }
+void cp0_status_led_restore(void) {}
+int cp0_cpufreq_powersave_set(int enable) { (void)enable; return 0; }
+int cp0_cpufreq_wake_reset(void) { return 0; }
+int cp0_panel_fb_blank(int blank) { (void)blank; return 0; }
