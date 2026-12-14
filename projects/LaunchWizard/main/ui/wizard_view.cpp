@@ -1352,6 +1352,7 @@ void handle_keyboard_event(lv_event_t *event)
     }
 
     uint32_t key_code = key->key_code;
+    const bool builtin = key->builtin;
     if (g.screen == Screen::WifiList && key_code == KEY_R &&
         key->key_state == KBD_KEY_PRESSED) {
         enter_wifi_list();
@@ -1376,7 +1377,7 @@ void handle_keyboard_event(lv_event_t *event)
         render();
         return;
     }
-    if (g.screen == Screen::TimezoneList || g.screen == Screen::WifiList) {
+    if (builtin && (g.screen == Screen::TimezoneList || g.screen == Screen::WifiList)) {
         switch (key_code) {
         case KEY_F: key_code = KEY_UP; break;
         case KEY_X: key_code = KEY_DOWN; break;
@@ -1384,12 +1385,12 @@ void handle_keyboard_event(lv_event_t *event)
         case KEY_C: key_code = KEY_RIGHT; break;
         default: break;
         }
-    } else if (g.screen == Screen::Network) {
+    } else if (builtin && g.screen == Screen::Network) {
         if (key_code == KEY_F)
             key_code = KEY_UP;
         else if (key_code == KEY_X)
             key_code = KEY_DOWN;
-    } else if (g.screen == Screen::EthernetConfig) {
+    } else if (builtin && g.screen == Screen::EthernetConfig) {
         if (g.ethernet_focus == 0 &&
             (key_code == KEY_LEFT || key_code == KEY_Z ||
              key_code == KEY_RIGHT || key_code == KEY_C)) {
@@ -1403,7 +1404,7 @@ void handle_keyboard_event(lv_event_t *event)
             key_code = KEY_UP;
         else if (key_code == KEY_X)
             key_code = KEY_DOWN;
-    } else if (g.screen == Screen::Ssh) {
+    } else if (builtin && g.screen == Screen::Ssh) {
         if (key_code == KEY_Z)
             key_code = KEY_LEFT;
         else if (key_code == KEY_C)

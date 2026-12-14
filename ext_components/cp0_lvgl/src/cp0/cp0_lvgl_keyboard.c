@@ -780,6 +780,8 @@ static void drain_libinput_events(struct kbd_ctx *kc, bool process_keys)
                 kc->dev = libinput_event_get_device(ev);
                 process_key(kc, code, pressed);
                 kc->dev = NULL;
+            } else if (code == KEY_ESC) {
+                cp0_esc_state_write(pressed);
             }
         }
         libinput_event_destroy(ev);

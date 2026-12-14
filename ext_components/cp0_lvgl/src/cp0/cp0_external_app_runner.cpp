@@ -147,9 +147,10 @@ int run(const char *command, bool keep_root)
         // child-exit event. Bound only that degraded path.
         if (child_event < 0 && (timeout < 0 || timeout > 100)) timeout = 100;
         // Do not rely on the eventfd alone: a lost wake-up would block the
-        // launcher forever. One check per second is still far below the old
-        // 100 Hz spin.
-        if (timeout < 0) timeout = 1000;
+        // launcher forever. A 100 ms re-check is still far below the old
+        // 100 Hz spin, and it lets an ESC forwarded from another keyboard
+        // reach the policy without waiting for a built-in key event.
+        if (timeout < 0) timeout = 100;
         pollfd fds[] = {{keyboard_fd, POLLIN, 0}, {child_event, POLLIN, 0}};
         if (poll(fds, 2, timeout) < 0) {
             if (errno == EINTR) continue;
