@@ -12,10 +12,12 @@ on:
       - 'projects/UserDemo/**'
       - 'SDK/**'
       - 'ext_components/cp0_lvgl/**'
+      - 'ext_components/Miniaudio/**'
       - 'LICENSES/**'
       - 'LICENSE'
       - '.github/workflows/emulator-build.yml'
       - '.github/scripts/*emulator*.sh'
+      - '.github/scripts/prepare-sdk-source.sh'
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -230,6 +232,9 @@ jobs:
         cp build-web/index.wasm dist-web/
         cp build-web/index.data dist-web/
         cd dist-web && zip -r ../CardputerZero-Emulator-Web.zip .
+    - name: Smoke packed Web build
+      timeout-minutes: 1
+      run: bash .github/scripts/smoke-emulator-web.sh projects/CardputerZero-Emulator/dist-web
     - uses: actions/upload-artifact@v4
       with:
         name: emulator-web
