@@ -1,4 +1,4 @@
-# Cardputer Zero Emulator on macOS
+# Cardputer Zero Emulator
 
 Requires CMake 3.20 or newer and SDL2 2.0.18 or newer. Install the build dependencies:
 
@@ -63,8 +63,7 @@ command, so directory listing, file reads, directory watching, and
 launch/process controls are unavailable. Desktop app scanning, custom
 wallpapers, and starting external apps are not supported on Windows yet.
 
-The Web build requires these response headers when served:
-`Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp` (otherwise its pthread runtime
-aborts at startup). Its filesystem `Path` service is not registered yet, so the
-home screen logs `0/7` preloaded icons and images fail to load.
+The Web build is single-threaded and can be served from any static file server
+(for example `python3 -m http.server`). Packaged images are loaded from the
+preloaded `/images` directory; audio and fonts are not bundled in the Web
+archive.
