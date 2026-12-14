@@ -56,24 +56,28 @@ pthread_mutex_t keyboard_mutex = PTHREAD_MUTEX_INITIALIZER;
 volatile int LVGL_RUN_FLAGE = 1;
 volatile uint32_t LV_EVENT_KEYBOARD;
 
-static volatile int keyboard_paused_flag = 0;
+static atomic_bool keyboard_paused_flag = false;
 static atomic_bool keyboard_shutdown_requested = false;
 static pthread_t keyboard_read_thread_id;
 static cp0_keyboard_thread_lifecycle_t keyboard_thread_lifecycle = {0};
 static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
 #ifdef __linux__
 void keyboard_pause(void) {
-    keyboard_paused_flag = 1;
+    atomic_store_explicit(&keyboard_paused_flag, true, memory_order_release);
     cp0_esc_state_reset();
     SLOGI("[KBD] keyboard_pause()");
 }
 void keyboard_resume(void) {
-    keyboard_paused_flag = 0;
+    atomic_store_explicit(&keyboard_paused_flag, false, memory_order_release);
     SLOGI("[KBD] keyboard_resume()");
 }
 #else
-void keyboard_pause(void) { keyboard_paused_flag = 1; }
-void keyboard_resume(void) { keyboard_paused_flag = 0; }
+void keyboard_pause(void) {
+    atomic_store_explicit(&keyboard_paused_flag, true, memory_order_release);
+}
+void keyboard_resume(void) {
+    atomic_store_explicit(&keyboard_paused_flag, false, memory_order_release);
+}
 #endif
 
 /* ============================================================
@@ -816,10 +820,30 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
 {
     if (!kc || !udev) return;
     struct udev_enumerate *enumerate = udev_enumerate_new(udev);
-    if (!enumerate) return;
+    if (!enumerate) {
+        SLOGW("[KBD] udev enumerate alloc failed: %s", strerror(errno));
+        fflush(stdout);
+        ++kc->hotplug_retry_attempts;
+        const uint32_t retry_ms = cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
+        if (retry_ms != 0) schedule_hotplug_rescan(kc, retry_ms);
+        return;
+    }
 
-    udev_enumerate_add_match_subsystem(enumerate, "input");
-    udev_enumerate_scan_devices(enumerate);
+    if (udev_enumerate_add_match_subsystem(enumerate, "input") != 0) {
+        SLOGW("[KBD] udev enumerate match failed: %s", strerror(errno));
+        fflush(stdout);
+        udev_enumerate_unref(enumerate);
+        return;
+    }
+    if (udev_enumerate_scan_devices(enumerate) != 0) {
+        SLOGW("[KBD] udev enumerate scan failed: %s", strerror(errno));
+        fflush(stdout);
+        udev_enumerate_unref(enumerate);
+        ++kc->hotplug_retry_attempts;
+        const uint32_t retry_ms = cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
+        if (retry_ms != 0) schedule_hotplug_rescan(kc, retry_ms);
+        return;
+    }
 
     struct udev_list_entry *entry = NULL;
     udev_list_entry_foreach(entry, udev_enumerate_get_list_entry(enumerate)) {
@@ -937,17 +961,36 @@ static bool start_udev_monitor(struct udev **udev, struct udev_monitor **mon, in
     if (!udev || !mon || !mon_fd) return false;
     *mon = NULL;
     *mon_fd = -1;
-    if (!*udev) *udev = udev_new();
-    if (!*udev) return false;
+    if (!*udev) {
+        *udev = udev_new();
+        if (!*udev) {
+            SLOGW("[KBD] udev_new failed: %s", strerror(errno));
+            fflush(stdout);
+            return false;
+        }
+    }
     struct udev_monitor *candidate = udev_monitor_new_from_netlink(*udev, "udev");
-    if (!candidate) return false;
-    if (udev_monitor_filter_add_match_subsystem_devtype(candidate, "input", NULL) != 0 ||
-        udev_monitor_enable_receiving(candidate) != 0) {
+    if (!candidate) {
+        SLOGW("[KBD] udev monitor creation failed: %s", strerror(errno));
+        fflush(stdout);
+        return false;
+    }
+    if (udev_monitor_filter_add_match_subsystem_devtype(candidate, "input", NULL) != 0) {
+        SLOGW("[KBD] udev monitor filter failed: %s", strerror(errno));
+        fflush(stdout);
+        udev_monitor_unref(candidate);
+        return false;
+    }
+    if (udev_monitor_enable_receiving(candidate) != 0) {
+        SLOGW("[KBD] udev monitor enable failed: %s", strerror(errno));
+        fflush(stdout);
         udev_monitor_unref(candidate);
         return false;
     }
     const int fd = udev_monitor_get_fd(candidate);
     if (fd < 0) {
+        SLOGW("[KBD] udev monitor get_fd failed");
+        fflush(stdout);
         udev_monitor_unref(candidate);
         return false;
     }
@@ -988,6 +1031,7 @@ void *keyboard_read_thread(void *argv) {
         else
             fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
                     device_path);
+        fprintf(stderr, "Built-in keyboard unavailable; keyboard input disabled and external hotplug not started\n");
         goto out;
     }
 
@@ -1060,7 +1104,8 @@ void *keyboard_read_thread(void *argv) {
             break;
         }
 
-        const bool now_paused = keyboard_paused_flag != 0;
+        const bool now_paused = atomic_load_explicit(
+            &keyboard_paused_flag, memory_order_acquire);
         if (now_paused && !paused) {
             kbd_reset_state(&kc);
             kc.fn_pressed = false;

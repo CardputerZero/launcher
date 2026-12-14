@@ -433,7 +433,8 @@ fi
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -I"$root/src" "$root/tests/test_sudo_prompt_key_policy.cpp" -o "$binary"
+    -I"$root/include" -I"$root/src" \
+    "$root/tests/test_sudo_prompt_key_policy.cpp" -o "$binary"
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \

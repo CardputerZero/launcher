@@ -79,7 +79,10 @@ modifiers, Unicode, repeat state, shortcuts, and terminal/game input use
 `LV_EVENT_KEYBOARD` with `const struct key_item *`. The event is registered by
 the cp0 input backend and is delivered before the native LVGL path. Consumers
 must not treat the two event parameters as interchangeable or retain the
-dispatcher-owned `key_item` after the callback returns.
+dispatcher-owned `key_item` after the callback returns. Custom
+`LV_EVENT_KEYBOARD` confirm paths must accept both `KEY_ENTER` and
+`KEY_KPENTER`; text input ignores Ctrl/Alt combinations and control
+characters.
 
 `key_item` carries `semantic_key` (context-normalized navigation) and `builtin`
 (true for the built-in keypad and for the emulator or injected events that

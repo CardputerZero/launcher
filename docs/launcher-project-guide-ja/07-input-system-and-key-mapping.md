@@ -245,10 +245,10 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 | --- | --- | --- |
 | `KEY_LEFT`（または内蔵キーボードの `Z`） | pressed/repeat | `switch.wav` を再生し、`switch_right()` を呼び、右方向に次の項目へ回転 |
 | `KEY_RIGHT`（または内蔵キーボードの `C`） | pressed/repeat | `switch.wav` を再生し、`switch_left()` を呼び、左方向に次の項目へ回転 |
-| `KEY_ENTER` | released | `enter.wav` を再生し、現在のアプリを起動 |
+| `KEY_ENTER` / `KEY_KPENTER` | released | `enter.wav` を再生し、現在のアプリを起動 |
 | `KEY_UP` / `KEY_DOWN` or `F` / `X` | pressed/repeat | ホーム画面では現在アクション未定義 |
 
-注意: `handle_home_key()` は left/right キーを press 時に処理するため、長押しすると repeat イベントで連続切り替えが発生します。ENTER はキーを押し続けたまま起動が繰り返されないよう release 時に起動します。ログタグには古いデバッグ出力との互換性のため、まだ `main_key_switch` が含まれています。
+注意: `handle_home_key()` は left/right キーを press 時に処理するため、長押しすると repeat イベントで連続切り替えが発生します。ENTER とテンキーの ENTER はキーを押し続けたまま起動が繰り返されないよう release 時に起動します。ログタグには古いデバッグ出力との互換性のため、まだ `main_key_switch` が含まれています。
 
 ## 7. 組み込みページのキー割り当て概要
 
@@ -263,6 +263,8 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 | `UIIpPanelPage` | `ui_app_ip_panel.hpp` | 内蔵の F/X/Z/C は `semantic_key` 経由で LV_KEY_* になります。UP/DOWN で選択、ESC で戻る |
 | `UISSHPage` | `ui_app_ssh.hpp` | UP/DOWN で Host/Port/User 切替、文字入力、BACKSPACE で削除、ENTER で接続、ESC で戻る |
 | `UITankBattlePage` | `ui_app_tank_battle.hpp` | 内蔵の F/X/Z/C は `semantic_key` 経由で移動。SPACE で発射、ESC で戻る |
+
+`LV_EVENT_KEYBOARD` を直接処理して Enter で確定するページは `KEY_ENTER` と `KEY_KPENTER` の両方を受け付ける必要があります。ネイティブの `LV_EVENT_KEY` パスには両方とも `LV_KEY_ENTER` として届きます。
 
 ## 8. F/X/Z/C 方向キーの慣例
 
@@ -281,7 +283,7 @@ SSH、WiFi パスワード、ターミナルなど、一部ページでは文字
 
 ### 9.1 SSH ページの入力
 
-`UISSHPage` は `LV_EVENT_KEYBOARD` を処理して `struct key_item` を読み、`launcher_ui::text_input::key_text(key, item)` で印字可能文字を接続モデルへ追加します。`KEY_BACKSPACE`、`KEY_TAB`、`KEY_ENTER`、`KEY_ESC` はそれぞれ削除、保存、接続、戻るに使います。
+`UISSHPage` は `LV_EVENT_KEYBOARD` を処理して `struct key_item` を読み、`launcher_ui::text_input::key_text(key, item)` で印字可能文字を接続モデルへ追加します。`KEY_BACKSPACE`、`KEY_TAB`、`KEY_ENTER`/`KEY_KPENTER`、`KEY_ESC` はそれぞれ削除、保存、接続、戻るに使います。
 
 ```cpp
 if (lv_event_get_code(event) != static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD)) return;
@@ -291,13 +293,13 @@ const uint32_t key = launcher_ui::events::keyboard_key(event);
 model_.append(launcher_ui::text_input::key_text(key, item));
 ```
 
-文字の大文字小文字、Shift、マルチバイト入力は `key_item` の `utf8` / `codepoint` フィールドが提供します。完全なテキスト入力が必要な場合はこれらのフィールドを読んでください。
+`key_text()` は Ctrl/Alt の組み合わせと制御文字（DEL を含む）に対して空文字を返すため、テキスト入力では両方のキーボードでこれらを無視します。文字の大文字小文字、Shift、マルチバイト入力は `key_item` の `utf8` / `codepoint` フィールドが提供します。完全なテキスト入力が必要な場合はこれらのフィールドを読んでください。
 
 ### 9.2 ターミナル入力
 
 `UISTPage` は `struct key_item` を直接読み、物理キーと UTF-8 テキストを PTY バイトストリームへ変換します。
 
-- `KEY_ENTER` -> `\r`
+- `KEY_ENTER` / `KEY_KPENTER` -> `\r`
 - `KEY_BACKSPACE` -> `0x7f`
 - `KEY_ESC` -> `0x1b`
 - 矢印キー -> application cursor mode に応じて `\033[A/B/C/D` または `\033OA/OB/OC/OD`
@@ -380,7 +382,7 @@ launch_page_->show_home_screen();
 
 新しいページでは次のルールに従ってください。
 
-- リスト/メニューページ: `launcher_ui::events::is_key_released(e)` で `KEY_UP/DOWN/LEFT/RIGHT/ENTER/ESC` を処理します。
+- リスト/メニューページ: `launcher_ui::events::is_key_released(e)` で `KEY_UP/DOWN/LEFT/RIGHT/ENTER/ESC` を処理します。`LV_EVENT_KEYBOARD` で確定する場合は `KEY_KPENTER` も受け付けてください。
 - ゲームページ: 連続動作は `launcher_ui::events::is_key_pressed(e)` で処理し、必要なら repeat も受け付けます。
 - テキスト入力ページ: `key_item::utf8` を優先し、`launcher_ui::text_input::key_text()` を再利用します。
 - 戻るキー: ESC は現在のページまたは現在のポップアップを閉じる必要があります。多階層ビューではまず前の階層に戻り、その後ホームへ戻ります。

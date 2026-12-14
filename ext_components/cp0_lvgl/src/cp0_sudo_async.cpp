@@ -796,7 +796,7 @@ void key_event_impl(lv_event_t *event)
     } else if (key->key_code == KEY_BACKSPACE) {
         if (!g_password.empty()) g_password.pop_back();
         update_password_label();
-    } else if (key->utf8[0] && static_cast<unsigned char>(key->utf8[0]) >= 0x20 &&
+    } else if (cp0_sudo::password_text_appendable(key->key_code, key->utf8) &&
                g_password.size() + std::strlen(key->utf8) <= kMaxPasswordBytes) {
         g_password += key->utf8;
         update_password_label();

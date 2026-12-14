@@ -70,6 +70,8 @@ int main()
     assert(!adapted.shift && adapted.text.empty());
     adapted = zclaw::adapt_key_event(KEY_ESC, KBD_KEY_RELEASED, 0, "");
     assert(adapted.key == Key::Escape && adapted.phase == KeyPhase::Released);
+    adapted = zclaw::adapt_key_event(KEY_KPENTER, KBD_KEY_RELEASED, 0, "");
+    assert(adapted.key == Key::Enter && adapted.phase == KeyPhase::Released);
     adapted = zclaw::adapt_key_event(KEY_PAGEUP, KBD_KEY_RELEASED, 0, "");
     assert(adapted.key == Key::PageUp && adapted.phase == KeyPhase::Released);
     adapted = zclaw::adapt_key_event(KEY_PAGEDOWN, KBD_KEY_RELEASED, 0, "");

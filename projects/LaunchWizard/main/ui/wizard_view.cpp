@@ -403,7 +403,7 @@ void render_ethernet_config()
         add_message_label(ui.screen_obj, g.ethernet_error.c_str(), font_xs(),
                           0xff5a5a, 194, 58, 118, 15);
     add_key_hint(8, "ESC", 31, "BACK", kAccentNetwork);
-    add_key_hint(70, "Z/C/←→", 120, "MODE", kAccentNetwork);
+    add_key_hint(74, "Z/C/←→", 124, "MODE", kAccentNetwork);
     add_key_hint(172, "OK", 191, "CONFIRM", kAccentNetwork);
 }
 

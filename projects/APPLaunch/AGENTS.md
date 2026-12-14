@@ -145,7 +145,11 @@ context, the physical keys map as `KEY_F` → up, `KEY_X` → down, `KEY_Z` → 
 and `KEY_C` → right. Custom `LV_EVENT_KEYBOARD` handlers that process
 physical repeat events should match `semantic_key` (falling back to `key_code`)
 so the built-in keypad keeps these controls and external keyboards keep the
-letters. Use `key_item::builtin` when a shortcut must apply only to the
+letters. Custom `LV_EVENT_KEYBOARD` handlers that confirm on Enter must match
+both `KEY_ENTER` and `KEY_KPENTER`; the native `LV_EVENT_KEY` path receives
+`LV_KEY_ENTER` for both. `launcher_ui::text_input::key_text()` returns empty
+for Ctrl/Alt combinations and control characters, including DEL. Use
+`key_item::builtin` when a shortcut must apply only to the
 built-in keypad. The native `LV_EVENT_KEY` path receives the context-normalized
 LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/`LV_KEY_LEFT`/
 `LV_KEY_RIGHT`.

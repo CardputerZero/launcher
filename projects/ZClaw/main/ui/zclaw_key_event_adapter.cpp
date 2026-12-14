@@ -16,7 +16,8 @@ namespace {
 Key adapt_key(std::uint32_t key_code)
 {
     switch (key_code) {
-    case KEY_ENTER: return Key::Enter;
+    case KEY_ENTER:
+    case KEY_KPENTER: return Key::Enter;
     case KEY_ESC: return Key::Escape;
     case KEY_BACKSPACE: return Key::Backspace;
     case KEY_DELETE: return Key::Delete;

@@ -243,10 +243,10 @@ Home screen behavior:
 | --- | --- | --- |
 | `KEY_LEFT` (or `Z` on the built-in keypad) | pressed/repeat | Play `switch.wav`, call `switch_right()`, and rotate right to the next item |
 | `KEY_RIGHT` (or `C` on the built-in keypad) | pressed/repeat | Play `switch.wav`, call `switch_left()`, and rotate left to the next item |
-| `KEY_ENTER` | released | Play `enter.wav` and launch the current app |
+| `KEY_ENTER` or `KEY_KPENTER` | released | Play `enter.wav` and launch the current app |
 | `KEY_UP` / `KEY_DOWN` or `F` / `X` | pressed/repeat | No action is currently defined on the home screen |
 
-Note: `handle_home_key()` handles left/right keys on press, so a long press may generate repeat events and switch continuously. ENTER launches on release to avoid repeated launches while the key is held down. The log tag still contains `main_key_switch` for compatibility with older debugging output.
+Note: `handle_home_key()` handles left/right keys on press, so a long press may generate repeat events and switch continuously. ENTER and keypad ENTER launch on release to avoid repeated launches while the key is held down. The log tag still contains `main_key_switch` for compatibility with older debugging output.
 
 ## 7. Built-In Page Key Mapping Overview
 
@@ -261,6 +261,8 @@ Each page independently binds `LV_EVENT_KEYBOARD` on its `root_screen_`. Common 
 | `UIIpPanelPage` | `ui_app_ip_panel.hpp` | Built-in F/X/Z/C arrive as LV_KEY_* through `semantic_key`; UP/DOWN selects; ESC returns |
 | `UISSHPage` | `ui_app_ssh.hpp` | UP/DOWN switches Host/Port/User; character input; BACKSPACE deletes; ENTER connects; ESC returns |
 | `UITankBattlePage` | `ui_app_tank_battle.hpp` | Built-in F/X/Z/C move through `semantic_key`; SPACE fires; ESC returns |
+
+Custom `LV_EVENT_KEYBOARD` pages that confirm on Enter must match both `KEY_ENTER` and `KEY_KPENTER`; the native `LV_EVENT_KEY` path receives `LV_KEY_ENTER` for both.
 
 ## 8. F/X/Z/C Direction-Key Convention
 
@@ -279,7 +281,7 @@ Some pages need character input, such as SSH, WiFi passwords, and the terminal.
 
 ### 9.1 SSH Page Input
 
-`UISSHPage` handles `LV_EVENT_KEYBOARD`, reads `struct key_item`, and appends printable characters to its connection model with `launcher_ui::text_input::key_text(key, item)`; `KEY_BACKSPACE`, `KEY_TAB`, `KEY_ENTER`, and `KEY_ESC` erase, save, connect, and go back.
+`UISSHPage` handles `LV_EVENT_KEYBOARD`, reads `struct key_item`, and appends printable characters to its connection model with `launcher_ui::text_input::key_text(key, item)`; `KEY_BACKSPACE`, `KEY_TAB`, `KEY_ENTER`/`KEY_KPENTER`, and `KEY_ESC` erase, save, connect, and go back.
 
 ```cpp
 if (lv_event_get_code(event) != static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD)) return;
@@ -289,13 +291,13 @@ const uint32_t key = launcher_ui::events::keyboard_key(event);
 model_.append(launcher_ui::text_input::key_text(key, item));
 ```
 
-Character case, Shift, and multibyte input come from `key_item`'s `utf8` / `codepoint` fields; read those fields when full text capability is needed.
+`key_text()` returns empty for Ctrl/Alt combinations and control characters, including DEL, so text input ignores them on both keyboards. Character case, Shift, and multibyte input come from `key_item`'s `utf8` / `codepoint` fields; read those fields when full text capability is needed.
 
 ### 9.2 Terminal Input
 
 `UISTPage` reads `struct key_item` directly and converts physical keys and UTF-8 text to a PTY byte stream:
 
-- `KEY_ENTER` -> `\r`
+- `KEY_ENTER` or `KEY_KPENTER` -> `\r`
 - `KEY_BACKSPACE` -> `0x7f`
 - `KEY_ESC` -> `0x1b`
 - Arrow keys -> `\033[A/B/C/D` or `\033OA/OB/OC/OD` in application cursor mode
@@ -378,7 +380,7 @@ Recommended investigation order:
 
 New pages should follow these rules:
 
-- List and menu pages: handle `KEY_UP/DOWN/LEFT/RIGHT/ENTER/ESC` on `launcher_ui::events::is_key_released(e)`.
+- List and menu pages: handle `KEY_UP/DOWN/LEFT/RIGHT/ENTER/ESC` on `launcher_ui::events::is_key_released(e)`; custom `LV_EVENT_KEYBOARD` confirm handling must also accept `KEY_KPENTER`.
 - Game pages: handle continuous actions on `launcher_ui::events::is_key_pressed(e)` and accept repeat if needed.
 - Text input pages: prefer `key_item::utf8` and reuse `launcher_ui::text_input::key_text()`.
 - Back key: ESC must exit the current page or current popup; for multi-level views, return to the previous level first, then return home.
