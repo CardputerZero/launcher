@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -27,6 +28,28 @@ LauncherMediaControlsModel model;
  * authoritative mixer read routed through update_cached_volume()) refreshes
  * it, so shortcuts and Settings render one value instead of racing the mixer. */
 std::atomic<int> g_cached_volume{-1};
+std::mutex g_volume_cache_mutex;
+uint32_t g_volume_cache_generation = 0;
+
+void store_cached_volume(int percent)
+{
+    std::lock_guard<std::mutex> lock(g_volume_cache_mutex);
+    ++g_volume_cache_generation;
+    g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(percent));
+}
+
+uint32_t volume_cache_generation()
+{
+    std::lock_guard<std::mutex> lock(g_volume_cache_mutex);
+    return g_volume_cache_generation;
+}
+
+void publish_cached_volume(int percent, uint32_t generation)
+{
+    std::lock_guard<std::mutex> lock(g_volume_cache_mutex);
+    if (g_volume_cache_generation != generation) return;
+    g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(percent));
+}
 
 constexpr int kStartupVolumeReadAttempts = 5;
 constexpr std::chrono::milliseconds kStartupVolumeReadInterval{400};
@@ -37,7 +60,8 @@ int read_mixer_volume()
     try {
         cp0_signal_audio_api({"VolumeRead"}, [&](int code, std::string data) {
             int parsed = 0;
-            if (code == 0 && LauncherMediaControlsModel::parse_percent(data, parsed)) volume = parsed;
+            if (code == 0 && LauncherMediaControlsModel::parse_int(data, parsed) && parsed >= 0)
+                volume = parsed;
         });
     } catch (...) {
         return -1;
@@ -69,14 +93,11 @@ public:
             enabled_         = true;
         }
         try {
-            worker_ = std::thread([this] {
-                try {
-                    run();
-                } catch (...) {
-                }
-            });
+            worker_ = std::thread([this] { worker_main(); });
         } catch (...) {
+            std::lock_guard<std::mutex> lock(mutex_);
             running_ = false;
+            refresh_pending_ = false;
         }
     }
 
@@ -93,14 +114,10 @@ public:
         running_         = true;
         refresh_pending_ = false;
         try {
-            worker_ = std::thread([this] {
-                try {
-                    run();
-                } catch (...) {
-                }
-            });
+            worker_ = std::thread([this] { worker_main(); });
         } catch (...) {
             running_ = false;
+            refresh_pending_ = false;
         }
     }
 
@@ -123,6 +140,17 @@ public:
     }
 
 private:
+    void worker_main()
+    {
+        try {
+            run();
+        } catch (...) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            running_ = false;
+            refresh_pending_ = false;
+        }
+    }
+
     bool stop_requested()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -136,14 +164,15 @@ private:
         return stop_;
     }
 
-    void publish(int volume)
+    void publish(int volume, uint32_t generation)
     {
-        g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(volume));
+        publish_cached_volume(volume, generation);
     }
 
     void run()
     {
         for (;;) {
+            const uint32_t generation = volume_cache_generation();
             bool published = false;
             int previous   = -1;
             int last_valid = -1;
@@ -158,13 +187,13 @@ private:
                 }
                 last_valid = volume;
                 if (volume == previous) {
-                    publish(volume);
+                    publish(volume, generation);
                     published = true;
                     break;
                 }
                 previous = volume;
             }
-            if (!published && last_valid >= 0 && !stop_requested()) publish(last_valid);
+            if (!published && last_valid >= 0 && !stop_requested()) publish(last_valid, generation);
 
             std::lock_guard<std::mutex> lock(mutex_);
             if (stop_) {
@@ -231,7 +260,7 @@ int read_volume()
     volume = LauncherMediaControlsModel::clamp_percent(volume);
     /* The first authoritative value becomes the cache, so a shortcut pressed
      * before the startup read completed cannot disagree with Settings. */
-    g_cached_volume.store(volume);
+    store_cached_volume(volume);
     return volume;
 }
 
@@ -263,7 +292,7 @@ int write_volume(int previous, int percent)
         return previous;
     }
     model.set_volume(written);
-    g_cached_volume.store(written);
+    store_cached_volume(written);
     return written;
 }
 
@@ -365,7 +394,7 @@ void stop_volume_cache()
 
 void update_cached_volume(int percent)
 {
-    g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(percent));
+    store_cached_volume(percent);
 }
 
 int adjust_volume(int delta_percent)
