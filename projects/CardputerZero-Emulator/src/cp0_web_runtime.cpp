@@ -5,6 +5,7 @@
  */
 
 #include "cp0_lvgl_app.h"
+#include "cp0_lvgl_app_runner.hpp"
 #include "cp0_esc_state.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
@@ -669,3 +670,8 @@ void cp0_time_str(char *buf, int buf_size)
 }
 
 } // extern "C"
+
+void cp0_lvgl_set_idle(bool idle)
+{
+    (void)idle;
+}
