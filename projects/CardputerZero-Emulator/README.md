@@ -62,3 +62,9 @@ extracted as a unit. The Windows runtime implements only the `Path` filesystem
 command, so directory listing, file reads, directory watching, and
 launch/process controls are unavailable. Desktop app scanning, custom
 wallpapers, and starting external apps are not supported on Windows yet.
+
+The Web build requires these response headers when served:
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` (otherwise its pthread runtime
+aborts at startup). Its filesystem `Path` service is not registered yet, so the
+home screen logs `0/7` preloaded icons and images fail to load.
