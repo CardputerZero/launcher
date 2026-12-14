@@ -104,6 +104,22 @@ void wait_for_lvgl(uint32_t milliseconds)
 #endif
 }
 
+void wait_for_lvgl()
+{
+#if defined(__APPLE__)
+    std::unique_lock<std::mutex> lock(runner_mutex);
+    lvgl_wake.wait(lock, [] {
+        return pending_wakes != 0 || !semaphore_ready;
+    });
+    if (pending_wakes != 0) --pending_wakes;
+#else
+    int result;
+    do {
+        result = sem_wait(&lvgl_sem);
+    } while (result != 0 && errno == EINTR);
+#endif
+}
+
 void stop_audio() noexcept
 {
 #ifdef CONFIG_CP0_LVGL_INIT_AUDIO
