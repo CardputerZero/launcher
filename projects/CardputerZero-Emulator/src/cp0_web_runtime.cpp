@@ -428,7 +428,7 @@ void copy_cstr(char *dst, size_t dst_size, const char *src)
     std::snprintf(dst, dst_size, "%s", src ? src : "");
 }
 
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
 bool has_parent_component(const std::string &path)
 {
     std::size_t start = 0;
@@ -480,8 +480,8 @@ std::string cp0_file_path(std::string file)
 
 extern "C" {
 
-#if defined(_WIN32)
-void emu_init_windows_resource_paths(void)
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+void emu_init_resource_paths(void)
 {
     // APPLaunch now resolves assets through the filesystem signal, rather than
     // calling the legacy cp0_file_path wrapper. Keep this registration across
@@ -490,7 +490,7 @@ void emu_init_windows_resource_paths(void)
         [](std::list<std::string> args, std::function<void(int, std::string)> callback) {
             if (!callback) return;
             if (args.empty() || args.front() != "Path") {
-                callback(-2, "unsupported Windows emulator filesystem command");
+                callback(-2, "unsupported emulator filesystem command");
                 return;
             }
             if (args.size() != 2 || args.back().find('\0') != std::string::npos ||
