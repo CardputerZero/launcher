@@ -205,14 +205,16 @@ free(elm);
 | `KEY_DELETE` | `LV_KEY_DEL` |
 | `KEY_BACKSPACE` | `LV_KEY_BACKSPACE` |
 | `KEY_ENTER` | `LV_KEY_ENTER` |
+| `KEY_KPENTER` | `LV_KEY_ENTER` |
 | `KEY_NEXT` | `LV_KEY_NEXT` |
 | `KEY_PREVIOUS` | `LV_KEY_PREV` |
 | `KEY_HOME` | `LV_KEY_HOME` |
 | `KEY_END` | `LV_KEY_END` |
 | `KEY_PAGEUP` | `KEY_PAGEUP`（そのまま返す） |
 | `KEY_PAGEDOWN` | `KEY_PAGEDOWN`（そのまま返す） |
+| `KEY_TAB` | `KEY_TAB`（そのまま返す） |
 
-その他のキーは、内蔵キーボードでは元の evdev キーコードを返し、外付けキーボードでは 0 を返します。外付けキーボードの文字・数字・記号はネイティブの LVGL キーパスへ届きません。内蔵キーボードの動作は変わりません。PageUp/PageDown は両方のキーボードでそのまま返し、静的情報ページを短押しでスクロールできるようにします。
+上記以外のキーは、内蔵キーボードでは元の evdev キーコードを返し、外付けキーボードでは 0 を返します。上記の明示的な `KEY_KPENTER` と `KEY_TAB` のマップは両方のキーボードに適用されます。外付けキーボードの文字・数字・記号はネイティブの LVGL キーパスへ届かず、内蔵キーボードの動作は変わりません。PageUp/PageDown は両方のキーボードでそのまま返し、静的情報ページを短押しでスクロールできるようにします。
 
 ページが `LV_EVENT_KEYBOARD` を直接処理してナビゲーションする場合は、`semantic_key`（`key_code` へのフォールバック付き）を使います。物理キーの識別には `key_code`、内蔵キーボード専用のショートカットには `builtin` を使います。ページが LVGL のウィジェットフォーカス機構へ委譲する場合は、`data->key` に依存します。
 

@@ -203,14 +203,16 @@ The dequeue code converts the semantic key to the LVGL navigation key:
 | `KEY_DELETE` | `LV_KEY_DEL` |
 | `KEY_BACKSPACE` | `LV_KEY_BACKSPACE` |
 | `KEY_ENTER` | `LV_KEY_ENTER` |
+| `KEY_KPENTER` | `LV_KEY_ENTER` |
 | `KEY_NEXT` | `LV_KEY_NEXT` |
 | `KEY_PREVIOUS` | `LV_KEY_PREV` |
 | `KEY_HOME` | `LV_KEY_HOME` |
 | `KEY_END` | `LV_KEY_END` |
 | `KEY_PAGEUP` | `KEY_PAGEUP` (unchanged) |
 | `KEY_PAGEDOWN` | `KEY_PAGEDOWN` (unchanged) |
+| `KEY_TAB` | `KEY_TAB` (unchanged) |
 
-For any other key, the mapping returns the original evdev code on the built-in keypad and 0 on external keyboards. External letters, digits and punctuation therefore do not reach the native LVGL key path; built-in behavior is unchanged. PageUp/PageDown are passed through unchanged for both keyboards so the static info pages can scroll on a short press.
+Keys not listed above return the original evdev code on the built-in keypad and 0 on external keyboards. The explicit `KEY_KPENTER` and `KEY_TAB` mappings above apply to both keyboards; external letters, digits and punctuation therefore do not reach the native LVGL key path, and built-in behavior is unchanged. PageUp/PageDown are passed through unchanged for both keyboards so the static info pages can scroll on a short press.
 
 If a page handles `LV_EVENT_KEYBOARD` directly for navigation, it should use `semantic_key` (falling back to `key_code`); use `key_code` for the physical key identity and `builtin` for built-in-only shortcuts. If a page delegates to LVGL's widget focus mechanism, it relies on `data->key`.
 
