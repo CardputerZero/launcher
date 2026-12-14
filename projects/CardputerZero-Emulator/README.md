@@ -32,12 +32,13 @@ under the build directory instead of the developer's home configuration.
 
 Change into the build directory and run `./cardputer-zero-emu` to open the
 compact device skin. The native cp0 input runtime handles physical/on-screen
-keys and side buttons; the CLI uses a Darwin PTY.
+keys and side buttons; the CLI uses a host PTY.
 
-The emulator is not a hardware simulator. OS information, battery, Wi-Fi, and
-audio controls still use placeholder or Linux-oriented implementations; macOS
-behavior for those services is limited. These changes have not been tested on a
-physical CardputerZero.
+The emulator is not a hardware simulator. OS information, battery, Wi-Fi,
+audio, process, PTY, and sudo controls still use placeholder or Linux-oriented
+implementations; macOS behavior for those services is limited. On macOS the
+admin prompt is simulated and does not run sudo, and built-in CLI apps run host
+tools. These changes have not been tested on a physical CardputerZero.
 
 For distribution, configure a separate Release build with `-DBUILD_TESTING=OFF`;
 this excludes the input test driver. Package its `cardputer-zero-emu`, `apps/`,
@@ -63,8 +64,9 @@ command, so directory listing, file reads, directory watching, and
 launch/process controls are unavailable. Desktop app scanning, custom
 wallpapers, and starting external apps are not supported on Windows yet.
 
-The Web build is single-threaded and can be served from any static file server
-(for example `python3 -m http.server`). Packaged images are loaded from the
+The Web build is single-threaded and can be served as a static directory (for
+example with `python3 -m http.server`). Packaged images are loaded from the
 preloaded `/images` directory; audio and fonts are not bundled in the Web
 archive. The Web runtime implements only the `Path` filesystem command;
-settings pages that depend on device services report them as unavailable.
+device-backed settings fail immediately, and some controls revert without a
+visible message.
