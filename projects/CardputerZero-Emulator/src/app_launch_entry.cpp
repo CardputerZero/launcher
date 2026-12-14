@@ -40,8 +40,11 @@ extern "C" void ui_init(void)
     launcher_ui::init();
     ui_screensaver_init();
 #if defined(__APPLE__)
-    previous_key_filter = cp0_keyboard_get_key_filter();
-    cp0_keyboard_set_key_filter(app_key_filter);
+    const cp0_keyboard_key_filter_t current_key_filter = cp0_keyboard_get_key_filter();
+    if (current_key_filter != app_key_filter) {
+        previous_key_filter = current_key_filter;
+        cp0_keyboard_set_key_filter(app_key_filter);
+    }
 #endif
     lv_obj_invalidate(lv_scr_act());
     lv_refr_now(NULL);

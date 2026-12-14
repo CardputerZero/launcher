@@ -16,7 +16,7 @@ extern "C" void ui_deinit(void);
 namespace {
 cp0_keyboard_key_filter_t installed;
 cp0_keyboard_key_filter_t battery_previous;
-bool locked, battery_visible;
+bool ui_running, locked, battery_visible;
 unsigned lock_calls, battery_calls, base_calls, battery_restores;
 
 void check(bool condition, const char *message)
@@ -68,6 +68,8 @@ extern "C" cp0_keyboard_key_filter_t cp0_keyboard_get_key_filter(void)
 namespace launcher_ui {
 void init()
 {
+    if (ui_running) return;
+    ui_running = true;
     // Model the low-battery reminder's nested installation during app init.
     battery_previous = cp0_keyboard_get_key_filter();
     cp0_keyboard_set_key_filter(battery_filter);
@@ -75,6 +77,7 @@ void init()
 
 void deinit()
 {
+    ui_running = false;
     // Same guarded unwind used by shutdown_warning()/restore_key_filter().
     if (cp0_keyboard_get_key_filter() == battery_filter) {
         ++battery_restores;
@@ -116,6 +119,21 @@ int main()
               "app shim restored reminder before shutdown_warning unwinds it");
         check(installed == base_filter, "reset restores original filter with both overlays active");
     }
+
+    installed = base_filter;
+    locked = battery_visible = false;
+    reset_counts();
+    ui_init();
+    ui_init();
+#if defined(__APPLE__)
+    check(installed(&item) == 3, "unlocked input after double init reaches base filter");
+    check(lock_calls == 1 && battery_calls == 1 && base_calls == 1,
+          "double init does not duplicate or self-reference the filter chain");
+#else
+    check(installed == battery_filter, "non-Darwin double init keeps reminder filter");
+#endif
+    ui_deinit();
+    check(installed == base_filter, "single teardown after double init restores base filter");
 
     installed = base_filter;
     ui_init();
