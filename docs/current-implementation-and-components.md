@@ -91,10 +91,12 @@ to the built-in keypad; external keyboards use the US xkbcommon mapping and
 keep their letters. On the native LVGL key path external keyboards deliver only
 explicitly mapped navigation/control keys; their letters, digits and
 punctuation return 0. PageUp/PageDown pass through unchanged for both.
-While a non-terminal external app runs, the keyboard
+While APPLaunch runs a non-terminal external app, its keyboard
 thread keeps polling, discards keys, forwards ESC state to the external app
-runner, and still handles hotplug. The Windows/Web emulator runtime sets
-`semantic_key` and `builtin` for its keys.
+runner, and still handles hotplug. Apps that embed `cp0_lvgl`, such as ZClaw,
+start their own keyboard backend and read external keyboards directly; they
+use the same built-in-only F/X/Z/C alias rule and accept F1 for Help. The
+Windows/Web emulator runtime sets `semantic_key` and `builtin` for its keys.
 
 The device and SDL implementations of this contract are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c`,
