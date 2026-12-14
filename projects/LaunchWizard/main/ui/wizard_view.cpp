@@ -1390,19 +1390,19 @@ void handle_keyboard_event(lv_event_t *event)
             key_code = KEY_UP;
         else if (key_code == KEY_X)
             key_code = KEY_DOWN;
-    } else if (builtin && g.screen == Screen::EthernetConfig) {
-        if (g.ethernet_focus == 0 &&
-            (key_code == KEY_LEFT || key_code == KEY_Z ||
-             key_code == KEY_RIGHT || key_code == KEY_C)) {
-            g.ethernet_dhcp = key_code == KEY_LEFT || key_code == KEY_Z;
+    } else if (g.screen == Screen::EthernetConfig) {
+        const bool left = key_code == KEY_LEFT || (builtin && key_code == KEY_Z);
+        const bool right = key_code == KEY_RIGHT || (builtin && key_code == KEY_C);
+        if (g.ethernet_focus == 0 && (left || right)) {
+            g.ethernet_dhcp = left;
             g.ethernet_focus = 0;
             g.ethernet_error.clear();
             render();
             return;
         }
-        if (key_code == KEY_F)
+        if (builtin && key_code == KEY_F)
             key_code = KEY_UP;
-        else if (key_code == KEY_X)
+        else if (builtin && key_code == KEY_X)
             key_code = KEY_DOWN;
     } else if (builtin && g.screen == Screen::Ssh) {
         if (key_code == KEY_Z)

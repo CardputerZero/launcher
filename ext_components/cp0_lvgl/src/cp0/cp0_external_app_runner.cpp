@@ -143,14 +143,12 @@ int run(const char *command, bool keep_root)
             killpg(pid, SIGKILL);
         }
         int timeout = esc_policy.timeout_ms(monotonic_ms());
-        // A non-waitable descendant (e.g. if subreaper setup failed) has no
-        // child-exit event. Bound only that degraded path.
-        if (child_event < 0 && (timeout < 0 || timeout > 100)) timeout = 100;
-        // Do not rely on the eventfd alone: a lost wake-up would block the
-        // launcher forever. A 100 ms re-check is still far below the old
-        // 100 Hz spin, and it lets an ESC forwarded from another keyboard
-        // reach the policy without waiting for a built-in key event.
-        if (timeout < 0) timeout = 100;
+        // Do not rely on the eventfd or the keyboard fd alone: a lost wake-up
+        // would block the launcher forever, and an ESC forwarded from another
+        // keyboard only changes cp0_esc_state. Re-check at least every 100 ms;
+        // this is far below the old 100 Hz spin and lets the policy see a
+        // forwarded ESC without a built-in key event.
+        if (timeout < 0 || timeout > 100) timeout = 100;
         pollfd fds[] = {{keyboard_fd, POLLIN, 0}, {child_event, POLLIN, 0}};
         if (poll(fds, 2, timeout) < 0) {
             if (errno == EINTR) continue;

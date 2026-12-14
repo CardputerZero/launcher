@@ -307,7 +307,8 @@ void LvSettingStaticInfoPage3::keyboard_event_cb(lv_event_t *event)
     auto *self = static_cast<LvSettingStaticInfoPage3 *>(lv_event_get_user_data(event));
     auto *item = static_cast<const key_item *>(lv_event_get_param(event));
     if (!self || !item || item->key_state != KBD_KEY_REPEATED) return;
-    switch (item->semantic_key) {
+    const uint32_t semantic = item->semantic_key ? item->semantic_key : item->key_code;
+    switch (semantic) {
     case KEY_UP:
         self->handle_repeated_key(KEY_UP);
         break;

@@ -606,13 +606,14 @@ static void free_xkb(struct kbd_ctx *kc) {
 }
 
 static void kbd_reset_state(struct kbd_ctx *kc) {
+    struct xkb_state *state = xkb_state_new(kc->keymap);
+    if (!state) return;
     xkb_mod_mask_t locked_mods = xkb_state_serialize_mods(kc->state,
                                                           XKB_STATE_MODS_LOCKED);
     xkb_layout_index_t locked_layout = xkb_state_serialize_layout(
         kc->state, XKB_STATE_LAYOUT_LOCKED);
     xkb_state_unref(kc->state);
-    kc->state = xkb_state_new(kc->keymap);
-    if (!kc->state) return;
+    kc->state = state;
     xkb_state_update_mask(kc->state, 0, 0, locked_mods, 0, 0, locked_layout);
     update_leds(kc);
     if (kc->compose_state) xkb_compose_state_reset(kc->compose_state);

@@ -81,9 +81,21 @@ the cp0 input backend and is delivered before the native LVGL path. Consumers
 must not treat the two event parameters as interchangeable or retain the
 dispatcher-owned `key_item` after the callback returns.
 
+`key_item` carries `semantic_key` (context-normalized navigation) and `builtin`
+(true when the event came from the built-in TCA8418 keypad). The device backend
+enumerates `ID_INPUT_KEYBOARD=1` external keyboards through udev and follows
+hotplug with a udev monitor; the built-in keypad is added explicitly. The
+TCA8418 custom key table, Fn state and F/X/Z/C navigation aliases apply only
+to the built-in keypad; external keyboards use the US xkbcommon mapping and
+keep their letters. While a non-terminal external app runs, the keyboard
+thread keeps polling, discards keys, forwards ESC state to the external app
+runner, and still handles hotplug. The Windows/Web emulator runtime sets
+`semantic_key` and `builtin` for its keys.
+
 The device and SDL implementations of this contract are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c`,
-`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`, and
+`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`,
+`projects/CardputerZero-Emulator/src/cp0_web_runtime.cpp`, and
 `ext_components/cp0_lvgl/include/keyboard_input.h`.
 Event registration belongs to `src/cp0/cp0_lvgl_keyboard.c` on the device
 and `src/sdl/sdl_lvgl_keyboard.c` in simulation, before APPLaunch setup.

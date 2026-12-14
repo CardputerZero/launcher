@@ -133,7 +133,7 @@ if (keyboard_root && LV_EVENT_KEYBOARD != 0) {
 
 Include `keyboard_input.h` when using this path. The useful fields are
 `key_code`, `semantic_key`, `key_state`, `utf8`, `codepoint`, `mods`, `keysym`,
-`sym_name`, and `input_context`. Use `key_code` for the physical Linux `KEY_*`
+`sym_name`, `input_context`, and `builtin`. Use `key_code` for the physical Linux `KEY_*`
 identity, `semantic_key` for context-normalized navigation, `utf8` for text,
 `KBD_KEY_PRESSED`/`KBD_KEY_RELEASED`/`KBD_KEY_REPEATED` for state, and
 `KBD_MOD_*` for modifiers. APPLaunch callbacks may use the helpers in
