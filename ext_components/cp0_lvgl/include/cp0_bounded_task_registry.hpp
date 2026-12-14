@@ -29,6 +29,7 @@ public:
         try {
             function();
         } catch (...) {
+            return false;
         }
         return true;
 #else
