@@ -449,7 +449,11 @@ int main(int argc, char *argv[])
     ui_init();
 #else
     void *app = emu_dlopen(app_path);
-    if (!app) { fprintf(stderr, "[EMU] dlopen: %s\n", emu_dlerror()); return 1; }
+    if (!app) {
+        fprintf(stderr, "[EMU] dlopen: %s\n", emu_dlerror());
+        cp0_saved_volume_restore_stop();
+        return 1;
+    }
     printf("[EMU] Loaded: %s\n", app_path);
 
     auto kbd_create = (sdl_kbd_create_fn)emu_dlsym(app, "lv_sdl_keyboard_create");
@@ -469,7 +473,11 @@ int main(int argc, char *argv[])
     }
 
     ui_init_fn app_init = (ui_init_fn)emu_dlsym(app, "ui_init");
-    if (!app_init) { fprintf(stderr, "[EMU] ui_init missing\n"); return 1; }
+    if (!app_init) {
+        fprintf(stderr, "[EMU] ui_init missing\n");
+        cp0_saved_volume_restore_stop();
+        return 1;
+    }
     ui_deinit_fn app_deinit = (ui_deinit_fn)emu_dlsym(app, "ui_deinit");
     if (!app_deinit)
         printf("[EMU] ui_deinit unavailable; legacy app compatibility mode\n");
