@@ -9,6 +9,7 @@
 #include "hal_lvgl_bsp.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
@@ -30,7 +31,7 @@ eventpp::CallbackList<void(std::list<std::string>, std::function<void(int, std::
 
 namespace {
 
-int sink_volume = 63;
+std::atomic<int> sink_volume{63};
 int configured_volume = 80;
 int backlight_maximum = 255;
 int backlight_value = 102;
@@ -41,6 +42,7 @@ int config_writes = 0;
 bool sink_muted = true;
 bool volume_read_failed = false;
 int mute_toggles = 0;
+std::mutex audio_commands_mutex;
 std::vector<std::string> audio_commands;
 
 std::mutex read_gate_mutex;
@@ -51,8 +53,15 @@ bool read_release      = false;
 
 std::size_t count_commands(const std::string &command)
 {
+    std::lock_guard<std::mutex> lock(audio_commands_mutex);
     return static_cast<std::size_t>(
         std::count(audio_commands.begin(), audio_commands.end(), command));
+}
+
+std::string command_at(std::size_t index)
+{
+    std::lock_guard<std::mutex> lock(audio_commands_mutex);
+    return audio_commands.at(index);
 }
 
 bool wait_for_cached_volume(int expected, int timeout_ms = 3000)
@@ -82,7 +91,10 @@ int main()
            std::function<void(int, std::string)> callback) {
             assert(!arguments.empty());
             const std::string command = arguments.front();
-            audio_commands.push_back(command);
+            {
+                std::lock_guard<std::mutex> lock(audio_commands_mutex);
+                audio_commands.push_back(command);
+            }
 
             if (command == "MuteRead") {
                 reply(callback, 0, sink_muted ? "1" : "0");
@@ -103,11 +115,11 @@ int main()
                         read_gate_cv.wait(lock, [] { return read_release; });
                     }
                 }
-                reply(callback, 0, std::to_string(sink_volume));
+                reply(callback, 0, std::to_string(sink_volume.load()));
             } else if (command == "VolumeWrite") {
                 assert(arguments.size() == 2);
                 sink_volume = std::stoi(*std::next(arguments.begin()));
-                reply(callback, 0, std::to_string(sink_volume));
+                reply(callback, 0, std::to_string(sink_volume.load()));
             } else {
                 assert(false);
             }
@@ -185,11 +197,11 @@ int main()
     assert(launcher_media_controls::cached_volume() == 50);
     assert(mute_toggles == 1);
     assert(count_commands("VolumeRead") == startup_reads);
-    assert(audio_commands[0] == "VolumeRead");
-    assert(audio_commands[1] == "VolumeRead");
-    assert(audio_commands[2] == "MuteRead");
-    assert(audio_commands[3] == "MuteToggle");
-    assert(audio_commands[4] == "VolumeWrite");
+    assert(command_at(0) == "VolumeRead");
+    assert(command_at(1) == "VolumeRead");
+    assert(command_at(2) == "MuteRead");
+    assert(command_at(3) == "MuteToggle");
+    assert(command_at(4) == "VolumeWrite");
 
     // An external mixer change does not reach the shortcut until something
     // publishes it (the Settings read or a write does).
@@ -281,6 +293,17 @@ int main()
     launcher_media_controls::stop_volume_cache();
     assert(launcher_media_controls::cached_volume() == 100);
 
+    sink_muted = false;
+    assert(launcher_media_controls::adjust_volume(10) == 100);
+    assert(sink_volume == 100);
+    assert(configured_volume == 100);
+    assert(launcher_media_controls::cached_volume() == 100);
+
+    assert(launcher_media_controls::adjust_volume(-10) == 90);
+    assert(sink_volume == 90);
+    assert(configured_volume == 90);
+    assert(launcher_media_controls::cached_volume() == 90);
+
     // A write during an in-flight read must not be overwritten by the stale
     // snapshot the worker is about to publish.
     {
@@ -290,6 +313,7 @@ int main()
         read_release      = false;
     }
     sink_volume = 63;
+    const std::size_t stale_reads_before = count_commands("VolumeRead");
     launcher_media_controls::start_volume_cache();
     {
         std::unique_lock<std::mutex> lock(read_gate_mutex);
@@ -302,7 +326,12 @@ int main()
         read_release      = true;
     }
     read_gate_cv.notify_all();
-    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    const auto stale_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (count_commands("VolumeRead") < stale_reads_before + 2 &&
+           std::chrono::steady_clock::now() < stale_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     launcher_media_controls::stop_volume_cache();
     assert(launcher_media_controls::cached_volume() == 50);
 
@@ -311,6 +340,7 @@ int main()
         const auto reads_before = count_commands("VolumeRead");
         sink_volume = 40;
         launcher_media_controls::refresh_volume_cache();
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
         assert(count_commands("VolumeRead") == reads_before);
         assert(launcher_media_controls::cached_volume() == 50);
     }
@@ -321,7 +351,7 @@ int main()
     const int configured_before_failed_read = configured_volume;
     volume_read_failed = true;
     launcher_media_controls::start_volume_cache();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
     launcher_media_controls::stop_volume_cache();
     volume_read_failed = false;
     assert(launcher_media_controls::cached_volume() == 50);
