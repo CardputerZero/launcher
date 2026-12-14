@@ -6,7 +6,7 @@
 
 #include "lvgl/lvgl.h"
 #include "ui_screensaver.h"
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
 #include "keyboard_input.h"
 
 namespace {
@@ -14,8 +14,8 @@ cp0_keyboard_key_filter_t previous_key_filter;
 
 int app_key_filter(const struct key_item *item)
 {
-    // Darwin's two-level namespace binds this call to the app's definition.
-    // This shim is Apple-only: the host's weak symbol can preempt it on ELF.
+    // Darwin's two-level namespace and the Web static link bind this call to the app's definition.
+    // This shim is excluded on ELF: the host's weak symbol can preempt it.
     const int consumed = ui_screensaver_filter_key(item);
     if (consumed) return consumed;
     return previous_key_filter ? previous_key_filter(item) : 0;
@@ -25,6 +25,9 @@ int app_key_filter(const struct key_item *item)
 
 #if defined(_WIN32) || defined(__EMSCRIPTEN__)
 extern "C" void emu_init_resource_paths(void);
+#endif
+#if defined(__EMSCRIPTEN__)
+extern "C" void emu_init_web_service_stubs(void);
 #endif
 
 namespace launcher_ui {
@@ -37,9 +40,12 @@ extern "C" void ui_init(void)
 #if defined(_WIN32) || defined(__EMSCRIPTEN__)
     emu_init_resource_paths();
 #endif
+#if defined(__EMSCRIPTEN__)
+    emu_init_web_service_stubs();
+#endif
     launcher_ui::init();
     ui_screensaver_init();
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
     const cp0_keyboard_key_filter_t current_key_filter = cp0_keyboard_get_key_filter();
     if (current_key_filter != app_key_filter) {
         previous_key_filter = current_key_filter;
@@ -52,7 +58,7 @@ extern "C" void ui_init(void)
 
 extern "C" void ui_deinit(void)
 {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
     // Unwind in reverse installation order. launcher_ui::init() installed the
     // low-battery filter before this shim. Restore it first, then let
     // launcher_ui::deinit() -> shutdown_warning() restore its predecessor.
