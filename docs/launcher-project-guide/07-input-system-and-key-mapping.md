@@ -57,6 +57,7 @@ struct key_item {
     char     flage;
     uint32_t semantic_key;
     cp0_keyboard_input_context_t input_context;
+    bool     builtin;
     STAILQ_ENTRY(key_item) entries;
 };
 ```
@@ -130,7 +131,7 @@ This path can also be queried with `cp0_file_path("keyboard_device")`.
 
 This setting names the built-in keyboard. At startup the launcher also enumerates every keyboard with `ID_INPUT_KEYBOARD=1` through udev and follows hotplug with a udev monitor; external USB and Bluetooth keyboards do not need a configuration entry.
 
-The TCA8418 custom key table, the Fn state and the F/X/Z/C navigation aliases apply only to the built-in keyboard. External keyboards use the US xkbcommon mapping and keep F/X/Z/C as letters. While a non-terminal external app runs the keyboard thread keeps polling but discards keys; the built-in ESC still exits the app. Hotplug is still handled, so the devices do not need to be reopened when the launcher returns.
+The TCA8418 custom key table, the Fn state and the F/X/Z/C navigation aliases apply only to the built-in keyboard. External keyboards use the US xkbcommon mapping and keep F/X/Z/C as letters. While a non-terminal external app runs the keyboard thread keeps polling but discards keys; the built-in ESC still exits the app, while the external keyboard ESC is not forwarded to that exit path. Hotplug is still handled, so the devices do not need to be reopened when the launcher returns.
 
 ### 4.2 Reading and Enqueuing
 
@@ -250,7 +251,7 @@ Each page independently binds `LV_EVENT_KEYBOARD` on its `root_screen_`. Common 
 | `UIGamePage` | `ui_app_game.hpp` | Arrow keys move, ENTER starts/restarts, ESC returns |
 | `UISetupPage` | `ui_app_setup.hpp` | UP/DOWN or F/X selects, ENTER/RIGHT or C enters/confirms, ESC/LEFT or Z returns, some pages support R/D |
 | `UIGamePage` | `ui_app_game.hpp` | uses the common page key handling; ESC returns |
-| `UIIpPanelPage` | `ui_app_ip_panel.hpp` | F/X/Z/C map to LV_KEY_*; UP/DOWN selects; ESC returns |
+| `UIIpPanelPage` | `ui_app_ip_panel.hpp` | Built-in F/X/Z/C arrive as LV_KEY_* through `semantic_key`; UP/DOWN selects; ESC returns |
 | `UISSHPage` | `ui_app_ssh.hpp` | UP/DOWN switches Host/Port/User; character input; BACKSPACE deletes; ENTER connects; ESC returns |
 | `UITankBattlePage` | `ui_app_tank_battle.hpp` | `33(F)` up, `45(X)` down, `44(Z)` left, `46(C)` right, `57(SPACE)` fire, ESC returns |
 
@@ -259,16 +260,7 @@ Each page independently binds `LV_EVENT_KEYBOARD` on its `root_screen_`. Common 
 On the CardputerZero keyboard, `F/X/Z/C` are commonly used as arrow-key substitutes. The codebase uses three patterns:
 
 1. Home screen `ui_launch_page.cpp`: `fzxc_to_arrow()` converts `F/X/Z/C` to `KEY_UP/DOWN/LEFT/RIGHT`.
-2. Page-local conversion to LVGL keys, for example in `UIGamePage` and `UIIpPanelPage`:
-
-```cpp
-switch (key) {
-case KEY_F: return LV_KEY_UP;
-case KEY_X: return LV_KEY_DOWN;
-case KEY_Z: return LV_KEY_LEFT;
-case KEY_C: return LV_KEY_RIGHT;
-}
-```
+2. The input layer normalizes the built-in keypad's F/X/Z/C into `semantic_key` (`KEY_UP/DOWN/LEFT/RIGHT`) and the LVGL key value. Pages read `semantic_key` or the native `LV_EVENT_KEY`; `UIIpPanelPage` no longer converts them itself. External keyboards keep their F/X/Z/C.
 
 3. Games directly use evdev numbers: `KEY_MOVE_UP = 33`, `KEY_MOVE_DOWN = 45`, `KEY_MOVE_LEFT = 44`, `KEY_MOVE_RIGHT = 46` in `UITankBattlePage`.
 

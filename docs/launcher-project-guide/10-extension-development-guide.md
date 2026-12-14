@@ -250,7 +250,7 @@ Type=Application
 Returning from non-terminal external apps depends on these behaviors:
 
 - If the child process exits normally, APPLaunch calls `launch_page_->show_home_screen()` to restore the home screen and input group.
-- On the device, holding ESC for about 3 seconds sends SIGTERM to the external app process group; if it still has not exited after another 3 seconds, SIGKILL is sent.
+- On the device, holding the built-in ESC for about 3 seconds sends SIGTERM to the external app process group; if it still has not exited after another 3 seconds, SIGKILL is sent.
 - `cp0_process_exec_blocking()` stops delivering keys to the Launcher while the external program runs; the keyboard thread keeps polling and handling hotplug, and the external program reads evdev input directly.
 
 ### 3.4 Dynamic Refresh

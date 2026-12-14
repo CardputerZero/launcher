@@ -143,10 +143,12 @@ identity, `semantic_key` for context-normalized navigation, `utf8` for text,
 The Cardputer uses a shared keyboard layout. In the default navigation
 context, the physical keys map as `KEY_F` → up, `KEY_X` → down, `KEY_Z` → left,
 and `KEY_C` → right. Custom `LV_EVENT_KEYBOARD` handlers that process
-physical repeat events should match the raw `key_code` when they need these
-keyboard-specific controls. The native `LV_EVENT_KEY` path receives the
-context-normalized LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/
-`LV_KEY_LEFT`/`LV_KEY_RIGHT`.
+physical repeat events should match `semantic_key` (falling back to `key_code`)
+so the built-in keypad keeps these controls and external keyboards keep the
+letters. Use `key_item::builtin` when a shortcut must apply only to the
+built-in keypad. The native `LV_EVENT_KEY` path receives the context-normalized
+LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/`LV_KEY_LEFT`/
+`LV_KEY_RIGHT`.
 
 Do not parse `LV_EVENT_KEY` with `keyboard_item()` or cast its parameter to
 `key_item`; native LVGL key events have different parameter semantics and must

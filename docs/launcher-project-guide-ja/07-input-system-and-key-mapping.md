@@ -59,6 +59,7 @@ struct key_item {
     char     flage;
     uint32_t semantic_key;
     cp0_keyboard_input_context_t input_context;
+    bool     builtin;
     STAILQ_ENTRY(key_item) entries;
 };
 ```
@@ -132,7 +133,7 @@ const char *keyboard_device = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
 
 この設定が指すのは内蔵キーボードです。起動時には `ID_INPUT_KEYBOARD=1` を持つ外付け USB / Bluetooth キーボードも udev で列挙し、udev monitor で抜き差しを追跡します。外付けキーボードを設定に書く必要はありません。
 
-TCA8418 のカスタムキー表、Fn 状態、F/X/Z/C の方向別名は内蔵キーボードだけに適用されます。外付けキーボードは US の xkbcommon マッピングを使い、F/X/Z/C は文字のままです。非ターミナル外部アプリの実行中もキーボードスレッドはポーリングを続けますがキーは破棄します。内蔵キーボードの ESC は外部アプリの終了に使えます。抜き差しは処理し、ランチャーに戻ったときにデバイスを開き直す必要はありません。
+TCA8418 のカスタムキー表、Fn 状態、F/X/Z/C の方向別名は内蔵キーボードだけに適用されます。外付けキーボードは US の xkbcommon マッピングを使い、F/X/Z/C は文字のままです。非ターミナル外部アプリの実行中もキーボードスレッドはポーリングを続けますがキーは破棄します。内蔵キーボードの ESC は外部アプリの終了に使えますが、外付けキーボードの ESC はこの終了処理へ転送されません。抜き差しは処理し、ランチャーに戻ったときにデバイスを開き直す必要はありません。
 
 ### 4.2 読み取りとキュー投入
 
@@ -252,7 +253,7 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 | `UIGamePage` | `ui_app_game.hpp` | 矢印キーで移動、ENTER で開始/再開始、ESC で戻る |
 | `UISetupPage` | `ui_app_setup.hpp` | UP/DOWN または F/X で選択、ENTER/RIGHT または C で入る/確定、ESC/LEFT または Z で戻る。一部ページは R/D 対応 |
 | `UIGamePage` | `ui_app_game.hpp` | 共通ページキー処理を使用。ESC で戻る |
-| `UIIpPanelPage` | `ui_app_ip_panel.hpp` | F/X/Z/C を LV_KEY_* へ変換。UP/DOWN で選択、ESC で戻る |
+| `UIIpPanelPage` | `ui_app_ip_panel.hpp` | 内蔵の F/X/Z/C は `semantic_key` 経由で LV_KEY_* になります。UP/DOWN で選択、ESC で戻る |
 | `UISSHPage` | `ui_app_ssh.hpp` | UP/DOWN で Host/Port/User 切替、文字入力、BACKSPACE で削除、ENTER で接続、ESC で戻る |
 | `UITankBattlePage` | `ui_app_tank_battle.hpp` | `33(F)` 上、`45(X)` 下、`44(Z)` 左、`46(C)` 右、`57(SPACE)` 発射、ESC で戻る |
 
@@ -261,16 +262,7 @@ static uint32_t fzxc_to_arrow(uint32_t key)
 CardputerZero キーボードでは、`F/X/Z/C` が矢印キーの代替としてよく使われます。コードベースには 3 つのパターンがあります。
 
 1. ホーム画面 `ui_launch_page.cpp`: `fzxc_to_arrow()` が `F/X/Z/C` を `KEY_UP/DOWN/LEFT/RIGHT` へ変換します。
-2. `UIGamePage` や `UIIpPanelPage` のように、ページ内で LVGL キーへ変換します。
-
-```cpp
-switch (key) {
-case KEY_F: return LV_KEY_UP;
-case KEY_X: return LV_KEY_DOWN;
-case KEY_Z: return LV_KEY_LEFT;
-case KEY_C: return LV_KEY_RIGHT;
-}
-```
+2. 入力層が内蔵キーボードの F/X/Z/C を `semantic_key`（`KEY_UP/DOWN/LEFT/RIGHT`）と LVGL キー値に正規化します。ページは `semantic_key` またはネイティブの `LV_EVENT_KEY` を読み、`UIIpPanelPage` はもう自分で変換しません。外付けキーボードは F/X/Z/C のままです。
 
 3. ゲームでは evdev 番号を直接使うことがあります。`UITankBattlePage` では `KEY_MOVE_UP = 33`、`KEY_MOVE_DOWN = 45`、`KEY_MOVE_LEFT = 44`、`KEY_MOVE_RIGHT = 46` です。
 

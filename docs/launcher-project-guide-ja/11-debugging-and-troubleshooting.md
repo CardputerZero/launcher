@@ -193,7 +193,7 @@ APPLaunch が非ターミナル外部アプリを起動すると、自身の LVG
 ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|Calculator|AppStore|my_app' | grep -v grep
 ```
 
-まず外部アプリのプロセスグループを丁寧に終了するか、ESC を約 3 秒押し続けて `cp0_process_exec_blocking()` の SIGTERM を発火させます。
+まず外部アプリのプロセスグループを丁寧に終了するか、内蔵 ESC を約 3 秒押し続けて `cp0_process_exec_blocking()` の SIGTERM を発火させます。
 
 ### 3.5 SDL2 で範囲を絞る
 
@@ -335,7 +335,7 @@ ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|my_app|sh -c' | grep -v grep
 子プロセスがまだ動いている場合:
 
 - アプリ自身に終了させます。
-- ESC を約 3 秒押し続けます。
+- 内蔵 ESC を約 3 秒押し続けます。
 - ログに `[cp0] ESC held ... SIGTERM pgid ...` が含まれるか確認します。
 
 ### 6.3 ESC 長押しが効かない

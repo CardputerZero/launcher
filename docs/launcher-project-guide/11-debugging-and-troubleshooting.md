@@ -193,7 +193,7 @@ When APPLaunch starts a non-terminal external app, it pauses its own LVGL timer 
 ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|Calculator|AppStore|my_app' | grep -v grep
 ```
 
-First try to terminate the external app process group gracefully, or hold ESC for about 3 seconds so `cp0_process_exec_blocking()` triggers SIGTERM.
+First try to terminate the external app process group gracefully, or hold the built-in ESC for about 3 seconds so `cp0_process_exec_blocking()` triggers SIGTERM.
 
 ### 3.5 Use SDL2 to Narrow the Scope
 
@@ -335,7 +335,7 @@ ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|my_app|sh -c' | grep -v grep
 If the child process is still running:
 
 - Let the app exit by itself.
-- Hold ESC for about 3 seconds.
+- Hold the built-in ESC for about 3 seconds.
 - Check whether logs contain `[cp0] ESC held ... SIGTERM pgid ...`.
 
 ### 6.3 Long ESC Press Does Not Work
