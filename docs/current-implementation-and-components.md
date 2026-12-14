@@ -88,7 +88,10 @@ backend enumerates `ID_INPUT_KEYBOARD=1` external keyboards through udev and fol
 hotplug with a udev monitor; the built-in keypad is added explicitly. The
 TCA8418 custom key table, Fn state and F/X/Z/C navigation aliases apply only
 to the built-in keypad; external keyboards use the US xkbcommon mapping and
-keep their letters. While a non-terminal external app runs, the keyboard
+keep their letters. On the native LVGL key path external keyboards deliver only
+explicitly mapped navigation/control keys; their letters, digits and
+punctuation return 0. PageUp/PageDown pass through unchanged for both.
+While a non-terminal external app runs, the keyboard
 thread keeps polling, discards keys, forwards ESC state to the external app
 runner, and still handles hotplug. The Windows/Web emulator runtime sets
 `semantic_key` and `builtin` for its keys.

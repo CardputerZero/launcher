@@ -31,7 +31,7 @@ cp0_keypad_read_cb()
         |
         +-- lv_obj_send_event(lv_screen_active(), LV_EVENT_KEYBOARD, key_item)
         +-- registered global key handler(key_item)
-        +-- data->key = lvgl_key_from_evdev(semantic_key)
+        +-- data->key = lvgl_key_from_evdev(semantic_key, builtin)
 ```
 
 `LV_EVENT_KEYBOARD` is the shared CP0 custom event. The device `cp0_lvgl_keyboard.c` or SDL `sdl_lvgl_keyboard.c` backend registers it during initialization, before APPLaunch setup:
@@ -179,7 +179,7 @@ if (root)
 ui_global_hint_on_key(elm);
 
 const uint32_t semantic = elm->semantic_key ? elm->semantic_key : elm->key_code;
-data->key = lvgl_key_from_evdev((uint16_t)semantic);
+data->key = lvgl_key_from_evdev((uint16_t)semantic, elm->builtin);
 if (data->key) {
     data->state = (lv_indev_state_t)elm->key_state;
     data->continue_reading = !STAILQ_EMPTY(&keyboard_queue);
@@ -207,6 +207,10 @@ The dequeue code converts the semantic key to the LVGL navigation key:
 | `KEY_PREVIOUS` | `LV_KEY_PREV` |
 | `KEY_HOME` | `LV_KEY_HOME` |
 | `KEY_END` | `LV_KEY_END` |
+| `KEY_PAGEUP` | `KEY_PAGEUP` (unchanged) |
+| `KEY_PAGEDOWN` | `KEY_PAGEDOWN` (unchanged) |
+
+For any other key, the mapping returns the original evdev code on the built-in keypad and 0 on external keyboards. External letters, digits and punctuation therefore do not reach the native LVGL key path; built-in behavior is unchanged. PageUp/PageDown are passed through unchanged for both keyboards so the static info pages can scroll on a short press.
 
 If a page handles `LV_EVENT_KEYBOARD` directly for navigation, it should use `semantic_key` (falling back to `key_code`); use `key_code` for the physical key identity and `builtin` for built-in-only shortcuts. If a page delegates to LVGL's widget focus mechanism, it relies on `data->key`.
 

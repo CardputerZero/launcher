@@ -31,7 +31,7 @@ cp0_keypad_read_cb()
         |
         +-- lv_obj_send_event(lv_screen_active(), LV_EVENT_KEYBOARD, key_item)
         +-- registered global key handler(key_item)
-        +-- data->key = lvgl_key_from_evdev(semantic_key)
+        +-- data->key = lvgl_key_from_evdev(semantic_key, builtin)
 ```
 
 `LV_EVENT_KEYBOARD` は CP0 の共有カスタムイベントです。デバイス側の
@@ -181,7 +181,7 @@ if (root)
 ui_global_hint_on_key(elm);
 
 const uint32_t semantic = elm->semantic_key ? elm->semantic_key : elm->key_code;
-data->key = lvgl_key_from_evdev((uint16_t)semantic);
+data->key = lvgl_key_from_evdev((uint16_t)semantic, elm->builtin);
 if (data->key) {
     data->state = (lv_indev_state_t)elm->key_state;
     data->continue_reading = !STAILQ_EMPTY(&keyboard_queue);
@@ -209,6 +209,10 @@ free(elm);
 | `KEY_PREVIOUS` | `LV_KEY_PREV` |
 | `KEY_HOME` | `LV_KEY_HOME` |
 | `KEY_END` | `LV_KEY_END` |
+| `KEY_PAGEUP` | `KEY_PAGEUP`（そのまま返す） |
+| `KEY_PAGEDOWN` | `KEY_PAGEDOWN`（そのまま返す） |
+
+その他のキーは、内蔵キーボードでは元の evdev キーコードを返し、外付けキーボードでは 0 を返します。外付けキーボードの文字・数字・記号はネイティブの LVGL キーパスへ届きません。内蔵キーボードの動作は変わりません。PageUp/PageDown は両方のキーボードでそのまま返し、静的情報ページを短押しでスクロールできるようにします。
 
 ページが `LV_EVENT_KEYBOARD` を直接処理してナビゲーションする場合は、`semantic_key`（`key_code` へのフォールバック付き）を使います。物理キーの識別には `key_code`、内蔵キーボード専用のショートカットには `builtin` を使います。ページが LVGL のウィジェットフォーカス機構へ委譲する場合は、`data->key` に依存します。
 

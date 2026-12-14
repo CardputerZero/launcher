@@ -79,6 +79,8 @@ static uint32_t lvgl_key_from_evdev(uint16_t code, bool builtin)
     case KEY_ENTER:
     case KEY_KPENTER: return LV_KEY_ENTER;
     case KEY_NEXT: return LV_KEY_NEXT;
+    case KEY_PAGEUP:
+    case KEY_PAGEDOWN: return code;
     case KEY_TAB: return KEY_TAB;
     case KEY_PREVIOUS: return LV_KEY_PREV;
     case KEY_HOME: return LV_KEY_HOME;
