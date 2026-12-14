@@ -34,6 +34,7 @@
 #include "cp0_lvgl_app.h"
 #include "cp0_keyboard_keymap.h"
 #include "cp0_keyboard_navigation_contract.h"
+#include "cp0_keyboard_device_policy.h"
 #include "cp0_keyboard_lvgl_input.h"
 #include "../cp0_keyboard_thread_lifecycle.h"
 #include "../cp0_keyboard_queue.h"
@@ -60,14 +61,11 @@ static pthread_t keyboard_read_thread_id;
 static cp0_keyboard_thread_lifecycle_t keyboard_thread_lifecycle = {0};
 static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
 #ifdef __linux__
-static struct libinput *g_libinput = NULL;
 void keyboard_pause(void) {
     keyboard_paused_flag = 1;
-    if (g_libinput) libinput_suspend(g_libinput);
     SLOGI("[KBD] keyboard_pause()");
 }
 void keyboard_resume(void) {
-    if (g_libinput) libinput_resume(g_libinput);
     keyboard_paused_flag = 0;
     SLOGI("[KBD] keyboard_resume()");
 }
@@ -210,6 +208,7 @@ struct kbd_ctx {
     /* key repeat */
     int      repeat_fd;
     bool     repeating;
+    bool     repeat_builtin;
     struct key_item repeat_template;   /* save the last pressed key for repeat copies */
     bool fn_pressed;
     uint64_t fn_pressed_at_ms;
@@ -381,23 +380,38 @@ int cp0_keyboard_inject_text(const char *utf8)
 /* ============================================================
  *  Key repeat control
  * ============================================================ */
-static void repeat_start(struct kbd_ctx *kc) {
+static void repeat_start(struct kbd_ctx *kc, bool builtin) {
     const uint32_t key_code = kc->repeat_template.key_code;
-    const uint32_t delay_ms = cp0_keyboard_repeat_delay_ms(
-        key_code, kc->repeat_template.input_context);
+    const uint32_t delay_ms = cp0_keyboard_device_repeat_delay_ms(
+        builtin, key_code, kc->repeat_template.input_context);
     struct itimerspec ts = {
         .it_interval = { .tv_sec = 0, .tv_nsec = (long)REPEAT_RATE_MS  * 1000000L },
         .it_value    = { .tv_sec = 0, .tv_nsec = (long)delay_ms * 1000000L },
     };
     timerfd_settime(kc->repeat_fd, 0, &ts, NULL);
     kc->repeat_dev = kc->dev;
+    kc->repeat_builtin = builtin;
     kc->repeating = true;
 }
 static void repeat_stop(struct kbd_ctx *kc) {
     struct itimerspec ts = {0};
     timerfd_settime(kc->repeat_fd, 0, &ts, NULL);
     kc->repeat_dev = NULL;
+    kc->repeat_builtin = false;
     kc->repeating = false;
+}
+
+static void kbd_reset_modifiers(struct kbd_ctx *kc)
+{
+    if (!kc->state || !kc->keymap) return;
+    struct xkb_state *state = xkb_state_new(kc->keymap);
+    if (!state) return;
+    xkb_state_unref(kc->state);
+    kc->state = state;
+    if (kc->compose_state) xkb_compose_state_reset(kc->compose_state);
+    kc->fn_pressed = false;
+    repeat_stop(kc);
+    cp0_esc_state_reset();
 }
 
 /* Encode a UTF-32 code point as UTF-8 and return the byte count */
@@ -412,16 +426,19 @@ static void process_key(struct kbd_ctx *kc, uint32_t code, int pressed)
     item.key_code  = code;
     item.key_state = pressed ? KBD_KEY_PRESSED : KBD_KEY_RELEASED;
     item.input_context = cp0_keyboard_get_input_context();
-    item.semantic_key = cp0_keyboard_semantic_key(code, item.input_context);
-    const bool fn_active = kc->fn_pressed || (code == KEY_FN && pressed);
-    if (code == KEY_FN) {
+    const bool builtin = is_builtin_tca8418_device(kc, kc->dev);
+    item.semantic_key = cp0_keyboard_device_semantic_key(
+        builtin, code, item.input_context);
+    const bool fn_active = cp0_keyboard_device_fn_active(
+        builtin, kc->fn_pressed, code, pressed);
+    if (builtin && code == KEY_FN) {
         kc->fn_pressed = pressed;
         if (pressed) kc->fn_pressed_at_ms = monotonic_ms();
     }
 
     /* ---------- 1. TCA8418 custom keycodes first (built-in keypad only) ---------- */
     const struct cp0_keyboard_keymap_entry *mapped =
-        is_builtin_tca8418_device(kc, kc->dev) ? cp0_keyboard_keymap_lookup(code) : NULL;
+        builtin ? cp0_keyboard_keymap_lookup(code) : NULL;
     if (mapped) {
         xkb_keysym_t sym = xkb_keysym_from_name(mapped->sym_name,
                                                 XKB_KEYSYM_NO_FLAGS);
@@ -435,7 +452,7 @@ static void process_key(struct kbd_ctx *kc, uint32_t code, int pressed)
         if (pressed) {
             kc->repeat_template = item;
             kc->repeat_template.key_state = KBD_KEY_REPEATED;
-            repeat_start(kc);
+            repeat_start(kc, builtin);
         } else if (kc->repeating && kc->repeat_template.key_code == code) {
             repeat_stop(kc);
         }
@@ -529,7 +546,7 @@ static void process_key(struct kbd_ctx *kc, uint32_t code, int pressed)
     if (pressed && xkb_keymap_key_repeats(kc->keymap, keycode)) {
         kc->repeat_template = item;
         kc->repeat_template.key_state = KBD_KEY_REPEATED;
-        repeat_start(kc);
+        repeat_start(kc, builtin);
     } else if (!pressed && kc->repeating &&
                kc->repeat_template.key_code == code) {
         repeat_stop(kc);
@@ -655,6 +672,22 @@ static bool kbd_add_device_path(struct kbd_ctx *kc, const char *path)
     return true;
 }
 
+static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
+{
+    if (!kc || !dev) return;
+    for (size_t i = 0; i < kc->device_count; ++i) {
+        if (kc->devices[i].dev != dev) continue;
+        if (kc->dev == dev) kc->dev = NULL;
+        if (kc->repeat_dev == dev) repeat_stop(kc);
+        libinput_path_remove_device(dev);
+        libinput_device_unref(dev);
+        kc->devices[i] = kc->devices[kc->device_count - 1];
+        memset(&kc->devices[kc->device_count - 1], 0, sizeof(kc->devices[0]));
+        --kc->device_count;
+        return;
+    }
+}
+
 static void kbd_remove_device_path(struct kbd_ctx *kc, const char *path)
 {
     if (!kc || !path || path[0] == '\0') return;
@@ -670,13 +703,7 @@ static void kbd_remove_device_path(struct kbd_ctx *kc, const char *path)
                   libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
                   kc->devices[i].devnode);
             fflush(stdout);
-            if (kc->dev == dev) kc->dev = NULL;
-            if (kc->repeat_dev == dev) repeat_stop(kc);
-            libinput_path_remove_device(dev);
-            libinput_device_unref(dev);
-            kc->devices[i] = kc->devices[kc->device_count - 1];
-            memset(&kc->devices[kc->device_count - 1], 0, sizeof(kc->devices[0]));
-            --kc->device_count;
+            kbd_forget_device(kc, dev);
             return;
         }
     }
@@ -685,14 +712,8 @@ static void kbd_remove_device_path(struct kbd_ctx *kc, const char *path)
 static void kbd_remove_all_devices(struct kbd_ctx *kc)
 {
     if (!kc) return;
-    for (size_t i = 0; i < kc->device_count; ++i) {
-        struct libinput_device *dev = kc->devices[i].dev;
-        if (dev) {
-            libinput_path_remove_device(dev);
-            libinput_device_unref(dev);
-        }
-    }
-    kc->device_count = 0;
+    while (kc->device_count > 0)
+        kbd_forget_device(kc, kc->devices[kc->device_count - 1].dev);
     kc->dev = NULL;
     kc->repeat_dev = NULL;
 }
@@ -751,17 +772,15 @@ static void handle_udev_monitor_event(struct kbd_ctx *kc, struct udev_monitor *m
     udev_device_unref(ud);
 }
 
-static void drain_libinput_events(struct kbd_ctx *kc)
+static void drain_libinput_events(struct kbd_ctx *kc, bool process_keys)
 {
     libinput_dispatch(kc->li);
     struct libinput_event *ev;
     while ((ev = libinput_get_event(kc->li)) != NULL) {
         enum libinput_event_type ev_type = libinput_event_get_type(ev);
         if (ev_type == LIBINPUT_EVENT_DEVICE_REMOVED) {
-            struct libinput_device *dev = libinput_event_get_device(ev);
-            if (kc->dev == dev) kc->dev = NULL;
-            if (kc->repeat_dev == dev) repeat_stop(kc);
-        } else if (ev_type == LIBINPUT_EVENT_KEYBOARD_KEY) {
+            kbd_forget_device(kc, libinput_event_get_device(ev));
+        } else if (process_keys && ev_type == LIBINPUT_EVENT_KEYBOARD_KEY) {
             struct libinput_event_keyboard *kev =
                 libinput_event_get_keyboard_event(ev);
             uint32_t code = libinput_event_keyboard_get_key(kev);
@@ -835,20 +854,21 @@ void *keyboard_read_thread(void *argv) {
     };
     const nfds_t nfds = (mon_fd >= 0) ? 3 : 2;
 
-    g_libinput = kc.li;
     SLOGI("[KBD] Listening on %zu keyboard device(s) (built-in: %s, hotplug: %s)",
           kc.device_count,
           kc.builtin_sysname[0] ? kc.builtin_sysname : device_path,
           mon_fd >= 0 ? "enabled" : "disabled");
     fflush(stdout);
-    drain_libinput_events(&kc);
+    drain_libinput_events(&kc, true);
 
+    bool paused = false;
     while (!atomic_load_explicit(&keyboard_shutdown_requested,
                                  memory_order_acquire)) {
-        if (keyboard_paused_flag) {
-            usleep(50000);
-            continue;
-        }
+        const bool now_paused = keyboard_paused_flag != 0;
+        if (now_paused && !paused)
+            kbd_reset_modifiers(&kc);
+        paused = now_paused;
+
         int pr = poll(pfds, nfds, 100);
         if (pr < 0) {
             if (errno == EINTR) continue;
@@ -858,18 +878,18 @@ void *keyboard_read_thread(void *argv) {
 
         /* keyboard event */
         if (pfds[0].revents & POLLIN) {
-            drain_libinput_events(&kc);
+            drain_libinput_events(&kc, !paused);
         }
 
         /* repeat timer triggered */
         if (pfds[1].revents & POLLIN) {
             uint64_t exp;
             while (read(kc.repeat_fd, &exp, sizeof(exp)) == sizeof(exp)) {
-                if (kc.repeating) {
+                if (!paused && kc.repeating) {
                     recover_stale_fn(&kc);
                     /* refresh mods (prevents Shift, etc. from changing during repeat) */
                     kc.repeat_template.mods = get_mods(kc.state) |
-                        (kc.fn_pressed ? KBD_MOD_FN : 0);
+                        ((kc.fn_pressed && kc.repeat_builtin) ? KBD_MOD_FN : 0);
                     enqueue_key(&kc.repeat_template);
                 }
             }
@@ -878,12 +898,11 @@ void *keyboard_read_thread(void *argv) {
         /* udev hotplug event */
         if (nfds == 3 && (pfds[2].revents & POLLIN)) {
             handle_udev_monitor_event(&kc, mon, device_path);
-            drain_libinput_events(&kc);
+            drain_libinput_events(&kc, !paused);
         }
     }
 
 out:
-    g_libinput = NULL;
     if (kc.repeat_fd >= 0) close(kc.repeat_fd);
     free_xkb(&kc);
     kbd_remove_all_devices(&kc);

@@ -466,6 +466,11 @@ if [ "$(uname -s)" = "Linux" ]; then
         "$root/src/cp0/cp0_keyboard_keymap.c" \
         "$root/tests/test_keyboard_keymap.c" -lxkbcommon -o "$binary"
     "$binary"
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+        -I"$root/include" -I"$root/src/cp0" \
+        "$root/tests/test_keyboard_device_policy.c" -o "$binary"
+    "$binary"
 fi
 
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pthread \

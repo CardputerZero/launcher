@@ -98,6 +98,8 @@ Core rules:
 
 The current device-side image rule returns a relative path such as `share/images/<file>`, while audio and fonts return absolute paths under `/usr/share/APPLaunch/...`. Page code should follow the existing `img_path("xxx.png")` convention and not mix multiple root directories.
 
+`keyboard_device` names only the built-in keyboard; external USB/Bluetooth keyboards are discovered automatically through udev and need no configuration.
+
 ### 3.2 SDL Implementation `sdl_lvgl_file.cpp`
 
 The SDL implementation is in `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_file.cpp`. Its rules are mostly the same as the device-side implementation, but the root is decided by `get_app_root_path()`, and functions such as `app_relative_path(root_path, file, "share/images/")` adapt to development-machine run directories.

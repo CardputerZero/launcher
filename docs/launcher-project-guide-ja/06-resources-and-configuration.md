@@ -98,6 +98,8 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 
 現在のデバイス側画像ルールは `share/images/<file>` のような相対パスを返します。一方、音声とフォントは `/usr/share/APPLaunch/...` 配下の絶対パスを返します。ページコードでは既存の `img_path("xxx.png")` という慣例に従い、複数のルートディレクトリを混在させないでください。
 
+`keyboard_device` は内蔵キーボードだけを指します。外付け USB / Bluetooth キーボードは udev が自動的に検出するため、設定は不要です。
+
 ### 3.2 SDL 実装 `sdl_lvgl_file.cpp`
 
 SDL 実装は `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_file.cpp` にあります。ルールはデバイス側とほぼ同じですが、ルートは `get_app_root_path()` で決まり、`app_relative_path(root_path, file, "share/images/")` などの関数が開発マシン上の実行ディレクトリに合わせて調整します。

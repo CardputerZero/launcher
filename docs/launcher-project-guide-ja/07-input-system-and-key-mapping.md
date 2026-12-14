@@ -130,6 +130,10 @@ const char *keyboard_device = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
 
 このパスは `cp0_file_path("keyboard_device")` でも取得できます。
 
+この設定が指すのは内蔵キーボードです。起動時には `ID_INPUT_KEYBOARD=1` を持つ外付け USB / Bluetooth キーボードも udev で列挙し、udev monitor で抜き差しを追跡します。外付けキーボードを設定に書く必要はありません。
+
+TCA8418 のカスタムキー表、Fn 状態、F/X/Z/C の方向別名は内蔵キーボードだけに適用されます。外付けキーボードは標準の xkbcommon マッピングを使い、F/X/Z/C は文字のままです。外部アプリの実行中もキーボードスレッドはポーリングを続けますがキーは破棄し、抜き差しは処理します。ランチャーに戻ったときにデバイスを開き直す必要はありません。
+
 ### 4.2 読み取りとキュー投入
 
 `keyboard_read_thread()` は libinput でキーボードイベントを監視し、xkbcommon で `keysym`、`codepoint`、`utf8` を生成し、timerfd でリピートイベントを生成します。
