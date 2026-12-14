@@ -25,6 +25,9 @@ EscUiWatchdog::~EscUiWatchdog()
 
 void EscUiWatchdog::start()
 {
+#if defined(__EMSCRIPTEN__)
+    return;
+#endif
     std::lock_guard<std::mutex> lock(mutex_);
     if (started_) return;
     stopping_ = false;

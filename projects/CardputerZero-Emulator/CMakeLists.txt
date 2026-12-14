@@ -84,7 +84,7 @@ if(EMSCRIPTEN OR WIN32)
     add_definitions(-DLV_USE_FREETYPE=0)
 endif()
 if(EMSCRIPTEN)
-    add_compile_options(-sUSE_SDL=2 -pthread)
+    add_compile_options(-sUSE_SDL=2)
 endif()
 
 # SDL2 parent include for <SDL2/SDL.h>
@@ -563,11 +563,10 @@ if(EMSCRIPTEN)
 
     target_link_libraries(cardputer-zero-emu-web PRIVATE lvgl)
 
-    target_compile_options(cardputer-zero-emu-web PRIVATE -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -pthread)
+    target_compile_options(cardputer-zero-emu-web PRIVATE -sUSE_SDL=2 -sUSE_SDL_IMAGE=2)
     target_link_options(cardputer-zero-emu-web PRIVATE
         -sUSE_SDL=2
         -sUSE_SDL_IMAGE=2
-        -pthread -sPROXY_TO_PTHREAD=0
         -sSDL2_IMAGE_FORMATS=["png"]
         -sALLOW_MEMORY_GROWTH=1
         -sINITIAL_MEMORY=67108864

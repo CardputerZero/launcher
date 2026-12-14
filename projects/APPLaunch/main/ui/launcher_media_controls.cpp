@@ -61,6 +61,9 @@ public:
     void start()
     {
         stop();
+#if defined(__EMSCRIPTEN__)
+        return;
+#else
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stop_ = false;
@@ -71,6 +74,7 @@ public:
             } catch (...) {
             }
         });
+#endif
     }
 
     void stop()
