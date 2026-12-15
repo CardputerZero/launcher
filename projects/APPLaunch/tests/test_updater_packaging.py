@@ -295,6 +295,9 @@ for action_id in (
 ):
     assert f'action.id == "{action_id}"' in network_polkit
 assert network_polkit.count("action.id ==") == 4
+assert 'if ((action.id == "org.freedesktop.NetworkManager.network-control"' in network_polkit
+assert 'org.freedesktop.NetworkManager.enable-disable-wifi") &&\n        subject.isInGroup("sudo")) {' in network_polkit
+assert network_polkit.count("isInGroup") == 1
 assert 'subject.isInGroup("sudo")' in network_polkit
 assert "polkit.Result.YES" in network_polkit
 assert "subject.local" not in network_polkit

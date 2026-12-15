@@ -58,6 +58,9 @@ with tempfile.TemporaryDirectory() as temp_dir:
     assert (package_root / "usr/lib/systemd/system/applaunch-apt-update.service").is_file()
     assert (package_root / "usr/share/polkit-1/rules.d/60-applaunch-updater.rules").is_file()
     assert (package_root / "usr/share/polkit-1/rules.d/60-applaunch-network.rules").is_file()
+    network_rule = package_root / "usr/share/polkit-1/rules.d/60-applaunch-network.rules"
+    assert network_rule.read_text(encoding="utf-8") == packager._network_polkit_text()
+    assert (network_rule.stat().st_mode & 0o777) == 0o644
 
     doc_dir = package_root / "usr/share/doc/applaunch"
     for relative in (
