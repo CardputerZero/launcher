@@ -6,76 +6,55 @@
 
 #pragma once
 
-#include <chrono>
-#include <cstdint>
 #include <string>
 
-// External UI lock.
+// External screen ownership token.
 //
-// Another program takes over the framebuffer by appending one line
-// "<pid> <starttime>" to the lock file, where <starttime> is field 22 of
-// /proc/<pid>/stat. While any listed process is alive, the runner stops the
-// LVGL loop. Lines whose process has exited (or whose pid was reused, detected
-// by a different start time) and malformed lines are removed from the file.
-// Writers must hold flock(LOCK_EX) on the file while appending.
+// The runner and any external program share one lock file
+// (cp0_file_path("lock_file")). Whoever writes the framebuffer holds an
+// exclusive flock(LOCK_EX) on that file for as long as it owns the screen.
+// The kernel drops the lock when the holder dies - including SIGKILL, crashes
+// and OOM kills - so no liveness bookkeeping, /proc scan or polling is needed
+// on the runner side.
+//
+// The runner takes the token right before an LVGL update and releases it again
+// before it sleeps, so an external program can take the screen at any time.
+// While another process holds the token the runner stops LVGL timers, stops
+// dispatching input and sleeps until the next wake, then tries again.
 namespace cp0::ui_lock {
 
-inline constexpr std::chrono::milliseconds kPollPeriod{200};
-inline constexpr std::size_t kMaxFileBytes = 64 * 1024;
-
-struct Entry
+enum class Acquire
 {
-    long pid = 0;
-    unsigned long long start_time = 0;
+    acquired,    // the token is held; drawing is safe
+    busy,        // another process owns the screen
+    unavailable, // the lock file cannot be used; keep drawing without a token
 };
 
-// Parses "<pid> <starttime>" with optional surrounding blanks.
-bool parse_line(const std::string &line, Entry *entry);
-
-// Reads the start time of a live, non-zombie process from <proc_root>/<pid>/stat.
-bool read_start_time(const std::string &proc_root, long pid, unsigned long long *start_time);
-
-// Keeps the valid lines whose process still runs, normalised to "<pid> <starttime>\n".
-// *locked becomes true when a kept line names a process other than self_pid.
-std::string filter(const std::string &content, const std::string &proc_root, long self_pid, bool *locked);
-
-struct PollResult
-{
-    bool locked = false;
-    // The file could not be inspected now (busy or unreadable); keep the previous state.
-    bool skipped = false;
-    bool rewritten = false;
-};
-
-PollResult poll(const std::string &lock_path, const std::string &proc_root, long self_pid);
-PollResult poll(const std::string &lock_path);
-
-class PollGate
+class ScreenToken
 {
 public:
-    using clock = std::chrono::steady_clock;
+    explicit ScreenToken(std::string lock_path);
+    ~ScreenToken();
 
-    explicit PollGate(std::chrono::milliseconds period = kPollPeriod) : period_(period) {}
+    ScreenToken(const ScreenToken &) = delete;
+    ScreenToken &operator=(const ScreenToken &) = delete;
 
-    bool due(clock::time_point now)
-    {
-        if (started_ && now < next_) return false;
-        started_ = true;
-        next_ = now + period_;
-        return true;
-    }
+    // Tries to take the screen without blocking. acquired => owns() is true.
+    Acquire try_acquire();
 
-    uint32_t wait_ms(clock::time_point now) const
-    {
-        if (!started_ || now >= next_) return 0;
-        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(next_ - now).count();
-        return static_cast<uint32_t>(remaining);
-    }
+    // Drops the screen. Safe to call when the token is not held.
+    void release();
+
+    bool owns() const { return owns_; }
+    const std::string &path() const { return path_; }
 
 private:
-    std::chrono::milliseconds period_;
-    clock::time_point next_{};
-    bool started_ = false;
+    bool ensure_open();
+
+    std::string path_;
+    int fd_ = -1;
+    bool owns_ = false;
+    bool warned_unavailable_ = false;
 };
 
 } // namespace cp0::ui_lock
