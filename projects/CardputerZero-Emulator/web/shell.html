@@ -40,6 +40,7 @@
     onRuntimeInitialized: function() {
       document.getElementById('status').textContent =
         'Keyboard + mouse active. Click keys or type.';
+      document.body.setAttribute('data-emulator-ready', '1');
       document.getElementById('canvas').focus();
     }
   };

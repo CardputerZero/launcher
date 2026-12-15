@@ -81,7 +81,7 @@ if ! grep -Fq '[EMU] Running in browser.' "$scratch/browser.log"; then
   echo 'Web emulator did not start.' >&2
   exit 1
 fi
-if ! grep -Fq 'Keyboard + mouse active' "$scratch/dom.html"; then
+if ! grep -Fq 'data-emulator-ready="1"' "$scratch/dom.html"; then
   cat "$scratch/dom.html"
   echo 'Web emulator page did not initialize.' >&2
   exit 1

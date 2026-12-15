@@ -60,7 +60,8 @@ cd CardputerZero-Emulator
 On Windows, the emulator changes to its executable directory before loading
 resources, so bundled `APPLaunch/share/` files are found when the archive is
 extracted as a unit. The Windows runtime implements only the `Path` filesystem
-command, so directory listing, file reads, directory watching, and
+command; other device-backed services respond as unavailable rather than
+blocking the UI, so directory listing, file reads, directory watching, and
 launch/process controls are unavailable. Desktop app scanning, custom
 wallpapers, and starting external apps are not supported on Windows yet.
 
@@ -68,5 +69,5 @@ The Web build is single-threaded and can be served as a static directory (for
 example with `python3 -m http.server`). Packaged images are loaded from the
 preloaded `/images` directory; audio and fonts are not bundled in the Web
 archive. The Web runtime implements only the `Path` filesystem command;
-device-backed settings fail immediately, and some controls revert without a
-visible message.
+device-backed services respond as unavailable immediately, and some controls
+revert without a visible message.

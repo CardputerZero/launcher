@@ -18,6 +18,9 @@ cp0_keyboard_key_filter_t installed;
 cp0_keyboard_key_filter_t battery_previous;
 bool ui_running, locked, battery_visible;
 unsigned lock_calls, battery_calls, base_calls, battery_restores;
+#if defined(__EMSCRIPTEN__)
+unsigned resource_init_calls, service_stub_calls;
+#endif
 
 void check(bool condition, const char *message)
 {
@@ -64,6 +67,16 @@ extern "C" cp0_keyboard_key_filter_t cp0_keyboard_get_key_filter(void)
 {
     return installed;
 }
+#if defined(__EMSCRIPTEN__)
+extern "C" void emu_init_resource_paths(void)
+{
+    ++resource_init_calls;
+}
+extern "C" void emu_init_service_stubs(void)
+{
+    ++service_stub_calls;
+}
+#endif
 
 namespace launcher_ui {
 void init()
@@ -97,11 +110,15 @@ int main()
         const unsigned restores_before = battery_restores;
         ui_init();
         reset_counts();
-#if defined(__APPLE__)
-        check(installed != battery_filter, "Darwin shim installed after battery filter");
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
+        check(installed != battery_filter, "platform shim installed after battery filter");
         check(installed(&item) == 1, "lock screen consumes before visible reminder");
         check(lock_calls == 1 && battery_calls == 0 && base_calls == 0,
               "locked input never reaches reminder or underlying UI");
+#if defined(__EMSCRIPTEN__)
+        check(resource_init_calls == cycle + 1, "Web resource paths initialize on each ui_init");
+        check(service_stub_calls == cycle + 1, "Web service stubs initialize on each ui_init");
+#endif
 #else
         check(installed == battery_filter, "non-Darwin chain remains unchanged");
 #endif
@@ -125,7 +142,7 @@ int main()
     reset_counts();
     ui_init();
     ui_init();
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
     check(installed(&item) == 3, "unlocked input after double init reaches base filter");
     check(lock_calls == 1 && battery_calls == 1 && base_calls == 1,
           "double init does not duplicate or self-reference the filter chain");

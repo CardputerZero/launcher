@@ -210,6 +210,7 @@ file(GLOB CP0_LVGL_SDL_SRCS CONFIGURE_DEPENDS
 )
 set(CP0_LVGL_WIN32_SRCS
     src/cp0_web_runtime.cpp
+    src/emu_service_stubs.cpp
     ${CP0_LVGL_APP_COMMON_SRCS}
     ${CP0_LVGL}/src/win32/cp0_hal_stubs_win32.c
 )
@@ -343,7 +344,7 @@ endif()
 # target compiler is Windows, so use the system name as an additional guard.
 if(UNIX AND NOT APPLE AND NOT WIN32 AND NOT CMAKE_SYSTEM_NAME MATCHES "Windows|MSYS|MINGW")
     target_sources(cardputer-zero-emu PRIVATE ${CP0_LVGL_SDL_SRCS})
-    target_compile_definitions(cardputer-zero-emu PRIVATE HAL_PLATFORM_SDL=1)
+    target_compile_definitions(cardputer-zero-emu PRIVATE HAL_PLATFORM_SDL=1 EMU_HOST_SDL_KEYBOARD=1)
     target_link_options(cardputer-zero-emu PRIVATE -Wl,--allow-multiple-definition)
 endif()
 
@@ -503,6 +504,23 @@ if(BUILD_TESTING AND NOT WIN32)
         ${CP0_LVGL}/include
         ${APPLAUNCH}/ui)
     add_test(NAME emulator-app-input-filter COMMAND emulator-app-input-filter-test)
+
+    add_executable(emulator-web-input-filter-test
+        tests/test_app_input_filter.cpp ${APPLAUNCH_EMU_ENTRY})
+    target_include_directories(emulator-web-input-filter-test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/lib
+        ${CP0_LVGL}/include
+        ${APPLAUNCH}/ui)
+    target_compile_definitions(emulator-web-input-filter-test PRIVATE __EMSCRIPTEN__=1)
+    add_test(NAME emulator-web-input-filter COMMAND emulator-web-input-filter-test)
+
+    add_executable(emulator-service-stubs-test
+        tests/test_web_service_stubs.cpp src/emu_service_stubs.cpp)
+    target_include_directories(emulator-service-stubs-test PRIVATE
+        ${CP0_LVGL}/include
+        ${REPO_ROOT}/SDK/github_source/eventpp/include)
+    add_test(NAME emulator-service-stubs COMMAND emulator-service-stubs-test)
 endif()
 
 endif() # NOT EMSCRIPTEN
@@ -518,6 +536,7 @@ if(EMSCRIPTEN)
     file(GLOB         APPLAUNCH_HAL_SDL_CPP_WEB ${APPLAUNCH}/hal/sdl/*.cpp)
     set(CP0_LVGL_WEB_SRCS
         src/cp0_web_runtime.cpp
+        src/emu_service_stubs.cpp
         ${CP0_LVGL_APP_COMMON_SRCS}
         ${CP0_LVGL}/src/web/cp0_hal_stubs_web.c
     )
