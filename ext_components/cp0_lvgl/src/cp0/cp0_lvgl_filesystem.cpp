@@ -12,6 +12,7 @@
 #include "../cp0_c_api_boundary.hpp"
 #include "../cp0_init_once.hpp"
 #include "../cp0_integer_codec.hpp"
+#include "cp0_keyboard_device.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -179,7 +180,7 @@ private:
             const char *home = std::getenv("HOME");
             return home && home[0] ? home : "/tmp";
         }
-        if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-event";
+        if (file == "keyboard_device") return cp0_keyboard_device_resolve_or_fallback();
         if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 
         const cp0::filesystem::ResourceKind kind = cp0::filesystem::classify_resource(file);

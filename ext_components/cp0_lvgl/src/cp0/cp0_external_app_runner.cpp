@@ -8,6 +8,7 @@
 
 #include "cp0_esc_exit_policy.hpp"
 #include "cp0_esc_state.h"
+#include "cp0_keyboard_device.h"
 #include "../cp0_external_process_group.hpp"
 #include "cp0_process_commands.hpp"
 
@@ -38,8 +39,7 @@ namespace {
 
 const char *keyboard_device()
 {
-    const char *configured = std::getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-    return configured ? configured : "/dev/input/by-path/platform-3f804000.i2c-event";
+    return cp0_keyboard_device_resolve_or_fallback();
 }
 
 std::uint64_t monotonic_ms()

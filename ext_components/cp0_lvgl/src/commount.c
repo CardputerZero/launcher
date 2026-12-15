@@ -15,7 +15,7 @@ uint32_t lv_c_event[(2*CP0_C_EVENT_END)] = {0};
 static const char *getenv_default(const char *name, const char *dflt)
 {
     const char *value = getenv(name);
-    return value ? value : dflt;
+    return (value && value[0] != '\0') ? value : dflt;
 }
 
 void init_lvgl_env()
@@ -25,9 +25,16 @@ void init_lvgl_env()
     setenv("PULSE_SERVER", "unix:/run/user/1000/pulse/native", 1);
 
 #if LV_USE_EVDEV
-    const char *default_keyboard_device = cp0_file_path("keyboard_device");
-    const char *keyboard_device = getenv_default("LV_LINUX_KEYBOARD_DEVICE", default_keyboard_device);
-    setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    /* Only propagate explicit overrides here. The auto-detected I2C/SPI path
+     * is exported by init_input() (or by the keyboard thread once its polling
+     * finds a device), so a missing node is never latched as an override. */
+    const char *keyboard_device = getenv_default(
+        "APPLAUNCH_LINUX_KEYBOARD_DEVICE",
+        getenv_default("LV_LINUX_KEYBOARD_DEVICE", NULL));
+    if (keyboard_device != NULL)
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    else
+        unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
 
     const char *default_keyboard_map = cp0_file_path("keyboard_map");
     const char *keyboard_map = getenv_default("LV_LINUX_KEYBOARD_MAP", default_keyboard_map);
