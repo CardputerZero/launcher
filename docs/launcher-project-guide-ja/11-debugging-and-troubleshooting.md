@@ -162,7 +162,7 @@ journalctl --user -u APPLaunch.service -b --no-pager | grep -Ei 'segfault|assert
 | No `[BOOT] lv_init()` | プログラムが実行されていない、または非常に早期にクラッシュ | systemd、バイナリパス、動的ライブラリ、権限 |
 | Stops at `cp0_lvgl_init() starting` | 表示/入力/音声/ハードウェア初期化で停止 | framebuffer、evdev、音声デバイス、hardware HAL |
 | `ui_init done` appears but screen is black | first-frame flush 失敗、バックライト 0、アセットによりオブジェクト不可視 | framebuffer、バックライト、アセットパス |
-| Black after entering main loop | ページ描画問題、または外部アプリが表示をロック | ログ、ロックファイル、外部プロセス |
+| Black after entering main loop | ページ描画問題、または外部アプリが画面トークンを保持 | ログ、トークン保持者（`lsof`/`fuser`）、外部プロセス |
 
 ### 3.3 Framebuffer とバックライトを確認
 
