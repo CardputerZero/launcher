@@ -223,7 +223,7 @@ void LvSettingStaticInfoPage3::create_ui(lv_obj_t *parent)
     }
 
     const lv_font_t *hint_font = settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD);
-    add_label(scroll_body_ ? "UP/DOWN: scroll   ESC: back" : "ESC: back",
+    add_label(scroll_body_ ? "UP/DOWN/PgUp/PgDn: scroll  ESC: back" : "ESC: back",
               metric(LayoutMetric::ContentX),
               metric(LayoutMetric::FooterY),
               0x46DC87,
