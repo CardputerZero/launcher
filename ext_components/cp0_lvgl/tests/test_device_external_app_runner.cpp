@@ -2,6 +2,7 @@
 #include "../include/cp0_esc_state.h"
 #include "../src/cp0/cp0_external_app_runner.hpp"
 #include "../src/cp0/cp0_process_commands.hpp"
+#include "../src/cp0_ui_lock.hpp"
 
 #include <atomic>
 #include <cassert>
@@ -22,11 +23,23 @@ namespace {
 std::atomic<long long> g_hint_ns{0};
 std::atomic<long long> g_hide_ns{0};
 std::atomic<int> g_hint_count{0};
+std::atomic<int> g_keyboard_pause_count{0};
+std::atomic<int> g_keyboard_resume_count{0};
 long long now_ns()
 {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
+}
+
+extern "C" void keyboard_pause(void)
+{
+    g_keyboard_pause_count.fetch_add(1);
+}
+
+extern "C" void keyboard_resume(void)
+{
+    g_keyboard_resume_count.fetch_add(1);
 }
 
 extern "C" void ui_external_esc_hint(int visible)
@@ -41,6 +54,21 @@ extern "C" void ui_external_esc_hint(int visible)
 
 int main()
 {
+    {
+        const char *old_device = std::getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+        const std::string saved = old_device ? old_device : "";
+        assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/cp0-missing-keyboard", 1) == 0);
+        const int pauses = g_keyboard_pause_count.load();
+        const int resumes = g_keyboard_resume_count.load();
+        assert(cp0_external_app_runner::run("true", true) == -1);
+        assert(g_keyboard_pause_count.load() == pauses + 1);
+        assert(g_keyboard_resume_count.load() == resumes + 1);
+        if (old_device)
+            assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", saved.c_str(), 1) == 0);
+        else
+            assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+    }
+
     // No keyboard events: both a direct exit and a later orphan exit must wake the runner.
     alarm(25);
     int keys[2];
@@ -48,6 +76,22 @@ int main()
     const std::string keyboard = "/proc/self/fd/" + std::to_string(keys[0]);
     assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard.c_str(), 1) == 0);
     assert(cp0_external_app_runner::run("exit 17", true) == 17);
+
+    {
+        char dir_pattern[] = "/tmp/cp0-device-runner-lock.XXXXXX";
+        char *dir = mkdtemp(dir_pattern);
+        assert(dir);
+        const std::string lock_path = std::string(dir) + "/screen.lock";
+        cp0::ui_lock::ScreenToken token(lock_path);
+        cp0::ui_lock::ActiveScreenTokenScope scope(token);
+        assert(token.try_acquire() == cp0::ui_lock::Acquire::acquired);
+        const std::string child_command = "flock -n '" + lock_path + "' true";
+        assert(cp0_external_app_runner::run(child_command.c_str(), true) == 0);
+        assert(token.owns());
+        token.release();
+        assert(unlink(lock_path.c_str()) == 0);
+        assert(rmdir(dir) == 0);
+    }
 
     int marker[2];
     assert(pipe(marker) == 0);

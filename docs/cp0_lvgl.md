@@ -59,7 +59,7 @@ flock 9          # 阻塞直到 APPLaunch 让出屏幕；也可以用 flock -n 9
 # 进程以任何方式退出（正常退出 / 崩溃 / kill -9 / OOM）时，内核自动关闭 fd 并释放锁
 ```
 
-runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿到才调用 `lv_timer_handler()` 并刷屏，刷完立即释放，因此外部程序可以在两次更新之间随时接管；拿不到就停止 LVGL timer、停止派发按键、置 `LVGL_RUN_FLAGE = 0`，并睡到下一次唤醒（键盘或 `cp0_lvgl_wake()`）再试——**设备后端不做任何轮询**，也不读取 `/proc` 或记录 pid。释放由内核在持有进程死亡时完成，所以崩溃 / `kill -9` 不需要清理协议。令牌回到 runner 后置 `LVGL_RUN_FLAGE = 1` 并整屏重绘（外部程序可能已经画过 framebuffer）；从任意无界睡眠醒来后也同样整屏重绘。进入和退出占屏时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件内容不参与判定（可以为空）；令牌绑定 inode，使用期间不要删除或重建锁文件。锁文件打不开或 Windows/Web 后端上，runner 不持有令牌而继续绘制，不会冻结 UI。
+runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿到才调用 `lv_timer_handler()` 并刷屏，刷完立即释放，因此外部程序可以在两次更新之间随时接管；拿不到就停止 LVGL timer、停止派发按键、置 `LVGL_RUN_FLAGE = 0`，并睡到下一次唤醒（键盘或 `cp0_lvgl_wake()`）再试——**设备后端不做任何轮询**，也不读取 `/proc` 或记录 pid。释放由内核在持有进程死亡时完成，所以崩溃 / `kill -9` 不需要清理协议。令牌回到 runner 后置 `LVGL_RUN_FLAGE = 1` 并整屏重绘（外部程序可能已经画过 framebuffer）；从任意无界睡眠醒来后也同样整屏重绘。进入和退出占屏时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件内容不参与判定（可以为空）；令牌绑定 inode，使用期间不要删除或重建锁文件。锁文件打不开或 Windows/Web 后端上，runner 不持有令牌而继续绘制，不会冻结 UI。阻塞式启动外部应用时（设备端 `cp0_external_app_runner::run`、SDL 端 `sdl_external_app_runner::run`），LVGL 线程上的 runner 在 fork 子进程前暂时释放当前令牌，子进程退出后再用阻塞 `flock` 拿回，让使用 `cp0_lvgl` 的子应用可以在父进程等待期间占有屏幕。子进程退出时如果其他程序持有令牌，runner 会记录 `[ui_lock] waiting for ...`，一直阻塞到令牌释放；外部应用启动的 suspend/resume 过程和这段等待都不调用 `on_ui_lock`。令牌重新取回后 runner 会强制整屏重绘。不经过 `cp0_lvgl`、直接写 framebuffer 的子应用必须自己持有令牌，父进程不会代持。
 
 ### 页面
 
@@ -124,7 +124,7 @@ int cp0_process_run_argv(const char *const *argv, int background);
 int cp0_process_capture_argv(const char *const *argv, char *out, int out_size);
 ```
 
-`keep_root` 和 `background` 使用 0/1。`grace_ms` 最大 300000，`DelayMs` 信号参数也有同样上限。`cp0_process_run_sudo` 已 deprecated，必须改用异步 sudo 接口。外部应用执行前应使用 `cp0_desktop_exec_is_safe` 检查。
+`keep_root` 和 `background` 使用 0/1。`cp0_process_exec_blocking` 必须在 LVGL 线程调用，它在 fork 子进程前释放当前屏幕令牌、子进程退出后取回。`grace_ms` 最大 300000，`DelayMs` 信号参数也有同样上限。`cp0_process_run_sudo` 已 deprecated，必须改用异步 sudo 接口。外部应用执行前应使用 `cp0_desktop_exec_is_safe` 检查。
 
 ### sudo
 
@@ -267,7 +267,7 @@ int cp0_time_ntp_set(int enable);
 
 ### 进程：`cp0_signal_process_api(args, cb)`
 
-命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。
+命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`ExecBlocking` 必须在 LVGL 线程调用；它在 fork 子进程前释放当前屏幕令牌，子进程退出后用阻塞 `flock` 取回。使用 `cp0_lvgl` 的子进程会自行取令牌，直接写 framebuffer 的子进程必须自己持令牌（见上文屏幕令牌一节）。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。
 
 ### OS 信息和时间：`cp0_signal_osinfo_api` / `cp0_signal_timedate_api`
 

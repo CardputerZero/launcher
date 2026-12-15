@@ -236,7 +236,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | `.desktop` scanning/filtering/limit | `main/ui/desktop_app_loader.cpp` | `launcher_append_desktop_apps` (limit 128, `desktop_app_loader.hpp`) |
 | `.desktop` directory watching | `main/ui/app_directory_watcher.cpp` | `WATCH_POLL_PERIOD_MS` (3000ms) |
 | External app launch / return home | `main/ui/launch.cpp` | `Launch::launch_Exec` (ordering is locked by `tests/test_external_framebuffer_ownership.py`) |
-| UI lock / screen token (outside process takes the screen) | `ext_components/cp0_lvgl/src/cp0_ui_lock.{hpp,cpp}` + `cp0_lvgl_app_runner.cpp`; APPLaunch hook `launcher_ui::set_external_ui_lock` in `main/ui/ui.cpp` | `cp0::ui_lock::ScreenToken` (flock ownership), `Cp0LvglRunOptions::on_ui_lock`; tested by `ext_components/cp0_lvgl/tests/test_ui_lock.cpp` |
+| UI lock / screen token (outside process takes the screen) | `ext_components/cp0_lvgl/src/cp0_ui_lock.{hpp,cpp}` + `cp0_lvgl_app_runner.cpp`; APPLaunch hook `launcher_ui::set_external_ui_lock` in `main/ui/ui.cpp` | `cp0::ui_lock::ScreenToken` (flock ownership), `Cp0LvglRunOptions::on_ui_lock`; tested by `ext_components/cp0_lvgl/tests/test_ui_lock.cpp`, `test_device_external_app_runner.cpp`, and `test_sdl_external_app_runner.cpp`; waiting logs `[ui_lock] waiting for ...` |
 | Terminal app (PTY) | `main/ui/page_app/ui_app_st_session.cpp` | `pty_open`, `poll_cb`, `stop_pty` |
 | Terminal rendering / escape sequences | `main/ui/page_app/ui_app_st_parser.cpp`, `ui_app_st_renderer.cpp` | parsing and rendering are separated |
 | Terminal key encoding | `main/ui/model/st_key_encoder.cpp` + `tests/test_st_key_encoder.cpp` | — |
@@ -277,7 +277,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 
 | Type | Entry point | Behavior |
 | --- | --- | --- |
-| **External executable** (`.desktop`, `Exec`) | `Launch::launch_Exec()` | `cp0_signal_process_api({"ExecBlocking", ...})` — **blocking**; meanwhile `lv_timer_enable(false)` and the child process owns the framebuffer. **Do not** create timers / toasts / threads inside that window |
+| **External executable** (`.desktop`, `Exec`) | `Launch::launch_Exec()` | `cp0_signal_process_api({"ExecBlocking", ...})` — **blocking**; meanwhile `lv_timer_enable(false)` and the parent releases the screen token before fork; a child using `cp0_lvgl` acquires the token itself and a direct-framebuffer child must hold it itself. **Do not** create timers / toasts / threads inside that window |
 | **Terminal-style** (CLI, Python, `Terminal=true`) | `Launch::launch_Exec_in_terminal()` + `UISTPage` | goes through `cp0_signal_pty_api`, 30ms polling, ESC long-press to exit |
 
 The framebuffer hand-off order for external apps is **asserted point by point** by `tests/test_external_framebuffer_ownership.py` — read that test before refactoring the code.
@@ -289,7 +289,7 @@ A third path hands the screen to a program APPLaunch did **not** start (SSH, sys
 - `cp0_lvgl_run()` tries the token before every update and releases it right after the flush, so an external program can take the screen between updates. While another process holds it the loop skips `lv_timer_handler()`, sets `LVGL_RUN_FLAGE = 0`, clears the key queue and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`) — it does **not** poll. APPLaunch's `on_ui_lock` hook also stops the lock-screen idle timer and detaches the input group.
 - When the token comes back the loop sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen: another process may have painted the framebuffer while the loop slept. The same full repaint follows any unbounded semaphore wait, because a takeover during that sleep is invisible by design.
 - The file content is ignored (an empty file is fine). The token is bound to the inode: do **not** delete or recreate the lock file while programs use it. There is **no** forced-exit key for a holder; kill it or wait for it to exit.
-- `ScreenToken::try_acquire()` returns `busy` (another holder), `acquired`, or `unavailable`; on `unavailable` (Windows/Web, or an unreadable path) the runner draws without the token instead of freezing the UI.
+- `ScreenToken::try_acquire()` returns `busy` (another holder), `acquired`, or `unavailable`; on `unavailable` (Windows/Web, or an unreadable path) the runner draws without the token instead of freezing the UI. A blocking external app launch on the LVGL thread (`cp0_external_app_runner::run` on device, `sdl_external_app_runner::run` on SDL) suspends the active token before forking the child and reacquires it with blocking `flock` after the child exits, so a child using `cp0_lvgl` can take the screen. If another program holds the token when the child exits, the runner logs a wait and blocks until it is released; the handoff and any wait do not call `on_ui_lock`; a child that writes the framebuffer directly must hold the token itself.
 - Do not reintroduce pid records, `/proc` liveness checks or periodic lock polling in the runner loop; they were removed in favour of kernel ownership.
 
 ### 6.2 Adding a built-in page (minimal checklist)
@@ -510,7 +510,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | Change the emulator | `projects/CardputerZero-Emulator/` | CMake, not SCons |
 | Debug a blank screen / boot failure | `docs/.../11-debugging-and-troubleshooting.md` | `journalctl --user -u APPLaunch.service -f` |
 | Debug an external app that never returns | §6.1 of this file + `tests/test_external_framebuffer_ownership.py` | `main/ui/launch.cpp` |
-| Launcher stops drawing / ignores keys for no visible reason | §6.1 (screen token); find the flock holder (`lsof`/`fuser` on `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`) and look for `cp0_lvgl: UI locked` in the log | `ext_components/cp0_lvgl/src/cp0_ui_lock.cpp` |
+| Launcher stops drawing / ignores keys for no visible reason | §6.1 (screen token); find the flock holder (`lsof`/`fuser` on `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`) and look for `cp0_lvgl: UI locked` or `[ui_lock] waiting for ...` in the log | `ext_components/cp0_lvgl/src/cp0_ui_lock.cpp` |
 
 ---
 

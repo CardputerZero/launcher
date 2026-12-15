@@ -134,6 +134,7 @@ int cp0_wifi_disconnect_active(void);
 int cp0_wifi_radio_enabled(void);
 int cp0_wifi_radio_set_enabled(int enabled);
 
+/* LVGL thread only; releases and reacquires the active screen token around the child. */
 int cp0_process_exec_blocking(const char *exec_path, int keep_root);
 cp0_pid_t cp0_process_spawn(const char *exec_path, int keep_root);
 void cp0_process_stop(cp0_pid_t pid);

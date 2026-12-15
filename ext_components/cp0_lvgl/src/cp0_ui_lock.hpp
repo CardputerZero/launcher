@@ -42,6 +42,10 @@ public:
     // Tries to take the screen without blocking. acquired => owns() is true.
     Acquire try_acquire();
 
+    // Waits until the screen is available and takes it. Used when a blocking
+    // external app returns and the runner must draw again before continuing.
+    Acquire acquire_blocking();
+
     // Drops the screen. Safe to call when the token is not held.
     void release();
 
@@ -55,6 +59,46 @@ private:
     int fd_ = -1;
     bool owns_ = false;
     bool warned_unavailable_ = false;
+};
+
+// Registers the runner's live token so a blocking external app launch can
+// release the screen before waiting for the child and reacquire it afterwards.
+class ActiveScreenTokenScope
+{
+public:
+    explicit ActiveScreenTokenScope(ScreenToken &token);
+    ~ActiveScreenTokenScope();
+
+    ActiveScreenTokenScope(const ActiveScreenTokenScope &) = delete;
+    ActiveScreenTokenScope &operator=(const ActiveScreenTokenScope &) = delete;
+
+private:
+    ScreenToken *previous_ = nullptr;
+    ScreenToken *token_ = nullptr;
+    int previous_suspend_depth_ = 0;
+};
+
+void suspend_active_token();
+void resume_active_token();
+bool consume_active_token_refresh();
+
+// Active token registration and suspension are thread-local; the runner
+// registers its token on the LVGL thread and external app launches suspend it
+// from that same thread.
+
+class ActiveTokenSuspension
+{
+public:
+    ActiveTokenSuspension();
+    ~ActiveTokenSuspension();
+
+    ActiveTokenSuspension(const ActiveTokenSuspension &) = delete;
+    ActiveTokenSuspension &operator=(const ActiveTokenSuspension &) = delete;
+
+    void resume();
+
+private:
+    bool active_ = true;
 };
 
 } // namespace cp0::ui_lock

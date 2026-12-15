@@ -80,6 +80,9 @@ assert "void cp0_lvgl_set_idle(bool idle);" in RUNNER_HEADER
 assert "runner_idle.load" in RUNNER
 assert "cp0_lvgl_set_idle(true);" in LAUNCHER
 assert "cp0_lvgl_set_idle(false);" in LAUNCHER
+assert 'cp0::ui_lock::ScreenToken screen(cp0_file_path("lock_file"));' in RUNNER
+assert "cp0::ui_lock::ActiveScreenTokenScope active_screen_token(screen);" in RUNNER
+assert RUNNER.index("ScreenToken screen(") < RUNNER.index("ActiveScreenTokenScope active_screen_token(screen)")
 
 # The package ships the tmpfiles rule granting the gpio group write access to
 # the staged nodes, mirroring the image's cardputerzero-leds.conf, and the

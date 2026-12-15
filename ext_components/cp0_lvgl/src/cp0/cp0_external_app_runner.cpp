@@ -8,6 +8,7 @@
 
 #include "cp0_esc_exit_policy.hpp"
 #include "cp0_esc_state.h"
+#include "../cp0_ui_lock.hpp"
 #include "../cp0_external_process_group.hpp"
 #include "cp0_process_commands.hpp"
 
@@ -48,6 +49,18 @@ std::uint64_t monotonic_ms()
             std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+struct KeyboardPauseGuard {
+    KeyboardPauseGuard() { keyboard_pause(); }
+    ~KeyboardPauseGuard() { resume(); }
+    void resume()
+    {
+        if (resumed) return;
+        resumed = true;
+        keyboard_resume();
+    }
+    bool resumed = false;
+};
+
 } // namespace
 
 int run(const char *command, bool keep_root)
@@ -57,22 +70,22 @@ int run(const char *command, bool keep_root)
     (void)keep_root;
     return -1;
 #else
-    keyboard_pause();
+    KeyboardPauseGuard keyboard_guard;
     const bool subreaper = cp0_process_group::enable_subreaper();
 
     int keyboard_fd = open(keyboard_device(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (keyboard_fd < 0) {
         std::perror("[cp0] open evdev");
-        keyboard_resume();
         return -1;
     }
     std::printf("[cp0] Opened evdev %s (no EVIOCGRAB; shared with child)\n", keyboard_device());
     std::fflush(stdout);
 
+    cp0::ui_lock::ActiveTokenSuspension token_suspension;
     const pid_t pid = fork();
     if (pid < 0) {
         close(keyboard_fd);
-        keyboard_resume();
+        token_suspension.resume();
         return -1;
     }
     if (pid == 0) {
@@ -114,7 +127,7 @@ int run(const char *command, bool keep_root)
                     } while (rc < 0 && errno == EINTR);
                     while (eventfd_write(child_event, rc == 0 ? 1 : 2) < 0 && errno == EINTR) {}
                 });
-            } catch (const std::system_error &) {
+            } catch (...) {
                 close(child_event);
                 child_event = -1;
             }
@@ -180,7 +193,8 @@ int run(const char *command, bool keep_root)
                  leader_reaped ? 1 : 0);
     if (keyboard_fd >= 0) close(keyboard_fd);
     cp0_esc_state_reset();
-    keyboard_resume();
+    token_suspension.resume();
+    keyboard_guard.resume();
     std::printf("[cp0] Returned to launcher\n");
     std::fflush(stdout);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;

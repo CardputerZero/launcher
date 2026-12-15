@@ -22,6 +22,10 @@ namespace cp0::ui_lock {
 
 namespace {
 
+thread_local ScreenToken *active_screen_token = nullptr;
+thread_local int active_token_suspend_depth = 0;
+thread_local bool active_token_refresh_requested = false;
+
 #if !defined(_WIN32)
 // The token must survive a writer that removes and recreates the lock file:
 // flock() belongs to the inode, so a stale fd would silently share the screen
@@ -99,8 +103,17 @@ Acquire ScreenToken::try_acquire()
             break;
         }
         if (::flock(fd_, LOCK_EX | LOCK_NB) == 0) {
-            owns_ = true;
-            return Acquire::acquired;
+            if (file_matches_path(fd_, path_)) {
+                owns_ = true;
+                return Acquire::acquired;
+            }
+            (void)::flock(fd_, LOCK_UN);
+            if (fd_ >= 0) {
+                ::close(fd_);
+                fd_ = -1;
+            }
+            last_error = EAGAIN;
+            continue;
         }
         last_error = errno;
         if (last_error == EWOULDBLOCK || last_error == EAGAIN) return Acquire::busy;
@@ -121,12 +134,129 @@ Acquire ScreenToken::try_acquire()
 #endif
 }
 
+Acquire ScreenToken::acquire_blocking()
+{
+#if defined(_WIN32)
+    return Acquire::unavailable;
+#else
+    const Acquire first = try_acquire();
+    if (first != Acquire::busy) return first;
+
+    std::fprintf(stderr, "[ui_lock] waiting for %s\n", path_.c_str());
+    std::fflush(stderr);
+
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        int result = 0;
+        do {
+            result = ::flock(fd_, LOCK_EX);
+        } while (result != 0 && errno == EINTR);
+        if (result != 0) {
+            const int error = errno;
+            if (fd_ >= 0) {
+                ::close(fd_);
+                fd_ = -1;
+            }
+            if (!warned_unavailable_) {
+                warned_unavailable_ = true;
+                std::fprintf(stderr, "[ui_lock] cannot take %s: %s; drawing without the screen token\n",
+                             path_.c_str(), std::strerror(error));
+            }
+            return Acquire::unavailable;
+        }
+        if (file_matches_path(fd_, path_)) {
+            owns_ = true;
+            return Acquire::acquired;
+        }
+        (void)::flock(fd_, LOCK_UN);
+        if (fd_ >= 0) {
+            ::close(fd_);
+            fd_ = -1;
+        }
+        if (!ensure_open()) {
+            const int error = errno;
+            if (!warned_unavailable_) {
+                warned_unavailable_ = true;
+                std::fprintf(stderr, "[ui_lock] cannot take %s: %s; drawing without the screen token\n",
+                             path_.c_str(), std::strerror(error));
+            }
+            return Acquire::unavailable;
+        }
+    }
+
+    if (!warned_unavailable_) {
+        warned_unavailable_ = true;
+        std::fprintf(stderr, "[ui_lock] cannot lock current %s; drawing without the screen token\n",
+                     path_.c_str());
+    }
+    return Acquire::unavailable;
+#endif
+}
+
 void ScreenToken::release()
 {
 #if !defined(_WIN32)
     if (owns_ && fd_ >= 0) ::flock(fd_, LOCK_UN);
 #endif
     owns_ = false;
+}
+
+ActiveScreenTokenScope::ActiveScreenTokenScope(ScreenToken &token)
+    : previous_(active_screen_token),
+      token_(&token),
+      previous_suspend_depth_(active_token_suspend_depth)
+{
+    active_screen_token = token_;
+    active_token_suspend_depth = 0;
+}
+
+ActiveScreenTokenScope::~ActiveScreenTokenScope()
+{
+    if (active_screen_token != token_) return;
+    active_screen_token = previous_;
+    active_token_suspend_depth = previous_suspend_depth_;
+}
+
+void suspend_active_token()
+{
+    if (!active_screen_token) return;
+    if (active_token_suspend_depth == 0) {
+        if (!active_screen_token->owns()) return;
+        active_screen_token->release();
+    }
+    ++active_token_suspend_depth;
+}
+
+void resume_active_token()
+{
+    if (active_token_suspend_depth == 0) return;
+    --active_token_suspend_depth;
+    if (active_token_suspend_depth > 0) return;
+    if (active_screen_token) active_screen_token->acquire_blocking();
+    active_token_refresh_requested = true;
+}
+
+bool consume_active_token_refresh()
+{
+    const bool requested = active_token_refresh_requested;
+    active_token_refresh_requested = false;
+    return requested;
+}
+
+ActiveTokenSuspension::ActiveTokenSuspension()
+{
+    suspend_active_token();
+}
+
+ActiveTokenSuspension::~ActiveTokenSuspension()
+{
+    resume();
+}
+
+void ActiveTokenSuspension::resume()
+{
+    if (!active_) return;
+    active_ = false;
+    resume_active_token();
 }
 
 } // namespace cp0::ui_lock

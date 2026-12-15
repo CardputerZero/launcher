@@ -8,6 +8,7 @@
 
 #include "cp0_esc_exit_policy.hpp"
 #include "cp0_esc_state.h"
+#include "../cp0_ui_lock.hpp"
 #include "../cp0_external_process_group.hpp"
 
 #include <chrono>
@@ -40,6 +41,7 @@ int run(const char *command)
     return -1;
 #else
     const bool subreaper = cp0_process_group::enable_subreaper();
+    cp0::ui_lock::ActiveTokenSuspension token_suspension;
     const pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
@@ -81,6 +83,7 @@ int run(const char *command)
     std::fprintf(stderr, "[process] external app group drained pgid=%d leader_reaped=%d\n",
                  static_cast<int>(pid), leader_reaped ? 1 : 0);
     cp0_esc_state_reset();
+    token_suspension.resume();
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 #endif
 }

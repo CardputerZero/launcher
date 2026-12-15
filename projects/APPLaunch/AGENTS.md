@@ -225,7 +225,11 @@ the lock and restarts the idle interval; it does not resume a previous lock stat
 outside process takes and releases the screen through the screen token
 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`; it also detaches and restores the
 keypad input group. The token is the exclusive `flock(LOCK_EX)` held by whoever
-owns the screen (see §6.1 of the root `AGENTS.md`).
+owns the screen (see §6.1 of the root `AGENTS.md`). `Launch::launch_Exec()` also
+hands the screen to the external child through the screen token: the active token
+is suspended before fork and reacquired with blocking `flock` after the child
+exits; these handoff transitions and any wait do not call `on_ui_lock`
+(`launch_Exec` drives the lock screen directly).
 
 `settings/settings_screen_timeout_page.*` implements Screen -> DarkTime.
 It reads and saves `dark_time` through `GetInt`, `SetInt`, and `Save`, with

@@ -266,6 +266,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
         // never inspects pids or polls: it takes the token before each update
         // and sleeps when another program owns the screen.
         cp0::ui_lock::ScreenToken screen(cp0_file_path("lock_file"));
+        cp0::ui_lock::ActiveScreenTokenScope active_screen_token(screen);
         bool screen_paused = false;
         bool force_full_refresh = true;
 
@@ -344,6 +345,8 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
             }
             uint32_t milliseconds = lv_timer_handler();
             screen.release();
+            if (cp0::ui_lock::consume_active_token_refresh())
+                force_full_refresh = true;
             if (options.should_quit && options.should_quit())
                 break;
             if (milliseconds == LV_NO_TIMER_READY) {
