@@ -48,7 +48,13 @@ static int host_screensaver_filter_key(const struct key_item *elm)
 {
     typedef int (*filter_fn)(const struct key_item *);
     static filter_fn filter;
-    if (!filter) filter = (filter_fn)dlsym(RTLD_DEFAULT, "ui_screensaver_filter_key");
+    static int looked_up;
+    if (!looked_up) {
+        looked_up = 1;
+        filter = (filter_fn)dlsym(RTLD_DEFAULT, "ui_screensaver_filter_key");
+        if (!filter)
+            fprintf(stderr, "cp0_lvgl: ui_screensaver_filter_key not found; lock screen filtering disabled\n");
+    }
     return filter ? filter(elm) : 0;
 }
 
@@ -56,7 +62,13 @@ static void host_global_hint_on_key(const struct key_item *elm)
 {
     typedef void (*handler_fn)(const struct key_item *);
     static handler_fn handler;
-    if (!handler) handler = (handler_fn)dlsym(RTLD_DEFAULT, "ui_global_hint_on_key");
+    static int looked_up;
+    if (!looked_up) {
+        looked_up = 1;
+        handler = (handler_fn)dlsym(RTLD_DEFAULT, "ui_global_hint_on_key");
+        if (!handler)
+            fprintf(stderr, "cp0_lvgl: ui_global_hint_on_key not found; global shortcuts disabled\n");
+    }
     if (handler) handler(elm);
 }
 #else

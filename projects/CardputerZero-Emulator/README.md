@@ -27,8 +27,12 @@ SDL event through `SDL_PushEvent` and verifies both reach the app's
 `LV_EVENT_KEYBOARD` path. Navigation and reset are smoke checks: the emulator
 performs them and exits cleanly; the test does not assert the selected app or
 rendered UI state. `emulator-saved-volume-exit` starts with a saved volume and
-checks clean shutdown of the restore worker. Each test uses its own configuration
+checks clean shutdown of the restore worker; each uses its own configuration
 under the build directory instead of the developer's home configuration.
+`emulator-web-input-filter` compiles the Web filter shim branch on the host,
+`emulator-service-stubs` checks the unavailable-service placeholders, and on
+Linux `emulator-host-filter-symbols` verifies the executable resolves the app's
+strong lock-screen filter symbols instead of defining weak stubs.
 
 Change into the build directory and run `./cardputer-zero-emu` to open the
 compact device skin. The native cp0 input runtime handles physical/on-screen

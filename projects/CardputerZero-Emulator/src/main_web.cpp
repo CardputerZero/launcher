@@ -254,6 +254,12 @@ int main(int, char*[]) {
 
     ui_init();
     printf("[EMU] Running in browser.\n");
+    EM_ASM({
+        document.getElementById('status').textContent =
+            'Keyboard + mouse active. Click keys or type.';
+        document.body.setAttribute('data-emulator-ready', '1');
+        document.getElementById('canvas').focus();
+    });
 
     emscripten_set_main_loop(main_loop, 0, 1);
     return 0;

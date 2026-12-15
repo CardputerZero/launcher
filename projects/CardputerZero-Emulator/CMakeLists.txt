@@ -523,6 +523,15 @@ if(BUILD_TESTING AND NOT WIN32)
     add_test(NAME emulator-service-stubs COMMAND emulator-service-stubs-test)
 endif()
 
+if(UNIX AND NOT APPLE AND NOT WIN32 AND NOT EMSCRIPTEN AND BUILD_TESTING AND TARGET APPLaunch)
+    add_test(NAME emulator-host-filter-symbols
+        COMMAND ${CMAKE_COMMAND}
+            -DNM=${CMAKE_NM}
+            -DEMU_BINARY=$<TARGET_FILE:cardputer-zero-emu>
+            -DAPPLAUNCH_LIBRARY=$<TARGET_FILE:APPLaunch>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_host_filter_symbols.cmake)
+endif()
+
 endif() # NOT EMSCRIPTEN
 
 # ---------------------------------------------------------------------------
