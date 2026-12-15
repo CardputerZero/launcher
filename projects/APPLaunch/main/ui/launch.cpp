@@ -10,13 +10,13 @@
 #include "builtin_app_registry.hpp"
 #include "desktop_app_loader.hpp"
 #include "esc_hold_hint_controller.h"
-#include "launcher_media_controls.h"
 #include "ui.h"
 #include "generated/page_app.h"
 #include "ui_launch_page.h"
 #include "ui_screensaver.h"
 #include "ui_loading.h"
 #include "cp0_lvgl_app.h"
+#include "launcher_media_controls.h"
 #include "sample_log.h"
 
 #include <exception>
@@ -179,9 +179,9 @@ void Launch::launch_Exec(const std::string &exec, bool keep_root)
     ui_loading::hide();
     lv_obj_invalidate(lv_screen_active());
     lv_refr_now(disp);
-    launcher_media_controls::refresh_volume_cache();
     LVGL_RUN_FLAGE = 1;
     ui_screensaver_set_foreground(1);
+    launcher_media_controls::refresh_volume_cache();
 }
 
 void Launch::select_next_app()

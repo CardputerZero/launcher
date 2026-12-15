@@ -27,29 +27,36 @@ LauncherMediaControlsModel model;
 /* Volume cached at launcher startup. Every successful write (and every
  * authoritative mixer read routed through update_cached_volume()) refreshes
  * it, so shortcuts and Settings render one value instead of racing the mixer. */
-std::atomic<int> g_cached_volume{-1};
-std::mutex g_volume_cache_mutex;
-uint32_t g_volume_cache_generation = 0;
-
-void store_cached_volume(int percent)
+struct CachedVolume
 {
-    std::lock_guard<std::mutex> lock(g_volume_cache_mutex);
-    ++g_volume_cache_generation;
-    g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(percent));
-}
+    void store(int percent)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++generation;
+        value.store(LauncherMediaControlsModel::clamp_percent(percent));
+    }
 
-uint32_t volume_cache_generation()
-{
-    std::lock_guard<std::mutex> lock(g_volume_cache_mutex);
-    return g_volume_cache_generation;
-}
+    int load() const { return value.load(); }
 
-void publish_cached_volume(int percent, uint32_t generation)
-{
-    std::lock_guard<std::mutex> lock(g_volume_cache_mutex);
-    if (g_volume_cache_generation != generation) return;
-    g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(percent));
-}
+    uint32_t current_generation() const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return generation;
+    }
+
+    void publish_if_current(int percent, uint32_t expected_generation)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (generation != expected_generation) return;
+        value.store(LauncherMediaControlsModel::clamp_percent(percent));
+    }
+
+    mutable std::mutex mutex;
+    uint32_t generation = 0;
+    std::atomic<int> value{-1};
+};
+
+CachedVolume g_cached_volume;
 
 constexpr int kStartupVolumeReadAttempts = 5;
 constexpr std::chrono::milliseconds kStartupVolumeReadInterval{400};
@@ -166,13 +173,13 @@ private:
 
     void publish(int volume, uint32_t generation)
     {
-        publish_cached_volume(volume, generation);
+        g_cached_volume.publish_if_current(volume, generation);
     }
 
     void run()
     {
         for (;;) {
-            const uint32_t generation = volume_cache_generation();
+            const uint32_t generation = g_cached_volume.current_generation();
             bool published = false;
             int previous   = -1;
             int last_valid = -1;
@@ -260,7 +267,7 @@ int read_volume()
     volume = LauncherMediaControlsModel::clamp_percent(volume);
     /* The first authoritative value becomes the cache, so a shortcut pressed
      * before the startup read completed cannot disagree with Settings. */
-    store_cached_volume(volume);
+    g_cached_volume.store(volume);
     return volume;
 }
 
@@ -292,7 +299,7 @@ int write_volume(int previous, int percent)
         return previous;
     }
     model.set_volume(written);
-    store_cached_volume(written);
+    g_cached_volume.store(written);
     return written;
 }
 
@@ -384,7 +391,11 @@ void start_volume_cache()
 
 void refresh_volume_cache()
 {
+#if defined(__EMSCRIPTEN__)
+    return;
+#else
     g_startup_volume_cache.refresh();
+#endif
 }
 
 void stop_volume_cache()
@@ -394,7 +405,7 @@ void stop_volume_cache()
 
 void update_cached_volume(int percent)
 {
-    store_cached_volume(percent);
+    g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(percent));
 }
 
 int adjust_volume(int delta_percent)

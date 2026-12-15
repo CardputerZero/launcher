@@ -31,7 +31,28 @@ eventpp::CallbackList<void(std::list<std::string>, std::function<void(int, std::
 
 namespace {
 
-std::atomic<int> sink_volume{63};
+struct TestVolume
+{
+    TestVolume &operator=(int next)
+    {
+        value.store(next);
+        return *this;
+    }
+
+    operator int() const { return value.load(); }
+
+    std::atomic<int> value{63};
+};
+
+std::mutex audio_commands_mutex;
+std::mutex read_gate_mutex;
+std::condition_variable read_gate_cv;
+bool read_gate_enabled = false;
+bool read_entered      = false;
+bool read_release      = false;
+bool volume_read_failed = false;
+
+TestVolume sink_volume;
 int configured_volume = 80;
 int backlight_maximum = 255;
 int backlight_value = 102;
@@ -40,28 +61,14 @@ bool brightness_config_missing = false;
 bool backlight_write_failed = false;
 int config_writes = 0;
 bool sink_muted = true;
-bool volume_read_failed = false;
 int mute_toggles = 0;
-std::mutex audio_commands_mutex;
 std::vector<std::string> audio_commands;
-
-std::mutex read_gate_mutex;
-std::condition_variable read_gate_cv;
-bool read_gate_enabled = false;
-bool read_entered      = false;
-bool read_release      = false;
 
 std::size_t count_commands(const std::string &command)
 {
     std::lock_guard<std::mutex> lock(audio_commands_mutex);
     return static_cast<std::size_t>(
         std::count(audio_commands.begin(), audio_commands.end(), command));
-}
-
-std::string command_at(std::size_t index)
-{
-    std::lock_guard<std::mutex> lock(audio_commands_mutex);
-    return audio_commands.at(index);
 }
 
 bool wait_for_cached_volume(int expected, int timeout_ms = 3000)
@@ -95,6 +102,18 @@ int main()
                 std::lock_guard<std::mutex> lock(audio_commands_mutex);
                 audio_commands.push_back(command);
             }
+            if (command == "VolumeRead") {
+                if (volume_read_failed) {
+                    reply(callback, -1, "read failed");
+                    return;
+                }
+                std::unique_lock<std::mutex> lock(read_gate_mutex);
+                if (read_gate_enabled) {
+                    read_entered = true;
+                    read_gate_cv.notify_all();
+                    read_gate_cv.wait(lock, [] { return read_release; });
+                }
+            }
 
             if (command == "MuteRead") {
                 reply(callback, 0, sink_muted ? "1" : "0");
@@ -103,23 +122,11 @@ int main()
                 ++mute_toggles;
                 reply(callback, 0, sink_muted ? "1" : "0");
             } else if (command == "VolumeRead") {
-                if (volume_read_failed) {
-                    reply(callback, -1, "read failed");
-                    return;
-                }
-                {
-                    std::unique_lock<std::mutex> lock(read_gate_mutex);
-                    if (read_gate_enabled) {
-                        read_entered = true;
-                        read_gate_cv.notify_all();
-                        read_gate_cv.wait(lock, [] { return read_release; });
-                    }
-                }
-                reply(callback, 0, std::to_string(sink_volume.load()));
+                reply(callback, 0, std::to_string(sink_volume));
             } else if (command == "VolumeWrite") {
                 assert(arguments.size() == 2);
                 sink_volume = std::stoi(*std::next(arguments.begin()));
-                reply(callback, 0, std::to_string(sink_volume.load()));
+                reply(callback, 0, std::to_string(sink_volume));
             } else {
                 assert(false);
             }
@@ -197,11 +204,11 @@ int main()
     assert(launcher_media_controls::cached_volume() == 50);
     assert(mute_toggles == 1);
     assert(count_commands("VolumeRead") == startup_reads);
-    assert(command_at(0) == "VolumeRead");
-    assert(command_at(1) == "VolumeRead");
-    assert(command_at(2) == "MuteRead");
-    assert(command_at(3) == "MuteToggle");
-    assert(command_at(4) == "VolumeWrite");
+    assert(audio_commands[0] == "VolumeRead");
+    assert(audio_commands[1] == "VolumeRead");
+    assert(audio_commands[2] == "MuteRead");
+    assert(audio_commands[3] == "MuteToggle");
+    assert(audio_commands[4] == "VolumeWrite");
 
     // An external mixer change does not reach the shortcut until something
     // publishes it (the Settings read or a write does).
