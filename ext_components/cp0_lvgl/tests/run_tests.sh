@@ -16,13 +16,16 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 binary="${TMPDIR:-/tmp}/cp0_lvgl_test_async_utils.$$"
 init_plan_object="${TMPDIR:-/tmp}/cp0_lvgl_test_init_plan.$$"
 esc_state_object="${TMPDIR:-/tmp}/cp0_esc_state.$$.$$.o"
+keyboard_device_object="${TMPDIR:-/tmp}/cp0_keyboard_device.$$.$$.o"
 gc_sections_flag="-Wl,--gc-sections"
 if [ "$(uname -s)" = "Darwin" ]; then
     gc_sections_flag="-Wl,-dead_strip"
 fi
-trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
+trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keyboard_device_object"' EXIT HUP INT TERM
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$root/include" \
     -c "$root/src/cp0_esc_state.c" -o "$esc_state_object"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$root/src/cp0" \
+    -c "$root/src/cp0/cp0_keyboard_device.c" -o "$keyboard_device_object"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src" "$root/tests/test_c_api_boundary.cpp" -o "$binary"
@@ -258,7 +261,7 @@ fi
 
 if [ "$(uname -s)" = Linux ]; then
     "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
-        -I"$root/include" -I"$root/src" "$esc_state_object" \
+        -I"$root/include" -I"$root/src" "$esc_state_object" "$keyboard_device_object" \
         "$root/src/cp0/cp0_external_app_runner.cpp" \
         "$root/tests/test_device_external_app_runner.cpp" -o "$binary"
     "$binary"
@@ -467,6 +470,12 @@ if [ "$(uname -s)" = "Linux" ]; then
         "$root/tests/test_keyboard_keymap.c" -lxkbcommon -o "$binary"
     "$binary"
 fi
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/src/cp0" \
+    "$keyboard_device_object" \
+    "$root/tests/test_keyboard_device_defaults.c" -o "$binary"
+"$binary"
 
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/src" \

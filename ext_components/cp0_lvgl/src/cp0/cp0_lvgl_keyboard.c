@@ -31,6 +31,7 @@
 #endif
 #include "cp0_lvgl_app.h"
 #include "cp0_keyboard_keymap.h"
+#include "cp0_keyboard_device.h"
 #include "cp0_keyboard_navigation_contract.h"
 #include "cp0_keyboard_lvgl_input.h"
 #include "../cp0_keyboard_thread_lifecycle.h"
@@ -123,12 +124,6 @@ void kbd_dump_keymap_table(void)
 #else
 void kbd_dump_keymap_table(void) {}
 #endif
-
-static const char *getenv_default(const char *name, const char *dflt)
-{
-    const char *value = getenv(name);
-    return (value && value[0] != '\0') ? value : dflt;
-}
 
 /* ============================================================
  *  Parameters
@@ -562,13 +557,37 @@ static void kbd_wake_up(struct kbd_ctx *kc) {
 /* ============================================================
  *  Thread main loop
  * ============================================================ */
+static int keyboard_device_wait_stop(void *ctx)
+{
+    (void)ctx;
+    return atomic_load_explicit(&keyboard_shutdown_requested, memory_order_acquire) ? 1 : 0;
+}
+
 void *keyboard_read_thread(void *argv) {
     char *device_path_arg = argv ? (char *)argv : NULL;
-    const char *device_path = device_path_arg ? device_path_arg
-        : "/dev/input/by-path/platform-3f804000.i2c-event";
+    const char *device_path = device_path_arg;
 
     struct kbd_ctx kc = {0};
     kc.repeat_fd = -1;
+
+    /* Neither an override nor an existing I2C/SPI node was available at
+     * init_input(): keep polling so a late-probed keyboard is still picked up. */
+    if (device_path == NULL) {
+        SLOGI("No keyboard device found; polling I2C/SPI every %u ms",
+              (unsigned)CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS);
+        device_path = cp0_keyboard_device_wait(CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS,
+                                               keyboard_device_wait_stop, NULL);
+        if (device_path == NULL) goto out;
+        device_path_arg = strdup(device_path);
+        if (device_path_arg == NULL) {
+            perror("strdup keyboard_device");
+            goto out;
+        }
+        device_path = device_path_arg;
+        SLOGI("Keyboard device found after polling: %s", device_path);
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", device_path_arg, 1);
+        setenv("LV_LINUX_KEYBOARD_DEVICE", device_path_arg, 1);
+    }
 
     /* ---------- 1. libinput ---------- */
     kc.li = libinput_path_create_context(&interface, NULL);
@@ -671,21 +690,23 @@ void init_input(void)
     if (LV_EVENT_KEYBOARD == 0)
         LV_EVENT_KEYBOARD = lv_event_register_id();
 
-    const char *default_keyboard_device = cp0_file_path("keyboard_device");
-    const char *keyboard_device = getenv_default("LV_LINUX_KEYBOARD_DEVICE", default_keyboard_device);
-    if (keyboard_device == NULL || keyboard_device[0] == '\0')
-        keyboard_device = "/dev/input/by-path/platform-3f804000.i2c-event";
-    setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
-    setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    const char *resolved_keyboard_device = cp0_keyboard_device_resolve();
+    char *keyboard_device_arg = NULL;
+    if (resolved_keyboard_device != NULL) {
+        keyboard_device_arg = strdup(resolved_keyboard_device);
+        if (keyboard_device_arg == NULL) {
+            perror("strdup keyboard_device");
+            pthread_mutex_unlock(&keyboard_thread_mutex);
+            return;
+        }
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device_arg, 1);
+        setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device_arg, 1);
+    } else {
+        unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+        unsetenv("LV_LINUX_KEYBOARD_DEVICE");
+    }
 
     cp0_keyboard_keymap_load();
-
-    char *keyboard_device_arg = strdup(keyboard_device);
-    if (keyboard_device_arg == NULL) {
-        perror("strdup keyboard_device");
-        pthread_mutex_unlock(&keyboard_thread_mutex);
-        return;
-    }
 
     atomic_store_explicit(&keyboard_shutdown_requested, false,
                           memory_order_release);
