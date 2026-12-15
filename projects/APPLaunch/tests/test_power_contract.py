@@ -78,22 +78,58 @@ RUNNER = (PLATFORM / "src/cp0_lvgl_app_runner.cpp").read_text()
 LAUNCHER = (ROOT / "main/ui/ui_screensaver.cpp").read_text()
 assert "void cp0_lvgl_set_idle(bool idle);" in RUNNER_HEADER
 assert "runner_idle.load" in RUNNER
+
+
+def brace_body(source, open_index):
+    depth = 0
+    for index in range(open_index, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[open_index + 1 : index], index
+    raise AssertionError("unterminated block")
+
+
+def branch_body(source, marker, occurrence=0):
+    start = -1
+    for _ in range(occurrence + 1):
+        start = source.index(marker, start + 1)
+    open_index = source.index("{", start)
+    body, end = brace_body(source, open_index)
+    return body, end
+
+
 # The idle branch and token sleeps wait indefinitely; the bounded retry paths stay bounded.
 assert re.search(r"void wait_for_lvgl\(\)\s*\{", RUNNER)
-assert re.search(
-    r"if \(runner_idle\.load\(std::memory_order_acquire\)\) \{.*?"
-    r"screen\.release\(\);\s*force_full_refresh = true;\s*wait_for_lvgl\(\s*\);\s*continue;",
-    RUNNER,
-    re.S,
+idle_body, _ = branch_body(RUNNER, "if (runner_idle.load(std::memory_order_acquire))")
+assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", idle_body)
+assert not re.search(r"\bwait_for_lvgl\([^)]", idle_body)
+assert "screen.release();" in idle_body
+assert "force_full_refresh = true;" in idle_body
+assert "continue;" in idle_body
+no_timer_body, no_timer_end = branch_body(RUNNER, "if (milliseconds == LV_NO_TIMER_READY)")
+assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", no_timer_body)
+assert not re.search(r"\bwait_for_lvgl\([^)]", no_timer_body)
+else_match = re.match(r"\s*else\s*\{", RUNNER[no_timer_end + 1 :])
+assert else_match
+else_open = no_timer_end + 1 + else_match.end() - 1
+normal_body, _ = brace_body(RUNNER, else_open)
+assert re.search(r"\bwait_for_lvgl\(\s*milliseconds\s*\)\s*;", normal_body)
+assert not re.search(r"\bwait_for_lvgl\(\s*\)\s*;", normal_body)
+paused_body, paused_end = branch_body(
+    RUNNER, "if (options.wake_on_keyboard_input) {\n                        keyboard_pending.store(false,"
 )
-assert re.search(
-    r"if \(milliseconds == LV_NO_TIMER_READY\) \{.*?wait_for_lvgl\(\s*\);",
-    RUNNER,
-    re.S,
-)
-assert re.search(r"wait_for_lvgl\(\s*milliseconds\s*\)", RUNNER)
-assert re.search(r"wait_for_lvgl\(\s*200\s*\)", RUNNER)
-assert re.search(r"wait_for_lvgl\(\s*100\s*\)", RUNNER)
+assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_body)
+assert not re.search(r"\bwait_for_lvgl\([^)]", paused_body)
+paused_else = re.match(r"\s*else\s*\{", RUNNER[paused_end + 1 :])
+assert paused_else
+paused_else_open = paused_end + 1 + paused_else.end() - 1
+paused_bounded_body, _ = brace_body(RUNNER, paused_else_open)
+assert re.search(r"\bwait_for_lvgl\(\s*200\s*\)\s*;", paused_bounded_body)
+assert not re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_bounded_body)
+assert re.search(r"wait_for_lvgl\(\s*100\s*\)\s*;", RUNNER)
 assert len(re.findall(r"\bwait_for_lvgl\(\s*\)\s*;", RUNNER)) == 3
 assert "cp0_lvgl_set_idle(true);" in LAUNCHER
 assert "cp0_lvgl_set_idle(false);" in LAUNCHER
