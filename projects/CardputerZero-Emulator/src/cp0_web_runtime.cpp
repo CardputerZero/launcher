@@ -429,7 +429,6 @@ std::string web_resource_path(const std::string &file)
 {
     if (file.empty()) return "";
     if (file == "applications") return "/applications";
-    if (file == "lock_file") return "/tmp/M5CardputerZero-APPLaunch.lock";
     if (file == "keyboard_device" || file == "keyboard_map") return "";
     if (file.size() > 0 && file[0] == '/') return file;
 

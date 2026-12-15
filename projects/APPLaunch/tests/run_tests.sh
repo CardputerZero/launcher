@@ -7,6 +7,7 @@ test_root=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 settings_ui_root=$(CDPATH= cd -- "$test_root/../main/ui/settings" && pwd)
 python3 "$test_root/test_carousel_border_contract.py"
 python3 "$test_root/test_external_framebuffer_ownership.py"
+python3 "$test_root/test_ui_lock_ownership.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
 python3 "$test_root/test_settings_persistence_contract.py"
@@ -287,6 +288,18 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$(dirname "$0")/../main/ui/model/terminal_unicode.cpp" \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
+
+# Page UI lock: ScreenToken (moved from cp0_lvgl) and PageUiLock/C1 hand-off.
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_ui_lock.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_ui_lock"
+"$build_dir/test_ui_lock"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_launcher_ui_lock.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_launcher_ui_lock"
+"$build_dir/test_launcher_ui_lock"
 
 # Exercise font fallback and the Bluetooth page with real LVGL on the host.
 repo_root=$(CDPATH= cd -- "$test_root/../../.." && pwd)

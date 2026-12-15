@@ -19,7 +19,7 @@ cp0_lvgl_file.cpp / sdl_lvgl_file.cpp
         +-- Audio: /usr/share/APPLaunch/share/audio/...
         +-- Fonts: /usr/share/APPLaunch/share/font/...
         +-- applications: /usr/share/APPLaunch/applications
-        +-- Special paths such as keyboard_device / keyboard_map / lock_file
+        +-- Special paths such as keyboard_device / keyboard_map
 ```
 
 Common wrapper functions for pages are located in `projects/APPLaunch/main/ui/ui_app_page.hpp`:
@@ -88,7 +88,6 @@ Core rules:
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `lock_file` | `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` |
 | `keyboard_device` | `/dev/input/by-path/platform-3f804000.i2c-event` |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
@@ -97,6 +96,8 @@ Core rules:
 | Other strings | Returned unchanged |
 
 The current device-side image rule returns a relative path such as `share/images/<file>`, while audio and fonts return absolute paths under `/usr/share/APPLaunch/...`. Page code should follow the existing `img_path("xxx.png")` convention and not mix multiple root directories.
+
+The page UI lock (screen token) path is not resolved through `cp0_file_path()`: it is defined by APPLaunch's own `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` (`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`). `cp0_lvgl` implements no UI lock and has no `lock_file` special path.
 
 ### 3.2 SDL Implementation `sdl_lvgl_file.cpp`
 

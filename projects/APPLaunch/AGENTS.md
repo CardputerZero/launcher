@@ -210,12 +210,55 @@ Initialize the lock screen after `launcher_ui::init()` and deinitialize it in
 `ui_screensaver_set_foreground(0)` before handing off input/timers to an external
 process and `ui_screensaver_set_foreground(1)` after restoring home. This clears
 the lock and restarts the idle interval; it does not resume a previous lock state.
-`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`, wired to
-`Cp0LvglRunOptions::on_ui_lock` in `main/src/main.cpp`) makes the same calls when an
-outside process takes and releases the screen through the screen token
-`/tmp/M5CardputerZero-APPLaunch_fcntl.lock`; it also detaches and restores the
-keypad input group. The token is the exclusive `flock(LOCK_EX)` held by whoever
-owns the screen (see §6.1 of the root `AGENTS.md`).
+External apps do not use APPLaunch's page UI lock: `launch_Exec()` calls
+`launcher_ui_lock::instance().yield_for_external_app()` after `lv_timer_enable(false)`
+and before `ExecBlocking`, so the launcher does not hold the token while the child
+runs, then `reclaim_after_external_app()` before the post-child repaint (the
+synchronous `lv_refr_now()` only runs when the token was reclaimed).
+`reclaim_after_external_app()` only re-takes a token that
+`yield_for_external_app()` actually yielded (or that was paused for another
+holder); when the runner hooks are not wired (for example the desktop
+emulator's own loop), launching an external app does not start owning the lock.
+
+`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`) makes the same lock-screen
+calls when another program takes and releases the screen through the page UI lock;
+it also detaches and restores the keypad input group. It is called from the
+callback wired in `main/src/main.cpp`.
+
+### Page UI lock (`main/ui/launcher_ui_lock.{hpp,cpp}`)
+
+The page UI lock (`ScreenToken` + `PageUiLock` + process-wide `instance()`) is
+implemented and owned by APPLaunch alone, in namespace `launcher_ui_lock`
+(`main/ui/launcher_ui_lock.{hpp,cpp}`). Its default path is
+`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`.
+The shared `cp0_lvgl` component has no UI lock, no `ScreenToken` and no `lock_file`
+path; its runner only offers the neutral `Cp0LvglRunOptions::update_gate` and
+`before_sleep` hooks. Programs built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld,
+LaunchWizard, KeyboardTest) must not and need not touch the UI lock.
+
+`main/src/main.cpp` wires the runner hooks to the lock:
+
+```cpp
+launcher_ui_lock::instance().set_callback(
+    [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
+options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
+```
+
+`teardown` calls `launcher_ui_lock::instance().shutdown()` before
+`launcher_ui::deinit()`. `Cp0LvglRunOptions::on_ui_lock` no longer exists.
+`begin_frame()` tries the token before each update; `end_frame()` releases it
+before sleeping; while another process holds it the runner clears pending input,
+sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake, and on release it sets
+`LVGL_RUN_FLAGE = 1` and repaints the whole screen. The token is the exclusive
+`flock(LOCK_EX)` held by whoever owns the screen; releasing it does not wake a
+sleeping runner (C2 wake-latency caveat). See §6.1 of the root `AGENTS.md` for the
+protocol, the C2/C4 caveats and the `9>&-` fd-inheritance note.
+
+Unit tests: `tests/test_ui_lock.cpp` (`ScreenToken`) and
+`tests/test_launcher_ui_lock.cpp` (`PageUiLock` transitions); the external-app
+ordering, including C1 yield/reclaim, is asserted by
+`tests/test_external_framebuffer_ownership.py`.
 
 `settings/settings_screen_timeout_page.*` implements Screen -> DarkTime.
 It reads and saves `dark_time` through `GetInt`, `SetInt`, and `Save`, with

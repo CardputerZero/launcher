@@ -88,13 +88,17 @@ home active
   -> ui_screensaver_set_foreground(0): clear and pause lock screen
   -> clear input group
   -> disable LVGL timers
+  -> yield the page UI lock: launcher_ui_lock::instance().yield_for_external_app() (external apps do not use it)
   -> ExecBlocking
   -> restore timers and home input group
-  -> show and refresh home
+  -> show home and hide Loading
+  -> reclaim the page UI lock: launcher_ui_lock::instance().reclaim_after_external_app(); refresh home only on success
   -> ui_screensaver_set_foreground(1): restart lock-screen idle interval
 ```
 
-The root-retention flag is passed to the shared process service. ESC state is exchanged through the atomic `cp0_esc_state_*` C ABI rather than a shared variable address. Process execution details therefore belong to `cp0_lvgl`; APPLaunch owns only UI suspension and restoration.
+External apps do not use APPLaunch's page UI lock, and the launcher does not hold it while `ExecBlocking` runs (C1): child apps built on `cp0_lvgl` never touch the lock, and a token-aware external program can acquire it. If another program still owns the token when the child exits, `reclaim_after_external_app()` returns false, the synchronous refresh is skipped, and the runner's `update_gate` pauses on the next iteration. The page UI lock lives only in APPLaunch's `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`; `cp0_lvgl` only exposes the neutral `update_gate` / `before_sleep` hooks and implements no UI lock.
+
+The root-retention flag is passed to the shared process service. ESC state is exchanged through the atomic `cp0_esc_state_*` C ABI rather than a shared variable address. Process execution details therefore belong to `cp0_lvgl`; APPLaunch owns only UI suspension, the page UI lock, and restoration.
 
 ## 8. Adding an Entry
 

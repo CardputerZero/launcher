@@ -257,6 +257,8 @@ Enter external app
 
 `STORE` は外部アプリケーションを起動する固定エントリです。
 
+> 現在の実装では、外部アプリは `cp0_signal_process_api({"ExecBlocking", ...})` で起動し、`lv_timer_enable(false)` の後・`ExecBlocking` の前に `launcher_ui_lock::instance().yield_for_external_app()` でページ UI ロックを手放し、終了後に `reclaim_after_external_app()` で取り戻してから再描画します。外部アプリは APPLaunch のページ UI ロックを使用せず、`cp0_lvgl` も UI ロックを実装しません（詳細は 02 章 §8 とルート `AGENTS.md` §6.1）。
+
 ```cpp
 {{"STORE", "store_100.png", "app_Store", false, true},
  "/usr/share/APPLaunch/bin/M5CardputerZero-AppStore", false, true, true, nullptr},

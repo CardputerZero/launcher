@@ -162,7 +162,7 @@ Different stopping points suggest different directions:
 | No `[BOOT] lv_init()` | Program did not execute or crashed very early | systemd, binary path, dynamic libraries, permissions |
 | Stops at `cp0_lvgl_init() starting` | Display/input/audio/hardware initialization stuck | framebuffer, evdev, audio device, hardware HAL |
 | `ui_init done` appears but screen is black | First-frame flush failed, backlight is 0, assets make objects invisible | framebuffer, backlight, asset paths |
-| Black after entering main loop | Page drawing issue or an external app holds the screen token | Logs, the token holder (`lsof`/`fuser`), external process |
+| Black after entering main loop | Page drawing issue or an external program holds the page UI lock (screen token) | `[UI_LOCK] page UI lock held by another program` in the log, the holder of `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` (`lsof`/`fuser`), external process |
 
 ### 3.3 Check Framebuffer and Backlight
 
@@ -322,9 +322,9 @@ External apps usually fail to return because the child process does not exit, th
 1. Shows Loading.
 2. Sets `LVGL_RUN_FLAGE = 0`.
 3. Unbinds the LVGL input group.
-4. Calls `lv_timer_enable(false)` to pause the LVGL timer.
-5. Calls `cp0_process_exec_blocking(exec, keep_root)`; ESC state is exchanged through the atomic `cp0_esc_state_*` API.
-6. After the child process exits, re-enables the timer, binds the home input group, calls `launch_page_->show_home_screen()` to restore the home screen, and hides Loading.
+4. Calls `lv_timer_enable(false)` to pause the LVGL timer, then calls `launcher_ui_lock::instance().yield_for_external_app()` to yield the page UI lock (external apps do not use it).
+5. Calls `cp0_signal_process_api({"ExecBlocking", exec, keep_root})`; ESC state is exchanged through the atomic `cp0_esc_state_*` API.
+6. After the child process exits, re-enables the timer, binds the home input group, calls `launch_page_->show_home_screen()` to restore the home screen, hides Loading, then calls `reclaim_after_external_app()` and only calls `lv_refr_now()` when the page UI lock was reclaimed.
 
 ### 6.2 First Confirm Whether the Child Process Is Still Running
 

@@ -162,7 +162,7 @@ journalctl --user -u APPLaunch.service -b --no-pager | grep -Ei 'segfault|assert
 | No `[BOOT] lv_init()` | プログラムが実行されていない、または非常に早期にクラッシュ | systemd、バイナリパス、動的ライブラリ、権限 |
 | Stops at `cp0_lvgl_init() starting` | 表示/入力/音声/ハードウェア初期化で停止 | framebuffer、evdev、音声デバイス、hardware HAL |
 | `ui_init done` appears but screen is black | first-frame flush 失敗、バックライト 0、アセットによりオブジェクト不可視 | framebuffer、バックライト、アセットパス |
-| Black after entering main loop | ページ描画問題、または外部アプリが画面トークンを保持 | ログ、トークン保持者（`lsof`/`fuser`）、外部プロセス |
+| Black after entering main loop | ページ描画問題、または外部プログラムがページ UI ロック（スクリーントークン）を保持 | ログの `[UI_LOCK] page UI lock held by another program`、`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` の保持者（`lsof`/`fuser`）、外部プロセス |
 
 ### 3.3 Framebuffer とバックライトを確認
 
@@ -322,9 +322,9 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 1. Loading を表示します。
 2. `LVGL_RUN_FLAGE = 0` を設定します。
 3. LVGL 入力グループを解除します。
-4. `lv_timer_enable(false)` で LVGL タイマーを一時停止します。
-5. `cp0_process_exec_blocking(exec, keep_root)` を呼びます。ESC 状態は原子的な `cp0_esc_state_*` API で受け渡します。
-6. 子プロセス終了後、タイマーを再有効化し、ホーム入力グループをバインドし、`launch_page_->show_home_screen()` でホーム画面を復元し、Loading を非表示にします。
+4. `lv_timer_enable(false)` で LVGL タイマーを一時停止し、続けて `launcher_ui_lock::instance().yield_for_external_app()` でページ UI ロックを手放します（外部アプリはこのロックを使用しません）。
+5. `cp0_signal_process_api({"ExecBlocking", exec, keep_root})` を呼びます。ESC 状態は原子的な `cp0_esc_state_*` API で受け渡します。
+6. 子プロセス終了後、タイマーを再有効化し、ホーム入力グループをバインドし、`launch_page_->show_home_screen()` でホーム画面を復元し、Loading を非表示にします。続けて `reclaim_after_external_app()` でページ UI ロックを取り戻し、成功した場合のみ `lv_refr_now()` で再描画します。
 
 ### 6.2 まず子プロセスがまだ実行中か確認
 

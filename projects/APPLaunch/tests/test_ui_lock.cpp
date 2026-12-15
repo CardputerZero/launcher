@@ -4,7 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "cp0_ui_lock.hpp"
+// ScreenToken unit tests moved from ext_components/cp0_lvgl/tests/test_ui_lock.cpp.
+// The page UI lock is APPLaunch-owned now (main/ui/launcher_ui_lock.{hpp,cpp});
+// cp0_lvgl and the other programs built on it never touch this token.
+
+#include "../main/ui/launcher_ui_lock.hpp"
 
 #include <cassert>
 #include <cstdio>
@@ -18,14 +22,14 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-using cp0::ui_lock::Acquire;
-using cp0::ui_lock::ScreenToken;
+using launcher_ui_lock::Acquire;
+using launcher_ui_lock::ScreenToken;
 
 namespace {
 
 std::string make_temp_dir()
 {
-    char pattern[] = "/tmp/cp0-ui-lock-test.XXXXXX";
+    char pattern[] = "/tmp/applaunch-ui-lock-test.XXXXXX";
     const char *dir = mkdtemp(pattern);
     assert(dir);
     return dir;
@@ -38,8 +42,8 @@ std::string lock_path(const std::string &dir)
 
 void remove_temp_dir(const std::string &dir, const std::string &path)
 {
-    unlink(path.c_str());
-    rmdir(dir.c_str());
+    assert(unlink(path.c_str()) == 0);
+    assert(rmdir(dir.c_str()) == 0);
 }
 
 // Child: take the token and keep it until it is killed. Reports readiness
@@ -96,7 +100,9 @@ void test_busy_until_holder_dies(const std::string &path)
     int ready[2];
     assert(pipe(ready) == 0);
     const pid_t child = start_holder(path, ready[1]);
+    assert(close(ready[1]) == 0);
     wait_for_ready(ready[0]);
+    assert(close(ready[0]) == 0);
 
     ScreenToken token(path);
     assert(token.try_acquire() == Acquire::busy);
@@ -110,8 +116,6 @@ void test_busy_until_holder_dies(const std::string &path)
 
     assert(token.try_acquire() == Acquire::acquired);
     token.release();
-    close(ready[0]);
-    close(ready[1]);
 }
 
 void test_recreated_file(const std::string &path)

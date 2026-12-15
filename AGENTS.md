@@ -204,15 +204,18 @@ Release pipeline (local equivalent): `scripts/build_cardputerzero_release_local.
 ```
 main/src/main.cpp  main()
   ├─ options.after_resource_init          # backlight to 0 → restore previous brightness
-  ├─ options.setup   → launcher_ui::init() [ui/ui.cpp:36] + ui_screensaver_init()
+  ├─ options.setup   → launcher_ui::init() + ui_screensaver_init()
+  ├─ options.teardown → launcher_ui_lock::instance().shutdown() + launcher_ui::deinit()
+  ├─ options.update_gate / before_sleep   # APPLaunch's page UI lock (launcher_ui_lock); neutral runner hooks
   └─ cp0_lvgl_run(options)                # ★ the real main loop
         [ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp  cp0_lvgl_run()]
         lv_init() → cp0_lvgl_init() → setup() → first frame →
-        while: try screen token (flock, §6.1) → if another program holds it: sleep, skip LVGL;
-               else ms = lv_timer_handler(); release token; semaphore wait ms  → teardown()
+        while: update_gate() (PageUiLock::begin_frame; false while another program holds the token → sleep, skip LVGL);
+               else ms = lv_timer_handler(); before_sleep() (PageUiLock::end_frame, drops token); semaphore wait ms → teardown()
 ```
 
 - **The main loop is not under `projects/APPLaunch/main/`**; it lives in `ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp`.
+- `cp0_lvgl_run()` implements **no UI lock / screen ownership of its own**; it only calls the neutral `update_gate` / `before_sleep` hooks. APPLaunch's page UI lock lives in `main/ui/launcher_ui_lock.{hpp,cpp}` and is wired in `main/src/main.cpp` (§6.1).
 - To wake the UI from another thread use `cp0_lvgl_wake()`. **Never** spin up your own thread to touch LVGL.
 - `ui/ui.cpp:36` `launcher_ui::init()`: installs the global key handler → constructs `LauncherUiRuntime` → `start()`.
 
@@ -235,8 +238,8 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | `.desktop` parsing (add a field) | `main/ui/desktop_entry.cpp` + `tests/test_desktop_entry.cpp` | `parse_desktop_entry`, `desktop_entry.h` |
 | `.desktop` scanning/filtering/limit | `main/ui/desktop_app_loader.cpp` | `launcher_append_desktop_apps` (limit 128, `desktop_app_loader.hpp`) |
 | `.desktop` directory watching | `main/ui/app_directory_watcher.cpp` | `WATCH_POLL_PERIOD_MS` (3000ms) |
-| External app launch / return home | `main/ui/launch.cpp` | `Launch::launch_Exec` (ordering is locked by `tests/test_external_framebuffer_ownership.py`) |
-| UI lock / screen token (outside process takes the screen) | `ext_components/cp0_lvgl/src/cp0_ui_lock.{hpp,cpp}` + `cp0_lvgl_app_runner.cpp`; APPLaunch hook `launcher_ui::set_external_ui_lock` in `main/ui/ui.cpp` | `cp0::ui_lock::ScreenToken` (flock ownership), `Cp0LvglRunOptions::on_ui_lock`; tested by `ext_components/cp0_lvgl/tests/test_ui_lock.cpp` |
+| External app launch / return home | `main/ui/launch.cpp` | `Launch::launch_Exec` (C1: `yield_for_external_app()` before `ExecBlocking`, `reclaim_after_external_app()` before repaint; ordering is locked by `tests/test_external_framebuffer_ownership.py`) |
+| UI lock / page UI lock (APPLaunch yields the screen to an outside program) | `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` + `main/src/main.cpp` runner hooks; `launcher_ui::set_external_ui_lock` in `main/ui/ui.cpp` | `launcher_ui_lock::ScreenToken` (flock ownership), `PageUiLock` (`begin_frame`/`end_frame`/`yield_for_external_app`/`reclaim_after_external_app`), `instance()`; tested by `tests/test_ui_lock.cpp` and `tests/test_launcher_ui_lock.cpp`. `cp0_lvgl` has no UI lock and only offers the neutral `Cp0LvglRunOptions::update_gate` / `before_sleep` hooks |
 | Terminal app (PTY) | `main/ui/page_app/ui_app_st_session.cpp` | `pty_open`, `poll_cb`, `stop_pty` |
 | Terminal rendering / escape sequences | `main/ui/page_app/ui_app_st_parser.cpp`, `ui_app_st_renderer.cpp` | parsing and rendering are separated |
 | Terminal key encoding | `main/ui/model/st_key_encoder.cpp` + `tests/test_st_key_encoder.cpp` | — |
@@ -277,20 +280,24 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 
 | Type | Entry point | Behavior |
 | --- | --- | --- |
-| **External executable** (`.desktop`, `Exec`) | `Launch::launch_Exec()` | `cp0_signal_process_api({"ExecBlocking", ...})` — **blocking**; meanwhile `lv_timer_enable(false)` and the child process owns the framebuffer. **Do not** create timers / toasts / threads inside that window |
+| **External executable** (`.desktop`, `Exec`) | `Launch::launch_Exec()` | `cp0_signal_process_api({"ExecBlocking", ...})` — **blocking**; meanwhile `lv_timer_enable(false)`, the launcher yields its page UI lock (C1) and the child process owns the framebuffer. **Do not** create timers / toasts / threads inside that window |
 | **Terminal-style** (CLI, Python, `Terminal=true`) | `Launch::launch_Exec_in_terminal()` + `UISTPage` | goes through `cp0_signal_pty_api`, 30ms polling, ESC long-press to exit |
 
 The framebuffer hand-off order for external apps is **asserted point by point** by `tests/test_external_framebuffer_ownership.py` — read that test before refactoring the code.
 
-A third path hands the screen to a program APPLaunch did **not** start (SSH, systemd, a script): the **screen token** `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` (`cp0_file_path("lock_file")`).
+A third path hands the screen to a program APPLaunch did **not** start (SSH, systemd, a script): the **page UI lock / screen token** at `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`, defined by `launcher_ui_lock::kDefaultLockPath` in `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`. It is **not** a `cp0_file_path` key: `cp0_lvgl` has no UI lock, no `ScreenToken` and no `lock_file` path.
 
-- The protocol is one rule: **whoever writes the framebuffer holds `flock(LOCK_EX)` on that file for as long as it owns the screen**. The kernel drops the lock when the holder dies (exit, crash, `SIGKILL`, OOM), so writers need no cleanup protocol and the runner never reads `/proc` or pids:
+- **Ownership**: the page UI lock is APPLaunch-only (namespace `launcher_ui_lock`: `ScreenToken`, `PageUiLock`, `instance()`). The `cp0_lvgl` runner only exposes the neutral `Cp0LvglRunOptions::update_gate` and `before_sleep` hooks; `main/src/main.cpp` wires them to `PageUiLock::begin_frame()` / `end_frame()`. Other programs built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld, LaunchWizard, KeyboardTest) never touch or use the UI lock; they simply run their own `cp0_lvgl_run()` / `cp0_lvgl_run_app()` loop.
+- **Protocol**: **whoever writes the framebuffer holds `flock(LOCK_EX)` on the token file for as long as it owns the screen**. The kernel drops the lock when the holder dies (exit, crash, `SIGKILL`, OOM), so writers need no cleanup protocol and the launcher never reads `/proc` or pids:
   `exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock; flock 9; # ... draw ... # exit releases it`
-- `cp0_lvgl_run()` tries the token before every update and releases it right after the flush, so an external program can take the screen between updates. While another process holds it the loop skips `lv_timer_handler()`, sets `LVGL_RUN_FLAGE = 0`, clears the key queue and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`) — it does **not** poll. APPLaunch's `on_ui_lock` hook also stops the lock-screen idle timer and detaches the input group.
-- When the token comes back the loop sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen: another process may have painted the framebuffer while the loop slept. The same full repaint follows any unbounded semaphore wait, because a takeover during that sleep is invisible by design.
+  `exec 9>>...` is not close-on-exec: close the fd (`9>&-`) before spawning background children, or they keep the lock after the script exits.
+- **APPLaunch's loop**: `PageUiLock::begin_frame()` (`update_gate`) tries the token before each update; `PageUiLock::end_frame()` (`before_sleep`) releases it before sleeping. While another process holds it the runner clears pending input, sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake (on the device `main.cpp` sets `wake_on_keyboard_input = true`, so it blocks until a keyboard wake or `cp0_lvgl_wake()`; the SDL backend retries every 100 ms) — it does **not** poll. `PageUiLock` reports busy/release transitions through `launcher_ui::set_external_ui_lock` (`main/ui/ui.cpp`, callback set in `main/src/main.cpp`): on busy it calls `ui_screensaver_set_foreground(0)` (the same lock-screen hand-off as `launch_Exec`), saves and detaches the input group; on release it restores the input group and calls `ui_screensaver_set_foreground(1)`. The runner re-checks `update_gate` after input dispatch and before `lv_timer_handler()`, because an input callback may block and change the token state.
+- **C1 external app hand-off**: external apps do **not** use the page UI lock. `Launch::launch_Exec()` calls `launcher_ui_lock::instance().yield_for_external_app()` after `lv_timer_enable(false)` and before `ExecBlocking`, so the launcher does not hold the token while the child runs: child apps built on `cp0_lvgl` never touch the lock, and token-aware external programs can acquire it. After the child exits, `Launch::launch_Exec()` restores timers/home and calls `reclaim_after_external_app()` before the post-child repaint; it calls `lv_refr_now()` only when reclaim succeeds, otherwise the runner gate pauses on the next iteration. `reclaim_after_external_app()` only takes back a token that `yield_for_external_app()` actually yielded (or that was paused for another holder), so builds without the runner hooks (for example the desktop emulator's own loop) do not start owning the lock just because an external app was launched. The order is asserted by `tests/test_external_framebuffer_ownership.py`.
+- **Resume**: when the token comes back (`begin_frame()` returns true), the runner sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen: another process may have painted the framebuffer while the loop slept. The same full repaint follows any unbounded semaphore wait, because a takeover during that sleep is invisible by design.
+- **C2 caveat (still open)**: releasing the token does not wake the runner (`flock` releases produce no event). If the launcher is asleep in a paused wait, a short-lived holder or probe can leave the UI paused until the next key press or `cp0_lvgl_wake()`. Do not claim the C1 hand-off fixes C2; the deep-sleep `lv_refr_now` hang (C4) is also a separate open issue.
 - The file content is ignored (an empty file is fine). The token is bound to the inode: do **not** delete or recreate the lock file while programs use it. There is **no** forced-exit key for a holder; kill it or wait for it to exit.
-- `ScreenToken::try_acquire()` returns `busy` (another holder), `acquired`, or `unavailable`; on `unavailable` (Windows/Web, or an unreadable path) the runner draws without the token instead of freezing the UI.
-- Do not reintroduce pid records, `/proc` liveness checks or periodic lock polling in the runner loop; they were removed in favour of kernel ownership.
+- `ScreenToken::try_acquire()` returns `busy` (another holder), `acquired`, or `unavailable`; on `unavailable` (Windows/Web, or an unreadable path) the launcher draws without the token instead of freezing the UI.
+- Do not reintroduce pid records, `/proc` liveness checks or periodic lock polling into the launcher loop; do not move the UI lock back into `cp0_lvgl`.
 
 ### 6.2 Adding a built-in page (minimal checklist)
 
@@ -509,8 +516,9 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | Change the camera | `docs/current-implementation-and-components.md` | `projects/CameraApp/` (note `main_CameraApp/` is a submodule) |
 | Change the emulator | `projects/CardputerZero-Emulator/` | CMake, not SCons |
 | Debug a blank screen / boot failure | `docs/.../11-debugging-and-troubleshooting.md` | `journalctl --user -u APPLaunch.service -f` |
-| Debug an external app that never returns | §6.1 of this file + `tests/test_external_framebuffer_ownership.py` | `main/ui/launch.cpp` |
-| Launcher stops drawing / ignores keys for no visible reason | §6.1 (screen token); find the flock holder (`lsof`/`fuser` on `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`) and look for `cp0_lvgl: UI locked` in the log | `ext_components/cp0_lvgl/src/cp0_ui_lock.cpp` |
+| Debug an external app that never returns | §6.1 of this file + `tests/test_external_framebuffer_ownership.py` | `main/ui/launch.cpp` (C1 yield/reclaim around `ExecBlocking`) |
+| Change the page UI lock / screen token / external-app screen hand-off | §6.1 + the "UI lock" row in §5.3 | `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`, `main/src/main.cpp` hooks, `main/ui/launch.cpp`; keep `cp0_lvgl` free of UI-lock code |
+| Launcher stops drawing / ignores keys for no visible reason | §6.1 (page UI lock); find the flock holder (`lsof`/`fuser` on `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`) and look for `[UI_LOCK] page UI lock held by another program` in the log | `projects/APPLaunch/main/ui/launcher_ui_lock.cpp` |
 
 ---
 
@@ -556,4 +564,5 @@ Before handing off, confirm each of the following:
 - [ ] New/modified files carry an SPDX header
 - [ ] If a `cp0_signal_*` signature or return format changed: trilingual docs + `*_contract.*` + C wrappers + all call sites + tests are all updated
 - [ ] If resources changed: rebuilt, and `dist/APPLaunch/` actually contains the new files
+- [ ] If the page UI lock / external-app hand-off changed: external apps still do not use the page UI lock, the launcher yields it around `ExecBlocking`, and `cp0_lvgl` still has no UI lock / screen token
 - [ ] The commit message follows Conventional Commits, and no one else's changes were swept into the commit

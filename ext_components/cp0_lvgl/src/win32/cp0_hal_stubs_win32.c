@@ -88,7 +88,6 @@ int hal_network_list(hal_netif_info_t *entries, int max_entries, int *out_count)
 void hal_paths_init(const char *exe_dir) { (void)exe_dir; }
 const char *hal_path_data_dir(void) { return "/"; }
 const char *hal_path_applications_dir(void) { return "/applications"; }
-const char *hal_path_lock_file(void) { return "/tmp/lock"; }
 const char *hal_path_font_dir(void) { return "/font"; }
 const char *hal_path_font_regular(void) { return "/font/regular.ttf"; }
 const char *hal_path_font_mono(void) { return "/font/mono.ttf"; }

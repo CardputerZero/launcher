@@ -297,10 +297,11 @@ If you add a `bin/` directory or scripts, make sure scripts have execute permiss
 Key rules in the device-side `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_file.cpp`:
 
 - `cp0_file_path("applications")` -> `/usr/share/APPLaunch/applications`
-- `cp0_file_path("lock_file")` -> `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`
 - Image extensions `png/gif/jpg/jpeg/svg` -> `share/images/<file>`
 - Audio extensions `wav/mp3/ogg` -> `/usr/share/APPLaunch/share/audio/<file>`
 - Font extensions `ttf/otf` -> `/usr/share/APPLaunch/share/font/<file>`
+
+The page UI lock (screen token) path is not a `cp0_file_path()` key: it is defined by APPLaunch's own `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` (`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`). `cp0_lvgl` implements no UI lock; external programs use the path directly with the flock protocol.
 
 On SDL2, `sdl_lvgl_file.cpp` infers the asset root from the executable directory, current working directory, and `APPLaunch/share`, then converts paths relative to the current working directory for convenient development-host runs.
 

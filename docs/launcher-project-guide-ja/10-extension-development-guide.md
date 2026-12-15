@@ -297,10 +297,11 @@ applications_load: skip ... (duplicate Exec)
 デバイス側 `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_file.cpp` の主要ルール:
 
 - `cp0_file_path("applications")` -> `/usr/share/APPLaunch/applications`
-- `cp0_file_path("lock_file")` -> `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`
 - 画像拡張子 `png/gif/jpg/jpeg/svg` -> `share/images/<file>`
 - 音声拡張子 `wav/mp3/ogg` -> `/usr/share/APPLaunch/share/audio/<file>`
 - フォント拡張子 `ttf/otf` -> `/usr/share/APPLaunch/share/font/<file>`
+
+ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` のキーではありません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）が定義します。`cp0_lvgl` は UI ロックを実装せず、外部プログラムは flock プロトコルでこのパスを直接使用します。
 
 SDL2 では、`sdl_lvgl_file.cpp` が実行ファイルディレクトリ、カレントディレクトリ、`APPLaunch/share` からアセットルートを推定し、開発ホストで扱いやすいようカレントディレクトリ相対のパスへ変換します。
 
