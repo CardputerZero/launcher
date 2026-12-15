@@ -48,16 +48,18 @@ void cp0_lvgl_wake();
 
 runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> `after_lvgl_init` -> `cp0_lvgl_init` -> `after_resource_init` -> `setup` -> LVGL timer loop -> `teardown` -> 服务释放。`setup` 返回 false 会触发清理并返回 1；回调抛异常也返回 1。`should_quit` 返回 true 时退出主循环。后台线程或外部事件需要唤醒等待中的 LVGL loop 时调用 `cp0_lvgl_wake()`。
 
-#### UI 文件锁
+#### 外部屏幕令牌（UI lock）
 
-其他程序可以通过锁文件 `cp0_file_path("lock_file")`（设备和 SDL 上为 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）接管屏幕。文件每行一条记录 `<pid> <starttime>`，`starttime` 是 `/proc/<pid>/stat` 的第 22 个字段，用来识别 pid 复用。写入方必须持有该文件的 `flock(LOCK_EX)` 再追加一行，例如：
+其他程序可以通过锁文件 `cp0_file_path("lock_file")`（设备和 SDL 上为 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）接管屏幕。协议只有一条：**谁写 framebuffer，谁就对该文件持有 `flock(LOCK_EX)`，并在整个占屏期间保持**。例如：
 
 ```sh
-st=$(awk '{s=$0; sub(/.*\) /,"",s); split(s,f," "); print f[20]}' /proc/$$/stat)
-exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock; flock 9; echo "$$ $st" >&9; flock -u 9
+exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock
+flock 9          # 阻塞直到 APPLaunch 让出屏幕；也可以用 flock -n 9 非阻塞
+# … 接管屏幕、绘制 …
+# 进程以任何方式退出（正常退出 / 崩溃 / kill -9 / OOM）时，内核自动关闭 fd 并释放锁
 ```
 
-runner 每轮循环开始前检查锁文件，最多每 200 ms 一次。只要有一条记录的进程存在（且启动时间一致，不是僵尸进程，也不是 runner 自己），就停止调用 `lv_timer_handler()`，不运行 LVGL timer，也不刷屏，同时 `LVGL_RUN_FLAGE = 0` 并清空按键队列。进程已退出或启动时间不一致的行、非法行在检查时被删除；全部删除后保留空文件。没有存活记录时恢复循环，置 `LVGL_RUN_FLAGE = 1`，整屏重绘。进入和退出锁定时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件被写入方占用时本次检查跳过，不阻塞 UI 线程；文件不存在视为未锁定。Windows 和 Web 后端不支持。
+runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿到才调用 `lv_timer_handler()` 并刷屏，刷完立即释放，因此外部程序可以在两次更新之间随时接管；拿不到就停止 LVGL timer、停止派发按键、置 `LVGL_RUN_FLAGE = 0`，并睡到下一次唤醒（键盘或 `cp0_lvgl_wake()`）再试——**设备后端不做任何轮询**，也不读取 `/proc` 或记录 pid。释放由内核在持有进程死亡时完成，所以崩溃 / `kill -9` 不需要清理协议。令牌回到 runner 后置 `LVGL_RUN_FLAGE = 1` 并整屏重绘（外部程序可能已经画过 framebuffer）；从任意无界睡眠醒来后也同样整屏重绘。进入和退出占屏时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件内容不参与判定（可以为空）；令牌绑定 inode，使用期间不要删除或重建锁文件。锁文件打不开或 Windows/Web 后端上，runner 不持有令牌而继续绘制，不会冻结 UI。
 
 ### 页面
 
