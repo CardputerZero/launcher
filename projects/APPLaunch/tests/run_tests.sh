@@ -316,7 +316,7 @@ gc_sections_flag="-Wl,--gc-sections"
 if [ "$(uname -s)" = "Darwin" ]; then
     gc_sections_flag="-Wl,-dead_strip"
 fi
-${CXX:-g++} -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
+${CXX:-g++} -fno-sanitize=vptr -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
     -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
     -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
     -I"$repo_root/ext_components/cp0_lvgl/include" \
