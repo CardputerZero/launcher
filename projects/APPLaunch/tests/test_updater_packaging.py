@@ -286,6 +286,20 @@ assert "status downloading:5" in packager._updater_script_text()
 assert "status installing:85" in packager._updater_script_text()
 assert "status restarting:95" in packager._updater_script_text()
 assert "applaunch-apps-updater.service" in packager._updater_polkit_text()
+network_polkit = packager._network_polkit_text()
+for action_id in (
+    "org.freedesktop.NetworkManager.network-control",
+    "org.freedesktop.NetworkManager.settings.modify.system",
+    "org.freedesktop.NetworkManager.wifi.scan",
+    "org.freedesktop.NetworkManager.enable-disable-wifi",
+):
+    assert f'action.id == "{action_id}"' in network_polkit
+assert network_polkit.count("action.id ==") == 4
+assert 'subject.isInGroup("sudo")' in network_polkit
+assert "polkit.Result.YES" in network_polkit
+assert "subject.local" not in network_polkit
+assert "subject.active" not in network_polkit
+assert "action.lookup" not in network_polkit
 assert "TimeoutStartSec=30min" in packager._apps_updater_service_text()
 assert "TimeoutStopSec=5min" in packager._apps_updater_service_text()
 assert "apt-get install" in packager._apps_updater_script_text()
