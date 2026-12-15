@@ -14,7 +14,7 @@ HEADER = (ROOT / "main/ui/page_app/ui_app_ip_panel.hpp").read_text()
 MODEL = (ROOT / "main/ui/model/ip_panel_hostname_scroll.hpp").read_text()
 SOURCE = VIEW + PAGE
 
-assert "Fn+H:Help" in SOURCE
+assert re.search(r"Fn\+H(/F1)?:Help", SOURCE)
 assert "ESC:Back" not in SOURCE
 assert SOURCE.count("cp0_account_info_read") == 1
 assert "account.hostname" in SOURCE
