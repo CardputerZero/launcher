@@ -419,7 +419,7 @@ User releases ENTER
   -> LV_EVENT_KEYBOARD is delivered to UILaunchPage::screen()
   -> UILaunchPage::on_home_key()
       -> handle_home_key()
-      -> code == KEY_ENTER and key_state == 0
+      -> (code == KEY_ENTER || code == KEY_KPENTER) and key_state == 0
       -> audio_play_enter()
   -> UILaunchPage::launch_selected_app()
       -> launch_->launch_app()

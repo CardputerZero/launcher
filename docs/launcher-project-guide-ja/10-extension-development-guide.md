@@ -250,8 +250,8 @@ Type=Application
 非ターミナル外部アプリからの復帰は次の挙動に依存します。
 
 - 子プロセスが正常終了すると、APPLaunch は `launch_page_->show_home_screen()` を呼んでホーム画面と入力グループを復元します。
-- デバイス上では ESC を約 3 秒押し続けると外部アプリのプロセスグループへ SIGTERM を送ります。さらに 3 秒後も終了していなければ SIGKILL が送られます。
-- `cp0_process_exec_blocking()` は Launcher のキーボードスレッドを一時停止し、外部プログラムが evdev 入力を直接読めるようにします。
+- デバイス上では内蔵または外付け ESC を約 3 秒押し続けると外部アプリのプロセスグループへ SIGTERM を送ります。さらに 3 秒後も終了していなければ SIGKILL が送られます。
+- `cp0_process_exec_blocking()` は Launcher へのキー配信を停止し、キーボードスレッドはポーリングと抜き差し処理を続けます。外部プログラムは evdev 入力を直接読みます。
 
 ### 3.4 動的更新
 
@@ -397,6 +397,6 @@ systemctl --user restart APPLaunch.service
 | SDL2 ビルドが成功する | `CONFIG_DEFAULT_FILE=linux_x86_sdl2_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | デバイスクロスビルドが成功する | `CONFIG_DEFAULT_FILE=linux_x86_cross_cp0_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | アイコンが正しく表示される | `set panel icon missing/unreadable` ログを確認 |
-| ページがホームへ戻れる | 組み込みページは ESC で `navigate_home()` を呼ぶ。外部ページは自分で終了するか、長押し ESC で戻る |
+| ページがホームへ戻れる | 組み込みページは ESC で `navigate_home()` を呼ぶ。外部ページは自分で終了するか、ESC の長押し（内蔵または外付け）で戻る |
 | `.desktop` が読み込まれる | ファイル名が `.desktop` で終わり、`[Desktop Entry]`、`Name`、`Exec` を含む |
 | 設定が保存される | 対応キーが `/var/lib/applaunch/settings` に書き込まれているか確認 |

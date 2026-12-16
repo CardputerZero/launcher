@@ -7,6 +7,7 @@
 #include "cp0_lvgl_app.h"
 #include "cp0_lvgl_app_runner.hpp"
 #include "cp0_esc_state.h"
+#include "cp0_keyboard_navigation_contract.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
 
@@ -305,6 +306,9 @@ void fill_key_meta(WebKeyboard *kbd, const SDL_KeyboardEvent *event)
     kbd->current.key_state = event->repeat ? KBD_KEY_REPEATED : KBD_KEY_PRESSED;
     kbd->current.codepoint = ctrl_to_lv_key(event->keysym.sym);
     kbd->current.input_context = cp0_keyboard_get_input_context();
+    kbd->current.semantic_key = cp0_keyboard_semantic_key(
+        kbd->current.key_code, kbd->current.input_context);
+    kbd->current.builtin = true;
 
     SDL_Keymod mods = SDL_GetModState();
     if (mods & KMOD_SHIFT) kbd->current.mods |= KBD_MOD_SHIFT;
@@ -340,6 +344,7 @@ void set_text_key(WebKeyboard *kbd, const char *utf8)
     }
     std::snprintf(kbd->current.utf8, sizeof(kbd->current.utf8), "%s", utf8 ? utf8 : "");
     kbd->current.codepoint = utf8_first_codepoint(kbd->current.utf8);
+    kbd->current.builtin = true;
 }
 
 void enqueue_key(const key_item *event)
@@ -348,6 +353,7 @@ void enqueue_key(const key_item *event)
     if (!elm) return;
     *elm = *event;
     elm->flage = 0;
+    elm->builtin = true;
 
     if (elm->key_code == KEY_ESC) cp0_esc_state_write(elm->key_state);
 
@@ -389,7 +395,10 @@ void web_keyboard_read(lv_indev_t *, lv_indev_data_t *data)
             if (root) lv_obj_send_event(root, static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD), elm);
 
             if (!intercept) {
-                data->key = linux_key_to_lv(elm->key_code);
+                const uint32_t semantic = elm->semantic_key
+                                              ? elm->semantic_key
+                                              : elm->key_code;
+                data->key = linux_key_to_lv(semantic);
                 if (data->key)
                     data->state = static_cast<lv_indev_state_t>(elm->key_state);
             }

@@ -8,6 +8,7 @@
 #define CP0_LVGL_KEYBOARD_INPUT_H
 
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <sys/queue.h>
 #ifdef __cplusplus
@@ -45,6 +46,7 @@ struct key_item {
     char     flage;         // whether free is required
     uint32_t semantic_key;  // context-normalized KEY_* value
     cp0_keyboard_input_context_t input_context;
+    bool     builtin;
     STAILQ_ENTRY(key_item) entries;
 };
 

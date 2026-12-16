@@ -85,11 +85,33 @@ modifiers, Unicode, repeat state, shortcuts, and terminal/game input use
 `LV_EVENT_KEYBOARD` with `const struct key_item *`. The event is registered by
 the cp0 input backend and is delivered before the native LVGL path. Consumers
 must not treat the two event parameters as interchangeable or retain the
-dispatcher-owned `key_item` after the callback returns.
+dispatcher-owned `key_item` after the callback returns. Custom
+`LV_EVENT_KEYBOARD` confirm paths must accept both `KEY_ENTER` and
+`KEY_KPENTER`; `key_text()` ignores Ctrl/Alt combinations, bytes below 0x20
+and DEL, while other text paths that read `utf8` directly reject control
+characters but do not filter Alt.
+
+`key_item` carries `semantic_key` (context-normalized navigation) and `builtin`
+(true for the built-in keypad and for the emulator or injected events that
+stand in for it: SDL, the Windows/Web emulator and RPC injection). The device
+backend enumerates `ID_INPUT_KEYBOARD=1` external keyboards through udev and follows
+hotplug with a udev monitor; the built-in keypad is added explicitly. The
+TCA8418 custom key table, Fn state and F/X/Z/C navigation aliases apply only
+to the built-in keypad; external keyboards use the US xkbcommon mapping and
+keep their letters. On the native LVGL key path external keyboards deliver only
+explicitly mapped navigation/control keys; their letters, digits and
+punctuation return 0. PageUp/PageDown pass through unchanged for both.
+While APPLaunch runs a non-terminal external app, its keyboard
+thread keeps polling, discards keys, forwards ESC state to the external app
+runner, and still handles hotplug. Apps that embed `cp0_lvgl`, such as ZClaw,
+start their own keyboard backend and read external keyboards directly; they
+use the same built-in-only F/X/Z/C alias rule and accept F1 for Help. The
+Windows/Web emulator runtime sets `semantic_key` and `builtin` for its keys.
 
 The device and SDL implementations of this contract are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c`,
-`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`, and
+`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`,
+`projects/CardputerZero-Emulator/src/cp0_web_runtime.cpp`, and
 `ext_components/cp0_lvgl/include/keyboard_input.h`.
 Event registration belongs to `src/cp0/cp0_lvgl_keyboard.c` on the device
 and `src/sdl/sdl_lvgl_keyboard.c` in simulation, before APPLaunch setup.

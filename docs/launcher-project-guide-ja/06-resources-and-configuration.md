@@ -99,6 +99,8 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 
 ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` では解決しません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）が定義します。`cp0_lvgl` は UI ロックを実装せず、`lock_file` 特殊パスも持ちません。
 
+`keyboard_device` は内蔵キーボードだけを指します。外付け USB / Bluetooth キーボードは udev が自動的に検出するため、設定は不要です。
+
 ### 3.2 SDL 実装 `sdl_lvgl_file.cpp`
 
 SDL 実装は `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_file.cpp` にあります。ルールはデバイス側とほぼ同じですが、ルートは `get_app_root_path()` で決まり、`app_relative_path(root_path, file, "share/images/")` などの関数が開発マシン上の実行ディレクトリに合わせて調整します。

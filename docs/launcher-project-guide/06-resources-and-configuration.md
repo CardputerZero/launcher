@@ -99,6 +99,8 @@ The current device-side image rule returns a relative path such as `share/images
 
 The page UI lock (screen token) path is not resolved through `cp0_file_path()`: it is defined by APPLaunch's own `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` (`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`). `cp0_lvgl` implements no UI lock and has no `lock_file` special path.
 
+`keyboard_device` names only the built-in keyboard; external USB/Bluetooth keyboards are discovered automatically through udev and need no configuration.
+
 ### 3.2 SDL Implementation `sdl_lvgl_file.cpp`
 
 The SDL implementation is in `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_file.cpp`. Its rules are mostly the same as the device-side implementation, but the root is decided by `get_app_root_path()`, and functions such as `app_relative_path(root_path, file, "share/images/")` adapt to development-machine run directories.

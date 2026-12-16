@@ -133,7 +133,7 @@ if (keyboard_root && LV_EVENT_KEYBOARD != 0) {
 
 Include `keyboard_input.h` when using this path. The useful fields are
 `key_code`, `semantic_key`, `key_state`, `utf8`, `codepoint`, `mods`, `keysym`,
-`sym_name`, and `input_context`. Use `key_code` for the physical Linux `KEY_*`
+`sym_name`, `input_context`, and `builtin`. Use `key_code` for the physical Linux `KEY_*`
 identity, `semantic_key` for context-normalized navigation, `utf8` for text,
 `KBD_KEY_PRESSED`/`KBD_KEY_RELEASED`/`KBD_KEY_REPEATED` for state, and
 `KBD_MOD_*` for modifiers. APPLaunch callbacks may use the helpers in
@@ -143,10 +143,18 @@ identity, `semantic_key` for context-normalized navigation, `utf8` for text,
 The Cardputer uses a shared keyboard layout. In the default navigation
 context, the physical keys map as `KEY_F` → up, `KEY_X` → down, `KEY_Z` → left,
 and `KEY_C` → right. Custom `LV_EVENT_KEYBOARD` handlers that process
-physical repeat events should match the raw `key_code` when they need these
-keyboard-specific controls. The native `LV_EVENT_KEY` path receives the
-context-normalized LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/
-`LV_KEY_LEFT`/`LV_KEY_RIGHT`.
+physical repeat events should match `semantic_key` (falling back to `key_code`)
+so the built-in keypad keeps these controls and external keyboards keep the
+letters. Custom `LV_EVENT_KEYBOARD` handlers that confirm on Enter must match
+both `KEY_ENTER` and `KEY_KPENTER`; the native `LV_EVENT_KEY` path receives
+`LV_KEY_ENTER` for both. `launcher_ui::text_input::key_text()` returns empty
+for Ctrl/Alt combinations, bytes below 0x20 and DEL (0x7f); other text paths
+that read `utf8` directly must reject control characters themselves and may
+still accept Alt+letter. Use
+`key_item::builtin` when a shortcut must apply only to the
+built-in keypad. The native `LV_EVENT_KEY` path receives the context-normalized
+LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/`LV_KEY_LEFT`/
+`LV_KEY_RIGHT`.
 
 Do not parse `LV_EVENT_KEY` with `keyboard_item()` or cast its parameter to
 `key_item`; native LVGL key events have different parameter semantics and must
@@ -193,7 +201,9 @@ intercept state during teardown.
 
 The implementation sources of truth are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c` for device builds,
-`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` for SDL builds, and
+`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` for SDL builds,
+`projects/CardputerZero-Emulator/src/cp0_web_runtime.cpp` for the Windows/Web
+emulator (set `semantic_key` and `builtin` there too), and
 `ext_components/cp0_lvgl/include/keyboard_input.h` for the custom event
 contract.
 

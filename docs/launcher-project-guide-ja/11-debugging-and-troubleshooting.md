@@ -193,7 +193,7 @@ APPLaunch が非ターミナル外部アプリを起動すると、自身の LVG
 ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|Calculator|AppStore|my_app' | grep -v grep
 ```
 
-まず外部アプリのプロセスグループを丁寧に終了するか、ESC を約 3 秒押し続けて `cp0_process_exec_blocking()` の SIGTERM を発火させます。
+まず外部アプリのプロセスグループを丁寧に終了するか、内蔵または外付け ESC を約 3 秒押し続けて `cp0_process_exec_blocking()` の SIGTERM を発火させます。
 
 ### 3.5 SDL2 で範囲を絞る
 
@@ -304,7 +304,7 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 
 ### 5.4 外部アプリの入力が動かない
 
-非ターミナル外部アプリ起動後、APPLaunch は `keyboard_pause()` で自身のキーボードスレッドを一時停止しますが、デバイスを EVIOCGRAB はしません。親子両方のプロセスが同じ evdev デバイスを読めます。外部アプリに入力がない場合:
+非ターミナル外部アプリ起動後、APPLaunch は `keyboard_pause()` で Launcher へのキー配信を停止します。キーボードスレッドはポーリングと抜き差し処理を続け、デバイスを EVIOCGRAB はしません。親子両方のプロセスが同じ evdev デバイスを読めます。外部アプリに入力がない場合:
 
 - 外部アプリが同じ `/dev/input/event*` を読んでいるか確認します。
 - 実行時ユーザーにその入力デバイスを読む権限があるか確認します。外部アプリは既定で root から通常ユーザーへ下げられる場合があります。
@@ -335,7 +335,7 @@ ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|my_app|sh -c' | grep -v grep
 子プロセスがまだ動いている場合:
 
 - アプリ自身に終了させます。
-- ESC を約 3 秒押し続けます。
+- 内蔵または外付け ESC を約 3 秒押し続けます。
 - ログに `[cp0] ESC held ... SIGTERM pgid ...` が含まれるか確認します。
 
 ### 6.3 ESC 長押しが効かない

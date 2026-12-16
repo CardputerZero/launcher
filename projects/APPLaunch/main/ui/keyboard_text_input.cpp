@@ -32,8 +32,13 @@ char fallback_character(uint32_t key)
 
 std::string key_text(uint32_t key, const key_item *item)
 {
-    if (item && item->utf8[0] && static_cast<unsigned char>(item->utf8[0]) >= 0x20) {
-        return item->utf8;
+    if (item) {
+        if ((item->mods & (KBD_MOD_CTRL | KBD_MOD_ALT)) != 0) return {};
+        if (item->utf8[0]) {
+            const unsigned char first = static_cast<unsigned char>(item->utf8[0]);
+            if (first >= 0x20 && first != 0x7f) return item->utf8;
+            return {};
+        }
     }
     const char character = fallback_character(key);
     return character ? std::string(1, character) : std::string();

@@ -2535,12 +2535,11 @@ void software_keyboard_event_cb(lv_event_t *event)
     if (!page || !page->state_ || !item || item->key_state != KBD_KEY_REPEATED) return;
 
     uint32_t key = 0;
-    switch (item->key_code) {
-    case KEY_F:
+    const uint32_t semantic = item->semantic_key ? item->semantic_key : item->key_code;
+    switch (semantic) {
     case KEY_UP:
         key = KEY_UP;
         break;
-    case KEY_X:
     case KEY_DOWN:
         key = KEY_DOWN;
         break;

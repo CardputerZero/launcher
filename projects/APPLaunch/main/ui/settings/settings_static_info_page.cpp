@@ -223,7 +223,7 @@ void LvSettingStaticInfoPage3::create_ui(lv_obj_t *parent)
     }
 
     const lv_font_t *hint_font = settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD);
-    add_label(scroll_body_ ? "UP/DOWN: scroll   ESC: back" : "ESC: back",
+    add_label(scroll_body_ ? "UP/DOWN/PgUp/PgDn: scroll  ESC: back" : "ESC: back",
               metric(LayoutMetric::ContentX),
               metric(LayoutMetric::FooterY),
               0x46DC87,
@@ -307,14 +307,11 @@ void LvSettingStaticInfoPage3::keyboard_event_cb(lv_event_t *event)
     auto *self = static_cast<LvSettingStaticInfoPage3 *>(lv_event_get_user_data(event));
     auto *item = static_cast<const key_item *>(lv_event_get_param(event));
     if (!self || !item || item->key_state != KBD_KEY_REPEATED) return;
-    // The shared Cardputer keyboard reports the physical F/X keys for
-    // navigation, so repeated navigation is matched by key_code.
-    switch (item->key_code) {
-    case KEY_F:
+    const uint32_t semantic = item->semantic_key ? item->semantic_key : item->key_code;
+    switch (semantic) {
     case KEY_UP:
         self->handle_repeated_key(KEY_UP);
         break;
-    case KEY_X:
     case KEY_DOWN:
         self->handle_repeated_key(KEY_DOWN);
         break;

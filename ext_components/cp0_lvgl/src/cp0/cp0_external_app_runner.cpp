@@ -48,6 +48,18 @@ std::uint64_t monotonic_ms()
             std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+struct KeyboardPauseGuard {
+    KeyboardPauseGuard() { keyboard_pause(); }
+    ~KeyboardPauseGuard() { resume(); }
+    void resume()
+    {
+        if (resumed) return;
+        resumed = true;
+        keyboard_resume();
+    }
+    bool resumed = false;
+};
+
 } // namespace
 
 int run(const char *command, bool keep_root)
@@ -57,13 +69,12 @@ int run(const char *command, bool keep_root)
     (void)keep_root;
     return -1;
 #else
-    keyboard_pause();
+    KeyboardPauseGuard keyboard_guard;
     const bool subreaper = cp0_process_group::enable_subreaper();
 
     int keyboard_fd = open(keyboard_device(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (keyboard_fd < 0) {
         std::perror("[cp0] open evdev");
-        keyboard_resume();
         return -1;
     }
     std::printf("[cp0] Opened evdev %s (no EVIOCGRAB; shared with child)\n", keyboard_device());
@@ -72,7 +83,6 @@ int run(const char *command, bool keep_root)
     const pid_t pid = fork();
     if (pid < 0) {
         close(keyboard_fd);
-        keyboard_resume();
         return -1;
     }
     if (pid == 0) {
@@ -114,7 +124,7 @@ int run(const char *command, bool keep_root)
                     } while (rc < 0 && errno == EINTR);
                     while (eventfd_write(child_event, rc == 0 ? 1 : 2) < 0 && errno == EINTR) {}
                 });
-            } catch (const std::system_error &) {
+            } catch (...) {
                 close(child_event);
                 child_event = -1;
             }
@@ -143,13 +153,12 @@ int run(const char *command, bool keep_root)
             killpg(pid, SIGKILL);
         }
         int timeout = esc_policy.timeout_ms(monotonic_ms());
-        // A non-waitable descendant (e.g. if subreaper setup failed) has no
-        // child-exit event. Bound only that degraded path.
-        if (child_event < 0 && (timeout < 0 || timeout > 100)) timeout = 100;
-        // Do not rely on the eventfd alone: a lost wake-up would block the
-        // launcher forever. One check per second is still far below the old
-        // 100 Hz spin.
-        if (timeout < 0) timeout = 1000;
+        // Do not rely on the eventfd or the keyboard fd alone: a lost wake-up
+        // would block the launcher forever, and an ESC forwarded from another
+        // keyboard only changes cp0_esc_state. Re-check at least every 100 ms;
+        // this is far below the old 100 Hz spin and lets the policy see a
+        // forwarded ESC without a built-in key event.
+        if (timeout < 0 || timeout > 100) timeout = 100;
         pollfd fds[] = {{keyboard_fd, POLLIN, 0}, {child_event, POLLIN, 0}};
         if (poll(fds, 2, timeout) < 0) {
             if (errno == EINTR) continue;
@@ -180,8 +189,8 @@ int run(const char *command, bool keep_root)
                  static_cast<int>(pid),
                  leader_reaped ? 1 : 0);
     if (keyboard_fd >= 0) close(keyboard_fd);
-    keyboard_resume();
     cp0_esc_state_reset();
+    keyboard_guard.resume();
     std::printf("[cp0] Returned to launcher\n");
     std::fflush(stdout);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;

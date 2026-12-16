@@ -62,7 +62,7 @@ When ZeroClaw requests permission to run a tool, ZClaw shows **Yes**, **Always**
 - Press `Y` for **Yes**.
 - Press `A` for **Always**.
 - Press `N`, `Esc`, or `Backspace` for **No**.
-- `Z`, `X`, `C`, and `F` are alternate left, down, right, and up navigation keys.
+- On the built-in keyboard, `Z`, `X`, `C`, and `F` are alternate left, down, right, and up navigation keys; on an external keyboard they remain letters, so use the arrow keys.
 
 If no decision is made before the request timeout, ZClaw denies the request.
 

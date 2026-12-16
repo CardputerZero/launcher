@@ -250,8 +250,8 @@ Type=Application
 Returning from non-terminal external apps depends on these behaviors:
 
 - If the child process exits normally, APPLaunch calls `launch_page_->show_home_screen()` to restore the home screen and input group.
-- On the device, holding ESC for about 3 seconds sends SIGTERM to the external app process group; if it still has not exited after another 3 seconds, SIGKILL is sent.
-- `cp0_process_exec_blocking()` pauses the Launcher keyboard thread so the external program can read evdev input directly.
+- On the device, holding ESC (built-in or external) for about 3 seconds sends SIGTERM to the external app process group; if it still has not exited after another 3 seconds, SIGKILL is sent.
+- `cp0_process_exec_blocking()` stops delivering keys to the Launcher while the external program runs; the keyboard thread keeps polling and handling hotplug, and the external program reads evdev input directly.
 
 ### 3.4 Dynamic Refresh
 
@@ -397,6 +397,6 @@ Configuration reads and writes report results through `cp0_signal_config_api` ca
 | SDL2 builds successfully | `CONFIG_DEFAULT_FILE=linux_x86_sdl2_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | Device cross build succeeds | `CONFIG_DEFAULT_FILE=linux_x86_cross_cp0_config_defaults.mk scons -j8 --implicit-deps-changed` |
 | Icons display correctly | Check logs for `set panel icon missing/unreadable` |
-| Page can return home | Built-in page calls `navigate_home()` on ESC; external page exits itself or returns on long ESC press |
+| Page can return home | Built-in page calls `navigate_home()` on ESC; external page exits itself or returns on a long ESC press (built-in or external) |
 | `.desktop` is loaded | Filename ends in `.desktop` and contains `[Desktop Entry]`, `Name`, and `Exec` |
 | Settings are saved | Check whether the corresponding key is written to `/var/lib/applaunch/settings` |

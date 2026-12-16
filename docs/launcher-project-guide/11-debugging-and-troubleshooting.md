@@ -193,7 +193,7 @@ When APPLaunch starts a non-terminal external app, it pauses its own LVGL timer 
 ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|Calculator|AppStore|my_app' | grep -v grep
 ```
 
-First try to terminate the external app process group gracefully, or hold ESC for about 3 seconds so `cp0_process_exec_blocking()` triggers SIGTERM.
+First try to terminate the external app process group gracefully, or hold ESC (built-in or external) for about 3 seconds so `cp0_process_exec_blocking()` triggers SIGTERM.
 
 ### 3.5 Use SDL2 to Narrow the Scope
 
@@ -304,7 +304,7 @@ Troubleshooting method:
 
 ### 5.4 External App Input Not Working
 
-After a non-terminal external app starts, APPLaunch calls `keyboard_pause()` to pause its own keyboard thread, but it does not EVIOCGRAB the device. Both the parent and child processes can read the same evdev device. If the external app has no input:
+After a non-terminal external app starts, APPLaunch calls `keyboard_pause()` to stop delivering keys to the Launcher; the keyboard thread keeps polling and handling hotplug, and APPLaunch does not EVIOCGRAB the device. Both the parent and child processes can read the same evdev device. If the external app has no input:
 
 - Confirm the external app reads the same `/dev/input/event*`.
 - Confirm the runtime user has permission to read that input device; the external app may be lowered from root to a normal user by default.
@@ -335,7 +335,7 @@ ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|my_app|sh -c' | grep -v grep
 If the child process is still running:
 
 - Let the app exit by itself.
-- Hold ESC for about 3 seconds.
+- Hold ESC (built-in or external) for about 3 seconds.
 - Check whether logs contain `[cp0] ESC held ... SIGTERM pgid ...`.
 
 ### 6.3 Long ESC Press Does Not Work

@@ -268,6 +268,7 @@ void UISSHPage::event_handler(lv_event_t *event)
     const uint32_t key = launcher_ui::events::keyboard_key(event);
     switch (key) {
     case KEY_ENTER:
+    case KEY_KPENTER:
         do_connect();
         break;
     case KEY_TAB:

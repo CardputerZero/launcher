@@ -387,7 +387,9 @@ const char *kbd_state_name(int state)
 
 static void cp0_sdl_enqueue_key(const struct key_item *event)
 {
-    (void)cp0_keyboard_queue_push(event);
+    struct key_item item = *event;
+    item.builtin = true;
+    (void)cp0_keyboard_queue_push(&item);
 }
 
 int cp0_keyboard_inject(uint32_t key_code, int key_state, uint32_t mods)
@@ -401,6 +403,7 @@ int cp0_keyboard_inject(uint32_t key_code, int key_state, uint32_t mods)
     item.mods = mods;
     item.input_context = cp0_keyboard_get_input_context();
     item.semantic_key = cp0_keyboard_semantic_key(key_code, item.input_context);
+    item.builtin = true;
     const char *control = cp0_keyboard_control_utf8(key_code);
     if (control) snprintf(item.utf8, sizeof(item.utf8), "%s", control);
     snprintf(item.sym_name, sizeof(item.sym_name), "RPC_%u", key_code);
@@ -416,6 +419,7 @@ int cp0_keyboard_inject_text(const char *utf8)
         size_t length = 0;
         if (cp0_keyboard_utf8_decode_one(cursor, &item.codepoint, &length) != 0) return -1;
         item.key_state = KBD_KEY_RELEASED;
+        item.builtin = true;
         memcpy(item.utf8, cursor, length);
         snprintf(item.sym_name, sizeof(item.sym_name), "RPC_TEXT");
         if (cp0_keyboard_queue_push(&item) != 0) return -1;
@@ -434,6 +438,7 @@ static void cp0_sdl_fill_key_meta(cp0_sdl_keyboard_t *kbd, const SDL_KeyboardEve
     memset(&kbd->current, 0, sizeof(kbd->current));
     kbd->current_scancode = scancode;
     kbd->current.key_code = cp0_sdl_scancode_to_linux_key(scancode);
+    kbd->current.builtin = true;
     kbd->current.input_context = cp0_keyboard_get_input_context();
     kbd->current.semantic_key = cp0_keyboard_semantic_key(
         kbd->current.key_code, kbd->current.input_context);
@@ -463,6 +468,7 @@ static void cp0_sdl_set_text_key(cp0_sdl_keyboard_t *kbd, const char *utf8)
 {
     if (!kbd->current_valid) {
         memset(&kbd->current, 0, sizeof(kbd->current));
+        kbd->current.builtin = true;
         kbd->current.key_state = KBD_KEY_PRESSED;
         kbd->current_valid = true;
     }
