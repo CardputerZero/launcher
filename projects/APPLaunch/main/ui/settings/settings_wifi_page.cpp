@@ -1526,6 +1526,13 @@ void LvSettingWifiScanPage3::keyboard_event_cb(lv_event_t *event){
         if (!self || !item) return;
 
         const bool pressed = item->key_state == KBD_KEY_PRESSED || item->key_state == KBD_KEY_REPEATED;
+        if (self->view_ == View::List &&
+            launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R)) {
+            self->suppress_next_navigation_key_ = true;
+            if (item->key_state == KBD_KEY_PRESSED) self->start_scan();
+            lv_event_stop_processing(event);
+            return;
+        }
         if (!pressed) return;
 
         if (self->view_ == View::HiddenSsid) {
@@ -1588,9 +1595,7 @@ void LvSettingWifiScanPage3::keyboard_event_cb(lv_event_t *event){
             return;
         }
 
-        if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R)) {
-            self->start_scan();
-        } else if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_D)) {
+        if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_D)) {
             self->forget_selected();
         }
         lv_event_stop_processing(event);
@@ -1766,6 +1771,12 @@ bool LvSettingWifiScanPage3::move_selection(int delta){
 void LvSettingWifiScanPage3::handle_key_event(lv_event_t *event){
         if (!event || lv_event_get_code(event) != LV_EVENT_KEY) return;
         const uint32_t key = lv_event_get_key(event);
+        const bool suppress_navigation = suppress_next_navigation_key_;
+        suppress_next_navigation_key_ = false;
+        if (suppress_navigation && key == LV_KEY_RIGHT) {
+            lv_event_stop_processing(event);
+            return;
+        }
 
         if (power_warning_) {
             if (key == LV_KEY_ESC || key == LV_KEY_LEFT || key == LV_KEY_ENTER || key == LV_KEY_RIGHT)
@@ -1839,10 +1850,6 @@ void LvSettingWifiScanPage3::handle_key_event(lv_event_t *event){
             if (move_selection(-1)) render();
         } else if (key == LV_KEY_DOWN) {
             if (move_selection(1)) render();
-        } else if (key == KEY_R || key == 'r' || key == 'R') {
-            // R is a scan command. Handle all keypad representations before
-            // the generic Enter/Right activation branch.
-            start_scan();
         } else if (key == LV_KEY_ENTER || key == LV_KEY_RIGHT) {
             activate_selected();
         } else if (key == LV_KEY_DEL) {

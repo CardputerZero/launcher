@@ -1872,15 +1872,14 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
         }
         const bool pressed = item->key_state == KBD_KEY_PRESSED ||
                              item->key_state == KBD_KEY_REPEATED;
-        const bool restart_key = self->mode_ == LvSettingBluetoothListMode::Scan &&
-                                 launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R);
-        if (restart_key) {
+        if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R)) {
             // KEY_R (19) collides with LV_KEY_RIGHT (19). The raw callback
             // owns the restart action; consume all matching LVGL key states,
             // including release, so the same physical key cannot activate a
             // selected device.
             self->suppress_next_navigation_key_ = true;
-            if (item->key_state == KBD_KEY_PRESSED)
+            if (self->mode_ == LvSettingBluetoothListMode::Scan &&
+                item->key_state == KBD_KEY_PRESSED)
                 self->restart_scan();
             lv_event_stop_processing(event);
             return;

@@ -58,9 +58,10 @@ volatile uint32_t LV_EVENT_KEYBOARD;
 
 static atomic_bool keyboard_paused_flag = false;
 static atomic_bool keyboard_resume_reset_requested = false;
-static atomic_uint keyboard_pause_discard_before_ms = 0;
+static atomic_uint_fast64_t keyboard_pause_discard_before_us = 0;
 static atomic_bool keyboard_shutdown_requested = false;
 static uint64_t monotonic_ms(void);
+static uint64_t monotonic_us(void);
 static pthread_t keyboard_read_thread_id;
 static cp0_keyboard_thread_lifecycle_t keyboard_thread_lifecycle = {0};
 static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -72,8 +73,8 @@ void keyboard_pause(void) {
 }
 void keyboard_resume(void) {
     cp0_keyboard_queue_clear();
-    atomic_store_explicit(&keyboard_pause_discard_before_ms,
-                          (unsigned)monotonic_ms(), memory_order_release);
+    atomic_store_explicit(&keyboard_pause_discard_before_us,
+                          monotonic_us(), memory_order_release);
     atomic_store_explicit(&keyboard_resume_reset_requested, true, memory_order_release);
     atomic_store_explicit(&keyboard_paused_flag, false, memory_order_release);
     SLOGI("[KBD] keyboard_resume()");
@@ -218,6 +219,7 @@ struct kbd_ctx {
     uint64_t                rescan_at_ms;
     bool                    rescan_on_remove;
     unsigned                hotplug_retry_attempts;
+    unsigned char           discarded_press[KEY_MAX + 1];
 
     struct xkb_context        *ctx;
     struct xkb_keymap         *keymap;
@@ -240,6 +242,13 @@ static uint64_t monotonic_ms(void)
     struct timespec now = {0};
     if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+
+static uint64_t monotonic_us(void)
+{
+    struct timespec now = {0};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    return (uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u;
 }
 
 static void recover_stale_fn(struct kbd_ctx *kc)
@@ -801,15 +810,11 @@ static void handle_kbd_add_result(struct kbd_ctx *kc, enum kbd_add_result result
         ++kc->hotplug_retry_attempts;
         const uint32_t delay_ms =
             cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
-        if (delay_ms != 0) {
-            if (kc->hotplug_retry_attempts <= CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
-                SLOGW("[KBD] failed to add %s; retrying in %u ms", devnode, delay_ms);
-            else
-                SLOGW("[KBD] failed to add %s; retrying slowly in %u ms", devnode, delay_ms);
-            schedule_hotplug_rescan(kc, delay_ms);
-        } else {
-            SLOGE("[KBD] failed to add %s; retrying disabled", devnode);
-        }
+        if (kc->hotplug_retry_attempts <= CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
+            SLOGW("[KBD] failed to add %s; retrying in %u ms", devnode, delay_ms);
+        else
+            SLOGW("[KBD] failed to add %s; retrying slowly in %u ms", devnode, delay_ms);
+        schedule_hotplug_rescan(kc, delay_ms);
         fflush(stdout);
         break;
     }
@@ -948,21 +953,29 @@ static bool drain_libinput_events(struct kbd_ctx *kc, bool process_keys)
             enum libinput_key_state ks =
                 libinput_event_keyboard_get_key_state(kev);
             const int pressed = ks == LIBINPUT_KEY_STATE_PRESSED ? 1 : 0;
-            const uint32_t event_time_ms = libinput_event_keyboard_get_time(kev);
-            const uint32_t discard_before_ms = atomic_load_explicit(
-                &keyboard_pause_discard_before_ms, memory_order_acquire);
-            if (cp0_keyboard_pause_event_stale(event_time_ms, discard_before_ms)) {
-                libinput_event_destroy(ev);
-                continue;
-            }
+            const uint64_t event_time_us = libinput_event_keyboard_get_time_usec(kev);
+            const uint64_t discard_before_us = atomic_load_explicit(
+                &keyboard_pause_discard_before_us, memory_order_acquire);
+            const bool stale = cp0_keyboard_pause_event_stale(
+                event_time_us, discard_before_us);
             const bool paused_now = atomic_load_explicit(
                 &keyboard_paused_flag, memory_order_acquire);
-            if (process_keys && !paused_now) {
+            if (stale || !process_keys || paused_now) {
+                if (code <= KEY_MAX) {
+                    if (pressed) kc->discarded_press[code] = 1;
+                    else kc->discarded_press[code] = 0;
+                }
+                if (!stale && code == KEY_ESC) cp0_esc_state_write(pressed);
+            } else {
+                if (code <= KEY_MAX && !pressed && kc->discarded_press[code]) {
+                    kc->discarded_press[code] = 0;
+                    libinput_event_destroy(ev);
+                    continue;
+                }
+                if (code <= KEY_MAX && pressed) kc->discarded_press[code] = 0;
                 kc->dev = libinput_event_get_device(ev);
                 process_key(kc, code, pressed);
                 kc->dev = NULL;
-            } else if (code == KEY_ESC) {
-                cp0_esc_state_write(pressed);
             }
         }
         libinput_event_destroy(ev);
@@ -1051,7 +1064,8 @@ void *keyboard_read_thread(void *argv) {
 
     /* Always add the built-in keypad (may live on seat1 without ID_INPUT_KEYBOARD). */
     const enum kbd_add_result builtin_result = kbd_add_device_path(&kc, device_path, NULL, NULL);
-    if (builtin_result != KBD_ADD_OK) {
+    const bool builtin_added = builtin_result == KBD_ADD_OK;
+    if (!builtin_added) {
         if (builtin_result == KBD_ADD_NOT_KEYBOARD)
             fprintf(stderr, "%s is not a keyboard device\n", device_path);
         else
@@ -1080,7 +1094,8 @@ void *keyboard_read_thread(void *argv) {
     /* ---------- 4. event loop ---------- */
     SLOGI("[KBD] Listening on %zu keyboard device(s) (built-in: %s, hotplug: %s)",
           kc.device_count,
-          kc.builtin_sysname[0] ? kc.builtin_sysname : device_path,
+          builtin_added ? (kc.builtin_sysname[0] ? kc.builtin_sysname : device_path)
+                        : "unavailable",
           mon_fd >= 0 ? "enabled" : "disabled");
     fflush(stdout);
     if (!drain_libinput_events(&kc, true)) goto out;

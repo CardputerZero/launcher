@@ -1355,7 +1355,7 @@ void handle_keyboard_event(lv_event_t *event)
 
     uint32_t key_code = key->key_code;
     const bool builtin = key->builtin;
-    if (g.screen == Screen::WifiList && key_code == KEY_R &&
+    if (g.screen == Screen::WifiList && builtin && key_code == KEY_R &&
         key->key_state == KBD_KEY_PRESSED) {
         enter_wifi_list();
         return;

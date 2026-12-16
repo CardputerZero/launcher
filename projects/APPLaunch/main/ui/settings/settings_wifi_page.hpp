@@ -294,6 +294,7 @@ private:
     bool wifi_power_enabled_                             = true;
     uint64_t generation_                                 = 0;
     bool keyboard_mode_saved_                            = false;
+    bool suppress_next_navigation_key_                   = false;
     int previous_keypad_intercept_                       = 0;
     cp0_keyboard_input_context_t previous_input_context_ = KBD_INPUT_CONTEXT_NAVIGATION;
     lv_obj_t *title_                                     = nullptr;

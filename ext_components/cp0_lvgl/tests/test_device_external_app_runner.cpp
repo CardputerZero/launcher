@@ -59,7 +59,7 @@ int main()
         assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/cp0-missing-keyboard", 1) == 0);
         const int pauses = g_keyboard_pause_count.load();
         const int resumes = g_keyboard_resume_count.load();
-        assert(cp0_external_app_runner::run("true", true) == -1);
+        assert(cp0_external_app_runner::run("exit 17", true) == 17);
         assert(g_keyboard_pause_count.load() == pauses + 1);
         assert(g_keyboard_resume_count.load() == resumes + 1);
         if (old_device)

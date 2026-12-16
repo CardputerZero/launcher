@@ -102,8 +102,17 @@ Acquire ScreenToken::try_acquire()
             break;
         }
         if (::flock(fd_, LOCK_EX | LOCK_NB) == 0) {
-            owns_ = true;
-            return Acquire::acquired;
+            if (file_matches_path(fd_, path_)) {
+                owns_ = true;
+                return Acquire::acquired;
+            }
+            (void)::flock(fd_, LOCK_UN);
+            if (fd_ >= 0) {
+                ::close(fd_);
+                fd_ = -1;
+            }
+            last_error = EAGAIN;
+            continue;
         }
         last_error = errno;
         if (last_error == EWOULDBLOCK || last_error == EAGAIN) return Acquire::busy;

@@ -34,6 +34,8 @@ lv_obj_t *create_python_help(lv_obj_t *parent)
     lv_label_set_text(label,
                       "Python Help\n"
                       "An interactive Python REPL.\n\n"
+                      "F1 (or fn + H): open / close this help\n"
+                      "Up / Down (or fn + F / X): scroll this help\n\n"
                       "Fn + Z / C: move cursor left / right\n"
                       "Fn + F / X: previous / next command\n"
                       "Shift + Fn + L: page up\n"

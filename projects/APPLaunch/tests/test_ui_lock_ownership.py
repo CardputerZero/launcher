@@ -6,8 +6,8 @@
 
 APPLaunch alone implements the page UI lock (main/ui/launcher_ui_lock.*).
 The shared cp0_lvgl component implements no screen ownership or UI lock, and
-the other programs built on it (AppStore, ZClaw, HelloWorld, LaunchWizard,
-LaunchWizard) never reference the lock, the screen token or its lock file.
+the other programs built on it (AppStore, ZClaw, HelloWorld, LaunchWizard)
+never reference the lock, the screen token or its lock file.
 The unit tests live in test_ui_lock.cpp and test_launcher_ui_lock.cpp.
 """
 

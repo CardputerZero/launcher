@@ -330,8 +330,8 @@ void UISTPage::event_cb(lv_event_t *event)
         }
         return;
     }
-    if (help_key && key->key_state == KBD_KEY_PRESSED) {
-        if (help_overlay_) show_help();
+    if (help_key && key->key_state == KBD_KEY_PRESSED && help_overlay_) {
+        show_help();
         return;
     }
     if (key->key_state && key->key_code == KEY_F6) {

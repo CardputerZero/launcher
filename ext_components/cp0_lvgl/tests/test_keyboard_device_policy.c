@@ -29,7 +29,9 @@ int main(void)
     assert(cp0_keyboard_pause_event_stale(100u, 100u));
     assert(cp0_keyboard_pause_event_stale(99u, 100u));
     assert(!cp0_keyboard_pause_event_stale(101u, 100u));
-    assert(cp0_keyboard_pause_event_stale(0xFFFFFFF0u, 0x10u));
-    assert(!cp0_keyboard_pause_event_stale(0x10u, 0xFFFFFFF0u));
+    assert(!cp0_keyboard_pause_event_stale(
+        100ULL + 30ULL * 24ULL * 3600ULL * 1000000ULL, 100ULL));
+    assert(!cp0_keyboard_pause_event_stale(
+        0x100000001ULL, 0x100000000ULL));
     return 0;
 }

@@ -74,19 +74,19 @@ int run(const char *command, bool keep_root)
 
     int keyboard_fd = open(keyboard_device(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (keyboard_fd < 0) {
-        std::perror("[cp0] open evdev");
-        return -1;
+        std::perror("[cp0] open evdev; continuing without direct ESC forwarding");
+    } else {
+        std::printf("[cp0] Opened evdev %s (no EVIOCGRAB; shared with child)\n", keyboard_device());
     }
-    std::printf("[cp0] Opened evdev %s (no EVIOCGRAB; shared with child)\n", keyboard_device());
     std::fflush(stdout);
 
     const pid_t pid = fork();
     if (pid < 0) {
-        close(keyboard_fd);
+        if (keyboard_fd >= 0) close(keyboard_fd);
         return -1;
     }
     if (pid == 0) {
-        close(keyboard_fd);
+        if (keyboard_fd >= 0) close(keyboard_fd);
         setpgid(0, 0);
         if (keep_root)
             execlp("/bin/sh", "sh", "-c", command, static_cast<char *>(nullptr));
@@ -166,7 +166,7 @@ int run(const char *command, bool keep_root)
             continue;
         }
         if (fds[0].revents & (POLLHUP | POLLERR | POLLNVAL)) {
-            close(keyboard_fd);
+            if (keyboard_fd >= 0) close(keyboard_fd);
             keyboard_fd = -1;
             cp0_esc_state_reset();
         }
