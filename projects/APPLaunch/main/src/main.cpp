@@ -25,6 +25,9 @@ int main(void)
 {
     Cp0LvglRunOptions options;
     options.wake_on_keyboard_input = true;
+    options.on_battery_sample = [](const cp0_battery_info_t &info) {
+        launcher_battery_ui::background_battery_sample(info);
+    };
     options.after_resource_init = []() {
         cp0_signal_settings_api({"GpioSet", "BACKLIGHT", "0"}, [](int code, std::string data) {
             if (code == 0)
@@ -52,8 +55,5 @@ int main(void)
     };
     options.teardown = []() { launcher_ui::deinit(); };
     options.on_ui_lock = [](bool locked) { launcher_ui::set_external_ui_lock(locked); };
-    options.on_battery_sample = [](const cp0_battery_info_t &info) {
-        launcher_battery_ui::background_battery_sample(info);
-    };
     return cp0_lvgl_run(std::move(options));
 }

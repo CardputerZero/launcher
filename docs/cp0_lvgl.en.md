@@ -31,13 +31,13 @@ Prefer the C wrappers in `cp0_lvgl_app.h` when one exists; they validate argumen
 
 ```cpp
 struct Cp0LvglRunOptions {
+    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
     std::function<void()> after_lvgl_init;
     std::function<void()> after_resource_init;
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
     std::function<void(bool locked)> on_ui_lock;
-    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -45,11 +45,11 @@ void cp0_lvgl_wake();
 
 The runner supports one successful run per process. Its order is `lv_init`, `after_lvgl_init`, `cp0_lvgl_init`, `after_resource_init`, `setup`, the LVGL timer loop, `teardown`, and service cleanup. A false `setup`, an exception, or a missing display returns 1. `should_quit` ends the loop; `cp0_lvgl_wake()` wakes a loop waiting for the next LVGL timer.
 
-`on_battery_sample` runs after each battery sample with the cached snapshot: the fresh sample after a successful read, or the cache result (possibly `valid == 0`) after a failed read. On the device it runs on the BQ27220 worker thread every 3 s. On SDL it runs on the LVGL thread from the 100 ms battery timer, so it does not run while SDL deep sleep or an external app has disabled LVGL timers. Do not touch LVGL objects, block for long, or keep the `info` reference inside the callback; exceptions from it are swallowed. On exit the runner clears the callback and waits for an in-flight callback before calling `teardown`.
-
 Screen token: another program takes the screen through `cp0_file_path("lock_file")` (`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` on the device and SDL). The protocol is one rule: whoever writes the framebuffer holds `flock(LOCK_EX)` on that file for as long as it owns the screen, for example `exec 9>>"$lock"; flock 9` (blocking) or `flock -n 9`. The kernel drops the lock when the holder dies - normal exit, crash, `SIGKILL`, OOM - so writers need no cleanup protocol and the runner reads neither `/proc` nor pids. Before each update the runner tries `flock(LOCK_EX | LOCK_NB)`: only the holder of the token runs `lv_timer_handler()` and flushes, then releases it immediately, so an external program can take the screen between updates. While another program holds it, the runner skips LVGL timers, stops dispatching input, sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`) - the device backend does not poll. When the token comes back the runner sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen, because the framebuffer may have been painted while it slept; the same full repaint follows any unbounded sleep. `on_ui_lock(true/false)` runs on the LVGL thread on each transition. The file content is ignored (an empty file is fine), and the token is bound to the inode, so do not delete or recreate the lock file while programs use it. If the file cannot be opened, or on Windows/Web backends, the runner draws without the token instead of freezing the UI.
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
+
+`on_battery_sample` runs after each battery sample with the cached snapshot: the fresh sample after a successful read, or the cache result (possibly `valid == 0`) after a failed read. On the device it runs on the BQ27220 worker thread every 3 s. On SDL it runs on the LVGL thread from the 100 ms battery timer, so it does not run while SDL deep sleep or an external app has disabled LVGL timers. Do not touch LVGL objects, block for long, or keep the `info` reference inside the callback; exceptions from it are swallowed. On exit the runner clears the callback and waits for an in-flight callback before calling `teardown`.
 
 ## Public C ABI
 

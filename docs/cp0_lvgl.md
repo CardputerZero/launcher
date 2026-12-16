@@ -35,21 +35,19 @@ cp0_signal_wifi_api({"Status"}, [](int code, std::string payload) {
 
 ```cpp
 struct Cp0LvglRunOptions {
+    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
     std::function<void()> after_lvgl_init;
     std::function<void()> after_resource_init;
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
     std::function<void(bool locked)> on_ui_lock;
-    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
 ```
 
 runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> `after_lvgl_init` -> `cp0_lvgl_init` -> `after_resource_init` -> `setup` -> LVGL timer loop -> `teardown` -> 服务释放。`setup` 返回 false 会触发清理并返回 1；回调抛异常也返回 1。`should_quit` 返回 true 时退出主循环。后台线程或外部事件需要唤醒等待中的 LVGL loop 时调用 `cp0_lvgl_wake()`。
-
-`on_battery_sample` 在每次电池采样后调用，参数是缓存快照：读取成功时是新样本，读取失败时是缓存结果（可能 `valid == 0`）。设备后端在 BQ27220 后台采样线程每 3 秒调用；SDL 后端在 LVGL 线程的 100 ms 电池定时器里调用，因此 SDL 上锁屏深睡或外部应用前台停掉 LVGL 定时器时不会回调。回调里不要操作 LVGL 对象、长时间阻塞或保存 `info` 引用；回调抛出的异常会被吞掉。退出时 runner 先清除回调并等待正在执行的回调结束，再调用 `teardown`。
 
 #### 外部屏幕令牌（UI lock）
 
@@ -73,6 +71,8 @@ runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿
 - `cp0_lvgl_start_app<PageT>(args...)`：构造、加载并返回 `std::unique_ptr<PageT>`。
 
 页面对象必须在 LVGL 线程创建和销毁。页面析构前不要手动删除其 root screen；基类负责 LVGL 对象生命周期。顶部栏固定高度为 `AppPageRoot::kTopBarHeightPx`（20 px）。
+
+`on_battery_sample` 在每次电池采样后调用，参数是缓存快照：读取成功时是新样本，读取失败时是缓存结果（可能 `valid == 0`）。设备端在 BQ27220 后台采样线程每 3 秒调用；SDL 端在 LVGL 线程的 100 ms 电池定时器里调用，因此 SDL 上锁屏深睡或外部应用前台停掉 LVGL 定时器时不会回调。回调里不要操作 LVGL 对象、长时间阻塞或保存 `info` 引用；回调抛出的异常会被吞掉。退出时 runner 先清除回调并等待正在执行的回调结束，再调用 `teardown`。
 
 ## 3. C ABI 公共接口
 

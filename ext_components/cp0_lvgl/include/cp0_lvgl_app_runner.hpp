@@ -14,14 +14,6 @@
 
 struct Cp0LvglRunOptions
 {
-    std::function<void()> after_lvgl_init;
-    std::function<void()> after_resource_init;
-    std::function<bool()> setup;
-    std::function<bool()> should_quit;
-    std::function<void()> teardown;
-    // Called on the LVGL thread when an external process takes (true) or
-    // releases (false) the screen through the screen token.
-    std::function<void(bool locked)> on_ui_lock;
     // Called with the cached battery snapshot after each sample: the fresh
     // sample on success, or the cache result when a read fails. On the device
     // it runs on the BQ27220 worker thread every 3 s; on SDL it runs on the
@@ -30,6 +22,14 @@ struct Cp0LvglRunOptions
     // are swallowed. cp0_lvgl_run clears the callback and waits for an
     // in-flight callback before teardown.
     std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
+    std::function<void()> after_lvgl_init;
+    std::function<void()> after_resource_init;
+    std::function<bool()> setup;
+    std::function<bool()> should_quit;
+    std::function<void()> teardown;
+    // Called on the LVGL thread when an external process takes (true) or
+    // releases (false) the screen through the screen token.
+    std::function<void(bool locked)> on_ui_lock;
     bool wake_on_keyboard_input = false;
 };
 
