@@ -14,6 +14,7 @@
 #define CP0_KEYBOARD_MAX_TRACKED_DEVICES 32
 #define CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT 3u
 #define CP0_KEYBOARD_HOTPLUG_RETRY_BASE_MS 500u
+#define CP0_KEYBOARD_HOTPLUG_RETRY_SLOW_MS 5000u
 
 typedef enum {
     CP0_KEYBOARD_HOTPLUG_NONE = 0,
@@ -87,7 +88,9 @@ static inline bool cp0_keyboard_udev_is_builtin(
 
 static inline uint32_t cp0_keyboard_hotplug_retry_delay_ms(unsigned failed_attempt)
 {
-    if (failed_attempt == 0 || failed_attempt > CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
+    if (failed_attempt == 0)
         return 0;
+    if (failed_attempt > CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
+        return CP0_KEYBOARD_HOTPLUG_RETRY_SLOW_MS;
     return CP0_KEYBOARD_HOTPLUG_RETRY_BASE_MS << (failed_attempt - 1);
 }

@@ -60,6 +60,8 @@ int main(void)
     assert(cp0_keyboard_hotplug_retry_delay_ms(1) == 500);
     assert(cp0_keyboard_hotplug_retry_delay_ms(2) == 1000);
     assert(cp0_keyboard_hotplug_retry_delay_ms(3) == 2000);
-    assert(cp0_keyboard_hotplug_retry_delay_ms(4) == 0);
+    assert(cp0_keyboard_hotplug_retry_delay_ms(4) == CP0_KEYBOARD_HOTPLUG_RETRY_SLOW_MS);
+    assert(cp0_keyboard_hotplug_retry_delay_ms(4) == 5000);
+    assert(cp0_keyboard_hotplug_retry_delay_ms(100) == 5000);
     return 0;
 }

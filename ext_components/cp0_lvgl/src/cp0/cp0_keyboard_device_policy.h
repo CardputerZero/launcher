@@ -39,3 +39,10 @@ cp0_keyboard_device_keymap_lookup(bool builtin, uint32_t code)
 {
     return builtin ? cp0_keyboard_keymap_lookup(code) : NULL;
 }
+
+static inline bool cp0_keyboard_pause_event_stale(
+    uint32_t event_time_ms, uint32_t discard_before_ms)
+{
+    return discard_before_ms != 0u &&
+           (int32_t)(event_time_ms - discard_before_ms) <= 0;
+}

@@ -244,7 +244,7 @@ implemented and owned by APPLaunch alone, in namespace `launcher_ui_lock`
 The shared `cp0_lvgl` component has no UI lock, no `ScreenToken` and no `lock_file`
 path; its runner only offers the neutral `Cp0LvglRunOptions::update_gate` and
 `before_sleep` hooks. Programs built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld,
-LaunchWizard, KeyboardTest) must not and need not touch the UI lock.
+LaunchWizard) must not and need not touch the UI lock.
 
 `main/src/main.cpp` wires the runner hooks to the lock:
 

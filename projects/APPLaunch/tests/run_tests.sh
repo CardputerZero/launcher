@@ -24,6 +24,7 @@ python3 "$test_root/test_lockscreen_contract.py"
 python3 "$test_root/test_power_contract.py"
 python3 "$test_root/test_home_icon_fallback_contract.py"
 python3 "$test_root/test_lodepng_override_contract.py"
+python3 "$test_root/test_external_keyboard_copy_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
 build_dir="${TMPDIR:-/tmp}/applaunch-tests"
@@ -357,6 +358,22 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     "$test_root/bluetooth_ui/test_bluetooth_ui.cpp" \
     "$@" -lm $sdl_libs -o "$bluetooth_build_dir/test_bluetooth_ui"
 "$bluetooth_build_dir/test_bluetooth_ui"
+
+wifi_build_dir="$build_dir/wifi_ui"
+mkdir -p "$wifi_build_dir"
+${CXX:-g++} -std=c++17 -fno-access-control -pthread -ffunction-sections "$gc_sections_flag" \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$repo_root/ext_components/cp0_lvgl/include" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    -I"$repo_root/SDK/github_source/eventpp/include" \
+    -I"$repo_root/SDK/components/utilities/include" \
+    $sdl_cflags \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_font_service.cpp" \
+    "$settings_ui_root/settings_wifi_page.cpp" \
+    "$test_root/wifi_ui/test_wifi_ui.cpp" \
+    "$@" -lm $sdl_libs -o "$wifi_build_dir/test_wifi_ui"
+"$wifi_build_dir/test_wifi_ui"
 
 # Carousel titles must not rewrite label->text in place (LVGL dots mode).
 title_clip_dir="$build_dir/title_clip_ui"

@@ -57,7 +57,10 @@ volatile int LVGL_RUN_FLAGE = 1;
 volatile uint32_t LV_EVENT_KEYBOARD;
 
 static atomic_bool keyboard_paused_flag = false;
+static atomic_bool keyboard_resume_reset_requested = false;
+static atomic_uint keyboard_pause_discard_before_ms = 0;
 static atomic_bool keyboard_shutdown_requested = false;
+static uint64_t monotonic_ms(void);
 static pthread_t keyboard_read_thread_id;
 static cp0_keyboard_thread_lifecycle_t keyboard_thread_lifecycle = {0};
 static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -68,6 +71,10 @@ void keyboard_pause(void) {
     SLOGI("[KBD] keyboard_pause()");
 }
 void keyboard_resume(void) {
+    cp0_keyboard_queue_clear();
+    atomic_store_explicit(&keyboard_pause_discard_before_ms,
+                          (unsigned)monotonic_ms(), memory_order_release);
+    atomic_store_explicit(&keyboard_resume_reset_requested, true, memory_order_release);
     atomic_store_explicit(&keyboard_paused_flag, false, memory_order_release);
     SLOGI("[KBD] keyboard_resume()");
 }
@@ -795,11 +802,13 @@ static void handle_kbd_add_result(struct kbd_ctx *kc, enum kbd_add_result result
         const uint32_t delay_ms =
             cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
         if (delay_ms != 0) {
-            SLOGW("[KBD] failed to add %s; retrying in %u ms", devnode, delay_ms);
+            if (kc->hotplug_retry_attempts <= CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
+                SLOGW("[KBD] failed to add %s; retrying in %u ms", devnode, delay_ms);
+            else
+                SLOGW("[KBD] failed to add %s; retrying slowly in %u ms", devnode, delay_ms);
             schedule_hotplug_rescan(kc, delay_ms);
         } else {
-            SLOGE("[KBD] failed to add %s; giving up after %u attempts",
-                  devnode, kc->hotplug_retry_attempts);
+            SLOGE("[KBD] failed to add %s; retrying disabled", devnode);
         }
         fflush(stdout);
         break;
@@ -939,7 +948,16 @@ static bool drain_libinput_events(struct kbd_ctx *kc, bool process_keys)
             enum libinput_key_state ks =
                 libinput_event_keyboard_get_key_state(kev);
             const int pressed = ks == LIBINPUT_KEY_STATE_PRESSED ? 1 : 0;
-            if (process_keys) {
+            const uint32_t event_time_ms = libinput_event_keyboard_get_time(kev);
+            const uint32_t discard_before_ms = atomic_load_explicit(
+                &keyboard_pause_discard_before_ms, memory_order_acquire);
+            if (cp0_keyboard_pause_event_stale(event_time_ms, discard_before_ms)) {
+                libinput_event_destroy(ev);
+                continue;
+            }
+            const bool paused_now = atomic_load_explicit(
+                &keyboard_paused_flag, memory_order_acquire);
+            if (process_keys && !paused_now) {
                 kc->dev = libinput_event_get_device(ev);
                 process_key(kc, code, pressed);
                 kc->dev = NULL;
@@ -1039,8 +1057,8 @@ void *keyboard_read_thread(void *argv) {
         else
             fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
                     device_path);
-        fprintf(stderr, "Built-in keyboard unavailable; keyboard input disabled and external hotplug not started\n");
-        goto out;
+        SLOGW("[KBD] built-in keyboard unavailable; continuing with external hotplug");
+        fflush(stdout);
     }
 
     /* Discover existing USB/Bluetooth keyboards across all seats and watch hotplug. */
@@ -1114,7 +1132,13 @@ void *keyboard_read_thread(void *argv) {
 
         const bool now_paused = atomic_load_explicit(
             &keyboard_paused_flag, memory_order_acquire);
+        const bool resume_reset = atomic_exchange_explicit(
+            &keyboard_resume_reset_requested, false, memory_order_acq_rel);
         if (now_paused && !paused) {
+            kbd_reset_state(&kc);
+            kc.fn_pressed = false;
+            repeat_stop(&kc);
+        } else if (resume_reset) {
             kbd_reset_state(&kc);
             kc.fn_pressed = false;
             repeat_stop(&kc);

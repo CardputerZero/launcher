@@ -6,6 +6,7 @@
 
 #include "settings_bluetooth_page.hpp"
 #include "keyboard_text_input.hpp"
+#include "model/keyboard_shortcut_policy.hpp"
 #include "cp0_enum_cast.h"
 
 #include <algorithm>
@@ -1859,20 +1860,20 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
         auto *item = static_cast<const key_item *>(lv_event_get_param(event));
         if (!self || !item)
             return;
-        if (item->key_code == KEY_B || item->semantic_key == KEY_B) {
-            if (item->key_state == KBD_KEY_PRESSED) self->restart_bluetooth();
+        if (self->agent_prompt_active_) {
+            self->handle_agent_key(*item);
             lv_event_stop_processing(event);
             return;
         }
-        if (self->agent_prompt_active_) {
-            self->handle_agent_key(*item);
+        if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_B)) {
+            if (item->key_state == KBD_KEY_PRESSED) self->restart_bluetooth();
             lv_event_stop_processing(event);
             return;
         }
         const bool pressed = item->key_state == KBD_KEY_PRESSED ||
                              item->key_state == KBD_KEY_REPEATED;
         const bool restart_key = self->mode_ == LvSettingBluetoothListMode::Scan &&
-                                 (item->key_code == KEY_R || item->semantic_key == KEY_R);
+                                 launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R);
         if (restart_key) {
             // KEY_R (19) collides with LV_KEY_RIGHT (19). The raw callback
             // owns the restart action; consume all matching LVGL key states,
@@ -1886,10 +1887,10 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
         }
         self->suppress_next_navigation_key_ = false;
         if (pressed && self->mode_ == LvSettingBluetoothListMode::Scan &&
-            (item->key_code == KEY_D || item->semantic_key == KEY_D)) {
+            launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_D)) {
             self->remove_selected();
         } else if (pressed && self->mode_ == LvSettingBluetoothListMode::Connected &&
-            (item->key_code == KEY_D || item->semantic_key == KEY_D)) {
+            launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_D)) {
             self->remove_selected();
         }
         lv_event_stop_processing(event);

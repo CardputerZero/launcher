@@ -24,5 +24,12 @@ int main(void)
 
     assert(cp0_keyboard_device_keymap_lookup(true, KEY_LEFTBRACE) != NULL);
     assert(cp0_keyboard_device_keymap_lookup(false, KEY_LEFTBRACE) == NULL);
+
+    assert(!cp0_keyboard_pause_event_stale(100u, 0u));
+    assert(cp0_keyboard_pause_event_stale(100u, 100u));
+    assert(cp0_keyboard_pause_event_stale(99u, 100u));
+    assert(!cp0_keyboard_pause_event_stale(101u, 100u));
+    assert(cp0_keyboard_pause_event_stale(0xFFFFFFF0u, 0x10u));
+    assert(!cp0_keyboard_pause_event_stale(0x10u, 0xFFFFFFF0u));
     return 0;
 }

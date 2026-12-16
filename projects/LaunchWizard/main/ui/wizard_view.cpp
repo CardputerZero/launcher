@@ -403,8 +403,8 @@ void render_ethernet_config()
         add_message_label(ui.screen_obj, g.ethernet_error.c_str(), font_xs(),
                           0xff5a5a, 194, 58, 118, 15);
     add_key_hint(8, "ESC", 31, "BACK", kAccentNetwork);
-    add_key_hint(74, "Z/C/←→", 124, "MODE", kAccentNetwork);
-    add_key_hint(172, "OK", 191, "CONFIRM", kAccentNetwork);
+    add_key_hint(74, "Z/C", 100, "or ARROWS: MODE", kAccentNetwork);
+    add_key_hint(230, "OK", 249, "CONFIRM", kAccentNetwork);
 }
 
 void draw_signal_bars(lv_obj_t *parent, int x, int y, int signal, uint32_t accent)

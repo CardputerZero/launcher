@@ -36,7 +36,7 @@ options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
 and the teardown callback calls `launcher_ui_lock::instance().shutdown()` before
 `launcher_ui::deinit()`. `cp0_lvgl` implements no UI lock and no `lock_file` path;
 its runner only calls the generic `update_gate` / `before_sleep` hooks. Programs
-built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld, LaunchWizard, KeyboardTest)
+built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld, LaunchWizard)
 leave both empty and never touch the UI lock. The default token path is
 `launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`.
 

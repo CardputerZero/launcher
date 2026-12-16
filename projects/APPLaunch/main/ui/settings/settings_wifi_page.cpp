@@ -18,6 +18,7 @@
 #include "cp0_font_service.hpp"
 #include "cp0_enum_cast.h"
 #include "settings_wifi_signal_model.hpp"
+#include "model/keyboard_shortcut_policy.hpp"
 
 namespace {
 
@@ -1587,9 +1588,9 @@ void LvSettingWifiScanPage3::keyboard_event_cb(lv_event_t *event){
             return;
         }
 
-        if (item->key_code == KEY_R || item->semantic_key == KEY_R) {
+        if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R)) {
             self->start_scan();
-        } else if (item->key_code == KEY_D || item->semantic_key == KEY_D) {
+        } else if (launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_D)) {
             self->forget_selected();
         }
         lv_event_stop_processing(event);

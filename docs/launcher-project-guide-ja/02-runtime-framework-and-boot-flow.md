@@ -67,7 +67,7 @@ int main(void)
 }
 ```
 
-ページ UI ロック（スクリーントークン）は APPLaunch 専用で、`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（namespace `launcher_ui_lock`、デフォルトパス `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）に実装されます。`cp0_lvgl` は UI ロックも `lock_file` パスも実装せず、runner は中性的な `update_gate` / `before_sleep` フックだけを提供します。`cp0_lvgl` 上の他プログラム（AppStore、ZClaw、HelloWorld、LaunchWizard、KeyboardTest）はこれらを設定せず、UI ロックに触れません。
+ページ UI ロック（スクリーントークン）は APPLaunch 専用で、`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（namespace `launcher_ui_lock`、デフォルトパス `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）に実装されます。`cp0_lvgl` は UI ロックも `lock_file` パスも実装せず、runner は中性的な `update_gate` / `before_sleep` フックだけを提供します。`cp0_lvgl` 上の他プログラム（AppStore、ZClaw、HelloWorld、LaunchWizard）はこれらを設定せず、UI ロックに触れません。
 
 ### 3.1 Initialization Phase
 
