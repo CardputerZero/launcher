@@ -53,6 +53,16 @@ int read_mixer_volume()
  * happens, the last valid reading is used rather than leaving the cache empty.
  * The worker is joinable: launcher teardown joins it before the audio signal
  * is released, and the static destructor joins as a last resort. */
+#if defined(__EMSCRIPTEN__)
+class StartupVolumeCache
+{
+public:
+    void start() {}
+    void stop() {}
+};
+
+StartupVolumeCache g_startup_volume_cache;
+#else
 class StartupVolumeCache
 {
 public:
@@ -136,6 +146,7 @@ private:
 };
 
 StartupVolumeCache g_startup_volume_cache;
+#endif
 
 int read_config_int(const char *key, int fallback)
 {

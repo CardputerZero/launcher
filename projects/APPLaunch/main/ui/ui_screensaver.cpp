@@ -400,6 +400,9 @@ bool prepare_system_sound() noexcept
 
 void start_system_sound_prepare() noexcept
 {
+#if defined(__EMSCRIPTEN__)
+    return;
+#else
     try {
         if (s_audio_prepare_future.valid())
             (void)s_audio_prepare_future.get();
@@ -407,6 +410,7 @@ void start_system_sound_prepare() noexcept
             std::launch::async, [] { return prepare_system_sound(); });
     } catch (...) {
     }
+#endif
 }
 
 bool finish_system_sound_prepare() noexcept

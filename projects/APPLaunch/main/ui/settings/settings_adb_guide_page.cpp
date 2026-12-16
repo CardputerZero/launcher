@@ -676,6 +676,9 @@ settings_adb::AdbApi &adb_toggle_api()
 
 bool start_adb_toggle_status_refresh()
 {
+#if defined(__EMSCRIPTEN__)
+    return false;
+#endif
     {
         std::lock_guard<std::mutex> lock(adb_toggle_mutex);
         if (adb_toggle_pending || adb_toggle_initialized) return false;

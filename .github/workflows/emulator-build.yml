@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+
 name: Build Emulator
 
 on:
@@ -8,7 +11,13 @@ on:
       - 'projects/APPLaunch/**'
       - 'projects/UserDemo/**'
       - 'SDK/**'
+      - 'ext_components/cp0_lvgl/**'
+      - 'ext_components/Miniaudio/**'
+      - 'LICENSES/**'
+      - 'LICENSE'
       - '.github/workflows/emulator-build.yml'
+      - '.github/scripts/*emulator*.sh'
+      - '.github/scripts/prepare-sdk-source.sh'
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -32,21 +41,38 @@ jobs:
         git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git projects/CardputerZero-Emulator/lib/lvgl
     - name: Install dependencies
       run: brew install sdl2 sdl2_image freetype pkg-config nlohmann-json
-    - name: Build
+    - name: Build production package
       run: |
         cd projects/CardputerZero-Emulator
-        mkdir build && cd build
-        cmake .. -DCMAKE_BUILD_TYPE=Release
-        make -j$(sysctl -n hw.ncpu)
+        cmake -S . -B build-package -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+        cmake --build build-package --parallel "$(sysctl -n hw.ncpu)"
+    - name: Build test binary
+      run: |
+        cd projects/CardputerZero-Emulator
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        cmake --build build --parallel "$(sysctl -n hw.ncpu)"
+    - name: Test
+      run: ctest --test-dir projects/CardputerZero-Emulator/build --output-on-failure --no-tests=error
+    - name: Test instrumentation guard
+      run: bash .github/scripts/test-emulator-build-guard.sh
+    - name: Check test and production instrumentation
+      run: bash .github/scripts/check-emulator-builds.sh projects/CardputerZero-Emulator/build projects/CardputerZero-Emulator/build-package
     - name: Package
       run: |
         cd projects/CardputerZero-Emulator
         mkdir -p dist/CardputerZero-Emulator
-        cp build/cardputer-zero-emu dist/CardputerZero-Emulator/
-        cp -r build/apps dist/CardputerZero-Emulator/
-        cp -r build/assets dist/CardputerZero-Emulator/
-        cp -r build/images dist/CardputerZero-Emulator/
+        cp build-package/cardputer-zero-emu dist/CardputerZero-Emulator/
+        cp -r build-package/apps dist/CardputerZero-Emulator/
+        cp -r build-package/assets dist/CardputerZero-Emulator/
+        cp -r build-package/images dist/CardputerZero-Emulator/
+        cp -r build-package/APPLaunch dist/CardputerZero-Emulator/
+        cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
+        cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
+        bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
         cd dist && tar czf ../CardputerZero-Emulator-macOS.tar.gz CardputerZero-Emulator
+    - name: Smoke unpacked production archive
+      timeout-minutes: 1
+      run: bash .github/scripts/smoke-emulator-package.sh projects/CardputerZero-Emulator/CardputerZero-Emulator-macOS.tar.gz
     - uses: actions/upload-artifact@v4
       with:
         name: emulator-macos
@@ -72,21 +98,38 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y libsdl2-dev libsdl2-image-dev libfreetype-dev libinput-dev libxkbcommon-dev libudev-dev pkg-config nlohmann-json3-dev
-    - name: Build
+    - name: Build production package
       run: |
         cd projects/CardputerZero-Emulator
-        mkdir build && cd build
-        cmake .. -DCMAKE_BUILD_TYPE=Release
-        make -j$(nproc)
+        cmake -S . -B build-package -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+        cmake --build build-package --parallel "$(nproc)"
+    - name: Build test binary
+      run: |
+        cd projects/CardputerZero-Emulator
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        cmake --build build --parallel "$(nproc)"
+    - name: Test
+      run: ctest --test-dir projects/CardputerZero-Emulator/build --output-on-failure --no-tests=error
+    - name: Test instrumentation guard
+      run: bash .github/scripts/test-emulator-build-guard.sh
+    - name: Check test and production instrumentation
+      run: bash .github/scripts/check-emulator-builds.sh projects/CardputerZero-Emulator/build projects/CardputerZero-Emulator/build-package
     - name: Package
       run: |
         cd projects/CardputerZero-Emulator
         mkdir -p dist/CardputerZero-Emulator
-        cp build/cardputer-zero-emu dist/CardputerZero-Emulator/
-        cp -r build/apps dist/CardputerZero-Emulator/
-        cp -r build/assets dist/CardputerZero-Emulator/
-        cp -r build/images dist/CardputerZero-Emulator/
+        cp build-package/cardputer-zero-emu dist/CardputerZero-Emulator/
+        cp -r build-package/apps dist/CardputerZero-Emulator/
+        cp -r build-package/assets dist/CardputerZero-Emulator/
+        cp -r build-package/images dist/CardputerZero-Emulator/
+        cp -r build-package/APPLaunch dist/CardputerZero-Emulator/
+        cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
+        cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
+        bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
         cd dist && tar czf ../CardputerZero-Emulator-Linux.tar.gz CardputerZero-Emulator
+    - name: Smoke unpacked production archive
+      timeout-minutes: 1
+      run: bash .github/scripts/smoke-emulator-package.sh projects/CardputerZero-Emulator/CardputerZero-Emulator-Linux.tar.gz
     - uses: actions/upload-artifact@v4
       with:
         name: emulator-linux
@@ -138,10 +181,17 @@ jobs:
         cp -r build/apps dist/CardputerZero-Emulator/ 2>/dev/null || true
         cp -r build/assets dist/CardputerZero-Emulator/ 2>/dev/null || true
         cp -r build/images dist/CardputerZero-Emulator/ 2>/dev/null || true
+        cp -r build/APPLaunch dist/CardputerZero-Emulator/
+        cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
+        cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
+        bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
         ldd build/cardputer-zero-emu.exe | grep mingw64 | awk '{print $3}' | while read dll; do
           cp "$dll" dist/CardputerZero-Emulator/
         done
         cd dist && tar czf ../CardputerZero-Emulator-Windows.tar.gz CardputerZero-Emulator
+    - name: Smoke unpacked production archive
+      timeout-minutes: 1
+      run: bash .github/scripts/smoke-emulator-package.sh projects/CardputerZero-Emulator/CardputerZero-Emulator-Windows.tar.gz
     - uses: actions/upload-artifact@v4
       with:
         name: emulator-windows
@@ -181,7 +231,12 @@ jobs:
         cp build-web/index.js dist-web/
         cp build-web/index.wasm dist-web/
         cp build-web/index.data dist-web/
+        cp ../../LICENSE dist-web/LICENSE
+        cp -r ../../LICENSES dist-web/licenses
         cd dist-web && zip -r ../CardputerZero-Emulator-Web.zip .
+    - name: Smoke packed Web build
+      timeout-minutes: 1
+      run: bash .github/scripts/smoke-emulator-web.sh projects/CardputerZero-Emulator/dist-web
     - uses: actions/upload-artifact@v4
       with:
         name: emulator-web

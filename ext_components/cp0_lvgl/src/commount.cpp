@@ -193,12 +193,17 @@ struct SavedVolumeRestore
 
     void start(int volume)
     {
+#if defined(__EMSCRIPTEN__)
+        (void)volume;
+        return;
+#else
         join();
         {
             std::lock_guard<std::mutex> lock(mutex);
             stop = false;
         }
         worker = std::thread([this, volume] { run(volume); });
+#endif
     }
 
     bool wait_for_next_pass()

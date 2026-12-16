@@ -181,7 +181,7 @@ cd projects/APPLaunch && bear -- scons -j$(nproc)   # writes ./compile_commands.
 | --- | --- | --- |
 | `.github/workflows/launcher-build.yml` | push to `master`/`ci/**` (path-filtered), PR, manual | Cross-builds APPLaunch/AppStore/Calculator/LaunchWizard/ZClaw → aggregates → `debian_packager.py` produces the `.deb`; a separate `unit-tests` job runs the `cp0_lvgl` tests |
 | `.github/workflows/launcher-release.yml` | manual | Release publishing (whether prereleases are published automatically varies by branch, see §10.1) |
-| `.github/workflows/emulator-build.yml` | push/PR (paths such as `projects/CardputerZero-Emulator/**`) | 4 jobs: macos / linux / windows / web |
+| `.github/workflows/emulator-build.yml` | push/PR (paths such as `projects/CardputerZero-Emulator/**`) | 4 jobs: macos / linux / windows / web; macOS/Linux build a production package (`BUILD_TESTING=OFF`) and a test binary (`BUILD_TESTING=ON`) and run CTest and the instrumentation guard; the three native packages are smoke-tested after unpacking, and the Web package is smoke-tested in headless Chromium |
 
 Release pipeline (local equivalent): `scripts/build_cardputerzero_release_local.sh <ver> m5stack1`
 → cross-build the five projects → aggregate `dist/` → build `cardputer-adb-hotplug` → `scripts/debian_packager.py` → `applaunch_<ver>-m5stack1_arm64.deb`.
@@ -384,6 +384,7 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 | cp0_lvgl (Bluetooth, on-device) | `run_bluetooth_reset_test.sh`, `build_bluetooth_backend_smoke.sh` | 2 `.cpp` (need real hardware) | ❌ |
 | ZClaw | `sh projects/ZClaw/tests/run_tests.sh` | 37 | ❌ |
 | LaunchWizard | `cmake --preset dev && ctest --preset dev` | 10 | ❌ |
+| CardputerZero-Emulator | `cmake -S projects/CardputerZero-Emulator -B build/emulator -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON && cmake --build build/emulator && ctest --test-dir build/emulator --output-on-failure --no-tests=error` | 6 CTest cases | ✅ macOS/Linux (`emulator-build.yml`) |
 | Repo-root `tests/` | — | **empty directory, not an entry point** | — |
 
 On-disk file counts are 42 (APPLaunch) and 83 (cp0_lvgl); the hardware/LVGL-dependent tests have their own dedicated runners above.

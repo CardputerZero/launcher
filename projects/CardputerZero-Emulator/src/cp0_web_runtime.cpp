@@ -10,6 +10,9 @@
 #include "cp0_keyboard_navigation_contract.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
+#if defined(_WIN32)
+#include "hal_lvgl_bsp.h"
+#endif
 
 #include <SDL2/SDL.h>
 
@@ -434,6 +437,21 @@ void copy_cstr(char *dst, size_t dst_size, const char *src)
     std::snprintf(dst, dst_size, "%s", src ? src : "");
 }
 
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+bool has_parent_component(const std::string &path)
+{
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const std::size_t end = path.find_first_of("/\\", start);
+        const std::size_t length = (end == std::string::npos ? path.size() : end) - start;
+        if (length == 2 && path.compare(start, length, "..") == 0) return true;
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    return false;
+}
+#endif
+
 std::string web_resource_path(const std::string &file)
 {
     if (file.empty()) return "";
@@ -441,16 +459,23 @@ std::string web_resource_path(const std::string &file)
     if (file == "keyboard_device" || file == "keyboard_map") return "";
     if (file.size() > 0 && file[0] == '/') return file;
 
+#if defined(_WIN32)
+    // The native Windows executable shares this runtime with Web, but its
+    // packaged resources live beside the executable, not at a web root.
+    const std::string resource_root = "APPLaunch/share";
+#else
+    const std::string resource_root;
+#endif
     auto has_ext = [&](const char *ext) {
         return file.size() >= std::strlen(ext) &&
                file.compare(file.size() - std::strlen(ext), std::strlen(ext), ext) == 0;
     };
     if (has_ext(".png") || has_ext(".jpg") || has_ext(".jpeg") || has_ext(".gif") || has_ext(".svg"))
-        return "/images/" + file;
+        return resource_root + "/images/" + file;
     if (has_ext(".wav") || has_ext(".mp3") || has_ext(".ogg"))
-        return "/audio/" + file;
+        return resource_root + "/audio/" + file;
     if (has_ext(".ttf") || has_ext(".otf"))
-        return "/font/" + file;
+        return resource_root + "/font/" + file;
     return file;
 }
 
@@ -462,6 +487,31 @@ std::string cp0_file_path(std::string file)
 }
 
 extern "C" {
+
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+void emu_init_resource_paths(void)
+{
+    // APPLaunch now resolves assets through the filesystem signal, rather than
+    // calling the legacy cp0_file_path wrapper. Keep this registration across
+    // UI resets, without accumulating duplicate callbacks.
+    static const auto connection = cp0_signal_filesystem_api.append(
+        [](std::list<std::string> args, std::function<void(int, std::string)> callback) {
+            if (!callback) return;
+            if (args.empty() || args.front() != "Path") {
+                callback(-2, "unsupported emulator filesystem command");
+                return;
+            }
+            if (args.size() != 2 || args.back().find('\0') != std::string::npos ||
+                has_parent_component(args.back())) {
+                callback(-1, "invalid Path arguments");
+                return;
+            }
+            callback(0, web_resource_path(args.back()));
+        });
+    (void)connection;
+}
+#endif
+
 
 __attribute__((weak)) void ui_global_hint_on_key(const key_item *) {}
 
