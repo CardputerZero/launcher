@@ -110,7 +110,7 @@ if "invoke_before_sleep(options.before_sleep);" in RUNNER:
     assert "invoke_before_sleep(options.before_sleep);" in idle_body
 else:
     assert "screen.release();" in idle_body
-assert "force_full_refresh = true;" in idle_body
+assert "pending_full_repaint = true;" in idle_body
 assert "continue;" in idle_body
 no_timer_body, no_timer_end = branch_body(RUNNER, "if (milliseconds == LV_NO_TIMER_READY)")
 assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", no_timer_body)

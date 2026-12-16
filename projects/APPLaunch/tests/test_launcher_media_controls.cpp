@@ -286,6 +286,29 @@ int main()
     backlight_write_failed = false;
     assert(config_writes == previous_config_writes);
 
+    const int writes_before_handover = config_writes;
+    backlight_value = 178;
+    configured_brightness = 178;
+    assert(launcher_media_controls::capture_backlight_raw() == 178);
+    assert(backlight_value == 178);
+    assert(configured_brightness == 178);
+    assert(config_writes == writes_before_handover);
+
+    backlight_value = 40;
+    launcher_media_controls::restore_backlight_raw(178);
+    assert(backlight_value == 178);
+    assert(configured_brightness == 178);
+    assert(config_writes == writes_before_handover);
+
+    launcher_media_controls::restore_backlight_raw(0);
+    assert(backlight_value == 0);
+    assert(configured_brightness == 178);
+    assert(config_writes == writes_before_handover);
+
+    launcher_media_controls::restore_backlight_raw(-1);
+    assert(backlight_value == 0);
+    assert(config_writes == writes_before_handover);
+
     launcher_media_controls::update_cached_volume(50);
     sink_volume                           = 50;
     sink_muted                            = true;

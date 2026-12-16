@@ -7,15 +7,14 @@
 #include "cp0_process_lifecycle.hpp"
 
 #include "../cp0_external_process_group.hpp"
+#include "cp0_lock_probe.hpp"
 #include "cp0_process_commands.hpp"
 
 #include <chrono>
 #include <cstdio>
-#include <cstring>
 #include <thread>
 
 #if !defined(_WIN32)
-#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -63,28 +62,7 @@ void stop(cp0_pid_t pid)
 
 int check_lock(const char *path, int *holder_pid)
 {
-    if (holder_pid) *holder_pid = 0;
-#if defined(_WIN32)
-    (void)path;
-    return 0;
-#else
-    if (!path || !holder_pid) return -1;
-    const int fd = open(path, O_CREAT | O_RDWR, 0666);
-    if (fd < 0) return -1;
-
-    struct flock lock;
-    std::memset(&lock, 0, sizeof(lock));
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (fcntl(fd, F_GETLK, &lock) == -1) {
-        close(fd);
-        return -1;
-    }
-    close(fd);
-    if (lock.l_type == F_UNLCK) return 0;
-    *holder_pid = lock.l_pid;
-    return lock.l_pid;
-#endif
+    return cp0_lock_probe::probe_lock(path, holder_pid);
 }
 
 void kill(int pid, int grace_ms)

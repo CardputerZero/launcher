@@ -51,7 +51,9 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 #### 帧钩子（update_gate / before_sleep）
 
-`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，否则 200 ms 后重试；SDL 端 100 ms 后重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并请求整屏重绘。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁，其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
+`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，否则 200 ms 后重试；SDL 端 100 ms 后重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并设置待整屏重绘标志。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁（包括其阻塞 `flock` 的 C2 唤醒等待线程；该线程通过 `main.cpp` 注入的回调调用 `cp0_lvgl_wake()`，`cp0_lvgl_wake()` 只 post semaphore），其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
+
+runner 刷新（C4）：首帧是 runner 唯一一次同步 `lv_refr_now()`（且仅在 runner 非 idle 时执行）。暂停后恢复、idle 等待和 `LV_NO_TIMER_READY` 都只设置 `pending_full_repaint`；下一活跃轮次调用 `request_full_repaint()`，即 `lv_obj_invalidate(lv_screen_active())` 加 `lv_timer_ready(lv_display_get_refr_timer())`，使整屏重绘在 `lv_timer_handler()` 内、LVGL timer 启用时执行。不要在 runner 循环中于 idle 或 timer 禁用时同步渲染。（该契约由 `projects/APPLaunch/tests/test_runner_refresh_contract.py` 固定。）
 
 ### 页面
 
@@ -120,6 +122,8 @@ int cp0_process_capture_argv(const char *const *argv, char *out, int out_size);
 ```
 
 `keep_root` 和 `background` 使用 0/1。`grace_ms` 最大 300000，`DelayMs` 信号参数也有同样上限。`cp0_process_run_sudo` 已 deprecated，必须改用异步 sudo 接口。外部应用执行前应使用 `cp0_desktop_exec_is_safe` 检查。
+
+`cp0_process_check_lock(path, holder_pid)`（以及进程信号 `CheckLock path`）用于探测锁文件是否被 POSIX 记录锁或 BSD `flock`（APPLaunch 页面 UI 锁协议）持有。返回/回调 code：`0` 未锁；`>0` 已锁——能发现持有者时 `holder_pid`/回调 data 为持有者 PID，否则 `holder_pid` 为 `0` 且 code 为 `1`（已知 PID 时仍按历史 `F_GETLK` 行为返回 PID 作为 code）；`-1` 错误（path 为 null/空、open/fstat/探测失败、非常规文件、探测不支持）；C 包装 `cp0_process_check_lock(path, NULL)` 允许只探测并丢弃 PID（返回 code 不变），只有 `cp0_lock_probe::probe_lock` / `cp0_process_lifecycle::check_lock` 对 null `holder_pid` 返回 `-1`。`cp0_process_lifecycle::check_lock` 委托 `cp0_lock_probe::probe_lock`：以 `O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW` 打开（EACCES/EROFS 时回退 `O_RDONLY`，并带 `O_NONBLOCK`；仅接受常规文件），先用 `F_GETLK` 检查 POSIX 记录锁，再短暂取放 `LOCK_EX` 探测 `flock`，持有者 PID 通过 `F_GETLK` 或 Linux `/proc/locks` 尽力获取（macOS 可探测 `flock`，但没有 `/proc/locks`，PID 报 `0`）。关闭探测 fd 可能释放调用者自己在该文件上的 POSIX 记录锁；`CheckLock` 只是诊断探测，不是所有权原语，`cp0_lvgl` 仍不实现 UI 锁。SDL 后端委托同一探测；原生 Windows SDL2 SCons 配置会编译 probe/lifecycle 并由 SDL HAL 委托，因此返回 `-1`；只有 CMake 模拟器的 Win32 HAL stub（`cp0_hal_stubs_win32.c`）和 Web HAL stub（`cp0_hal_stubs_web.c`）返回 `0`（未锁）。
 
 ### sudo
 
@@ -262,7 +266,7 @@ int cp0_time_ntp_set(int enable);
 
 ### 进程：`cp0_signal_process_api(args, cb)`
 
-命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。
+命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。`CheckLock path` 的回调 code 为 `0` 未锁、`>0` 已锁（能发现时为持有者 PID，否则为 `1`）、`-1` 错误；data 为持有者 PID 的十进制文本（未知为 `0`）；它同时检测 POSIX 记录锁与 BSD `flock`。
 
 ### OS 信息和时间：`cp0_signal_osinfo_api` / `cp0_signal_timedate_api`
 

@@ -29,6 +29,7 @@ itself in `main/ui/launcher_ui_lock.{hpp,cpp}` (namespace `launcher_ui_lock`).
 ```cpp
 launcher_ui_lock::instance().set_callback(
     [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+launcher_ui_lock::instance().set_wake_callback([] { cp0_lvgl_wake(); });
 options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
 options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
 ```
@@ -37,8 +38,34 @@ and the teardown callback calls `launcher_ui_lock::instance().shutdown()` before
 `launcher_ui::deinit()`. `cp0_lvgl` implements no UI lock and no `lock_file` path;
 its runner only calls the generic `update_gate` / `before_sleep` hooks. Programs
 built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld, LaunchWizard)
-leave both empty and never touch the UI lock. The default token path is
-`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`.
+leave both empty and never touch the UI lock. The default token path is resolved
+by `launcher_ui_lock::default_lock_path()` with base name
+`kDefaultLockFileName` = `M5CardputerZero-APPLaunch_fcntl.lock` (there is no
+`kDefaultLockPath` constant): `$XDG_RUNTIME_DIR/<name>` when that is an absolute
+writable directory, else `/run/user/<euid>/<name>` when writable, else legacy
+`/tmp/<name>` with a one-time `[UI_LOCK]` fallback warning. The device user
+service runs with `XDG_RUNTIME_DIR=/run/user/1000`, so its default path is
+`/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock`; `/tmp/...` is only a
+fallback. `default_lock_path()` re-reads the environment on each call;
+`PageUiLock::instance()` resolves it once. The runtime path is per-user: a writer
+running as another user must pass `--lock /run/user/<uid>/<name>`. External
+writers/scripts should use `ui_lock.py` (`scripts/ui_lock.py` in a checkout;
+installed as `/usr/share/APPLaunch/bin/ui_lock.py` mode 0755 in the APPLaunch
+`.deb`; `path`/`status`/`hold`/`run`; `O_CLOEXEC`, regular-file check,
+post-acquire `fstat`/`stat` inode verification and reopen retry, blocking
+`flock`; `run` forwards SIGINT/SIGTERM, waits up to 5 s grace then kills the
+child, and releases the token only after the child exits, returning the child's
+status or `128+signal`) instead of raw shell redirections (see C6/C7 in root
+`AGENTS.md` §6.1).
+The C2 wake waiter lives in `PageUiLock` too: when `begin_frame()` observes the
+token as busy it blocks a separate open file description in `flock(LOCK_EX)`;
+after the holder releases, the waiter unlocks/closes it and calls the wake
+callback wired above to `cp0_lvgl_wake()`, so the runner re-checks the gate and
+auto-resumes without polling. Without a wake callback no waiter thread is
+started. Observed-busy only: a holder during idle/deep sleep (the runner never
+probes the gate while sleeping on the input semaphore) or a takeover that starts
+and finishes between gate probes is not observed and still needs a key press or
+`cp0_lvgl_wake()` on release.
 
 ## 2. Launcher UI Ownership
 
@@ -80,9 +107,13 @@ Fixed entries come from `builtin_app_registry.cpp`. Dynamic entries come from `d
 
 Internal pages are created as `std::shared_ptr<PageT>` and displayed with `cp0_lvgl_start_app_page()`. `LauncherPageLifecycleModel` rejects overlapping launches and home requests. Returning home is scheduled with `lv_async_call()` so the active event callback can finish before the page object is released.
 
-External applications use `cp0_signal_process_api({"ExecBlocking", ...})`. Before the blocking call, APPLaunch calls `ui_screensaver_set_foreground(0)` to clear and pause the lock screen, unbinds input, disables LVGL timers, and refreshes the display. External apps do **not** use APPLaunch's page UI lock: after `lv_timer_enable(false)` and before `ExecBlocking`, `Launch::launch_Exec()` calls `launcher_ui_lock::instance().yield_for_external_app()`, so the launcher does not hold the token while the child runs. After the child exits it restores timers, the home input group, and the home screen, then calls `launcher_ui_lock::instance().reclaim_after_external_app()` and refreshes only when the token was reclaimed; finally it calls `ui_screensaver_set_foreground(1)` to restart the lock-screen idle interval. If another program still owns the token, the synchronous repaint is skipped and the runner's `update_gate` pauses the loop on its next iteration.
+External applications use `cp0_signal_process_api({"ExecBlocking", ...})`. Before the blocking call, APPLaunch calls `ui_screensaver_set_foreground(0)` to clear and pause the lock screen, unbinds input, disables LVGL timers, and refreshes the display. External apps do **not** use APPLaunch's page UI lock: after `lv_timer_enable(false)` and before `ExecBlocking`, `Launch::launch_Exec()` calls `launcher_ui_lock::instance().yield_for_external_app()`, so the launcher does not hold the token while the child runs. After the child exits it restores timers, the home input group, and the home screen, then calls `launcher_ui_lock::instance().reclaim_after_external_app()` and refreshes only when the token was reclaimed; finally it calls `ui_screensaver_set_foreground(1)` to restart the lock-screen idle interval. If another program still owns the token, the synchronous repaint is skipped and the runner's `update_gate` pauses the loop on its next iteration. The C2 waiter is disarmed for the `ExecBlocking` window because the runner is blocked there and cannot consume a wake.
 
-This coordination is implemented inside `Launch::launch_Exec()`; there is no separate polling function in the launcher main loop. While another program owns the token, the runner's `update_gate` (`PageUiLock::begin_frame()`) returns false: the runner clears pending input, sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`), and `PageUiLock` reports the busy/release transitions to `launcher_ui::set_external_ui_lock()`. Releasing the token does not wake a sleeping runner, so a paused launcher may stay paused until the next wake (C2 caveat). See §6.1 of the root `AGENTS.md` for the flock protocol.
+This coordination is implemented inside `Launch::launch_Exec()`; there is no separate polling function in the launcher main loop. While another program owns the token, the runner's `update_gate` (`PageUiLock::begin_frame()`) returns false: the runner clears pending input, sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`), and `PageUiLock` reports the busy/release transitions to `launcher_ui::set_external_ui_lock()`. Releasing an **observed-busy** token now auto-resumes the paused runner through the C2 waiter + `cp0_lvgl_wake()`; only holders that were never observed as busy (idle/deep sleep, or a takeover that starts and finishes between gate probes) still need a key press or `cp0_lvgl_wake()`. See §6.1 of the root `AGENTS.md` for the flock protocol and C2 scope.
+
+The page UI lock path also preserves launcher state (C3): `launcher_ui::set_external_ui_lock()` calls `ui_screensaver_external_handover_begin()` / `ui_screensaver_external_handover_end()`, which snapshot and freeze the lock-screen, deep-sleep, backlight and countdown state during the takeover and restore it on release (timestamps are shifted by the takeover duration; a pending TAB long-press is cancelled at begin because its release may be dropped while paused). A takeover from the lock screen stays on the lock screen, and one from deep sleep returns to deep sleep; it does not unlock or return to the desktop, except that an unlock exit animation already under way when the takeover began resumes and completes on release. The explicit `launch_Exec()` path above intentionally keeps `ui_screensaver_set_foreground(0/1)` clearing the lock and restarting the idle interval.
+
+Runner refresh (C4): the first frame is the runner's only synchronous `lv_refr_now()` (and only when not idle). Pause/resume, idle waits and `LV_NO_TIMER_READY` set `pending_full_repaint`; on the next active iteration `request_full_repaint()` calls `lv_obj_invalidate(lv_screen_active())` and `lv_timer_ready(lv_display_get_refr_timer())`, so the full repaint runs inside `lv_timer_handler()` with timers enabled. Never render synchronously while idle or timers are disabled.
 
 ## 5. Returning Home
 
@@ -103,3 +134,6 @@ Holding ESC for the configured interval calls `Launch::esc_force_home_cb()` for 
 - If home is blank, verify `LauncherUiRuntime::init()`, `UILaunchPage::create_screen()`, and `Launch::bind_ui()`.
 - If a page cannot return, inspect `LauncherPageLifecycleModel`, `navigate_home`, and pending `lv_async_call()` work.
 - If an external app leaves input, timers, or the page UI lock inconsistent, inspect both sides of `Launch::launch_Exec()` (including the C1 yield/reclaim calls) and the `ExecBlocking` response.
+- If a paused launcher does not resume after a token holder releases, check whether the runner ever observed the busy token (C2 waiter armed) or the holder was hidden during idle/deep sleep; look for `[UI_LOCK] page UI lock held by another program (<path>, holder pid=<pid|unknown>), UI paused` and `[UI_LOCK] page UI lock released, UI resumed after <N> ms` plus `[UI_LOCK] screen returned to launcher; prior state restored` in the journal. On device resolve the runtime lock path with `python3 /usr/share/APPLaunch/bin/ui_lock.py path` (checkout: `python3 scripts/ui_lock.py path`) and probe with `python3 /usr/share/APPLaunch/bin/ui_lock.py status` (`0` unlocked / `1` locked + initial busy holder pid / `2` error); a transient `locked` whose holder is APPLaunch itself is the launcher's own per-frame token, not a takeover. The logged/`status()` holder PID is captured at the first busy transition and kept for the whole pause, so a chained holder taking over with no idle gap does not update it. `CheckLock` (C8) is the generic lock-file probe (`cp0_lock_probe`), not the UI-lock ownership primitive; the C wrapper allows `holder_pid == NULL`, and only the CMake emulator Win32/web HAL stubs return 0 (the native Windows SDL2 profile returns -1).
+- If the screen stays stale or a deep-sleep wake hangs, check `cp0_lvgl_app_runner.cpp`: full repaints must be deferred through `request_full_repaint()` into `lv_timer_handler()`, and only the first frame may call `lv_refr_now()`. C4 P2 audit: the APPLaunch callback in the startup sound worker now only publishes atomics into `StartupSoundAsyncState`, consumed on the LVGL thread by `startup_sound_timer_cb`; it allocates nothing itself and performs no page access or LVGL call (the audio service still constructs/copies its status string, as before). SSH `navigate_home`'s `lv_async_call` is LVGL-thread only; no other APPLaunch off-thread LVGL call was found. On the final device build (`cc9bc924...`) N=10 consecutive deep-sleep→wake cycles passed (evdev `KEY_Z`; deep sleep BL=0/FB_BLANK=4 with `ui_lock.py status` unlocked, wake BL=100/FB_BLANK=0, same PID, no hang). Residual: LVGL 9.5 SW-draw/dispatch internals remain unproven; physical-key wake was not separately tested; other projects/components (camera frame callbacks in `cp0_lvgl` run off-thread) were not audited.
+- C5 token constraints: the token is held across the whole `lv_timer_handler()` call (acquired in `begin_frame()`, released in `before_sleep()`), so any blocking inside an LVGL callback keeps it held; treat this as a design constraint and keep callbacks short (`ExecBlocking` yields first). Known spots (non-exhaustive, not a guarantee): `cp0_sudo` nested `lv_timer_handler()` loops only in `init_sudo_signals()` (before runner loop/token) and `deinit_sudo()` (after APPLaunch teardown shut the lock down); `finish_system_sound_prepare()` can block the LVGL thread on the audio-prepare future during lock exit while the token is held (bounded residual); synchronous Ethernet `CaptureArgv` via `cp0_signal_process_api` in `execute_ethernet_operation` (`settings_page.cpp`) runs on the LVGL thread. The token-covers-rendering premise holds for the current fbdev PARTIAL+mmap configuration with synchronous `flush_cb`; a DRM/double-buffered asynchronous-flush backend would need a different ownership/lock design. Multi-runner is unsupported (no foreground arbitration; per-frame handoff can flicker): one runner + external holders (or C3 takeover).

@@ -11,6 +11,7 @@ test_launcher_media_controls.cpp.  This only pins the wiring that is easy to los
 in a refactor.
 """
 
+import re
 from pathlib import Path
 
 
@@ -173,3 +174,166 @@ assert 'cp0_signal_config_api({"GetInt", "panel_sleep_time", "30"}' in SOURCE
 # refresh pause together with it.
 assert "deep_sleep_exit();" in SOURCE
 assert SOURCE.count("deep_sleep_exit();") >= 4
+
+
+def function_body(source: str, signature: str) -> str:
+    """Return the braced body of the first function starting at signature."""
+    start = source.index(signature)
+    brace = source.index("{", start)
+    depth = 0
+    for index in range(brace, len(source)):
+        char = source[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:index + 1]
+    raise AssertionError(f"unterminated function: {signature}")
+
+
+def strip_comments(text: str) -> str:
+    """Drop C/C++ comments so prose cannot satisfy or trip code assertions."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+# ---- C3: page UI lock hand-over preserves the launcher state ---------------
+# A takeover through the page UI lock (SSH, a systemd unit, a script) is not an
+# explicit external-app launch: the lock screen, deep sleep, backlight and
+# countdowns must survive it instead of being torn down.
+HEADER = (ROOT / "main/ui/ui_screensaver.h").read_text()
+UI = (ROOT / "main/ui/ui.cpp").read_text()
+LAUNCH = (ROOT / "main/ui/launch.cpp").read_text()
+MODEL = (ROOT / "main/ui/model/screensaver_model.cpp").read_text()
+
+assert "void ui_screensaver_external_handover_begin(void);" in HEADER
+assert "void ui_screensaver_external_handover_end(void);" in HEADER
+assert "struct ExternalHandoverSnapshot" in SOURCE
+assert "ExternalHandoverSnapshot s_handover;" in SOURCE
+assert 'extern "C" void ui_screensaver_external_handover_begin(void)' in SOURCE
+assert 'extern "C" void ui_screensaver_external_handover_end(void)' in SOURCE
+
+handover_begin = function_body(
+    SOURCE, 'extern "C" void ui_screensaver_external_handover_begin(void)'
+)
+handover_end = function_body(
+    SOURCE, 'extern "C" void ui_screensaver_external_handover_end(void)'
+)
+handover_begin_code = strip_comments(handover_begin)
+handover_end_code = strip_comments(handover_end)
+handover = handover_begin_code + "\n" + handover_end_code
+
+# The hand-over must not reuse the explicit-foreground teardown or the unlock
+# flow: those clear the lock and restore the home screen.
+for forbidden in (
+    "stop_screensaver",
+    "ui_screensaver_set_foreground",
+    "deep_sleep_exit",
+    "deep_sleep_enter",
+    "s_model.deactivate",
+    "s_model.set_foreground",
+    "release_screen_off_backlight",
+    "suspend_screen_off_backlight",
+):
+    assert forbidden not in handover, forbidden
+
+# Begin snapshots the lock state, foreground flag, deep-sleep stage, backlight,
+# status pause and black-panel timer, and freezes the screensaver timer.
+for token in (
+    "s_model.active()",
+    "s_lock.state()",
+    "s_model.foreground()",
+    "s_deep_asleep",
+    "s_screen_off_backlight_raw",
+    "s_black_since",
+    "cp0_status_pause_get()",
+    "capture_backlight_raw()",
+    "lv_timer_pause(s_timer)",
+    "hide_hold_hint()",
+    "cancel_pending_hold()",
+):
+    assert token in handover_begin_code, token
+
+# Release shifts the countdown timestamps so the takeover duration does not
+# count, and re-asserts the captured power/backlight state without exiting deep
+# sleep or tearing the lock screen down.
+for token in (
+    "s_model.shift_timestamps(elapsed)",
+    "s_lock.shift_timestamps(elapsed)",
+    "s_black_since",
+    "capture_backlight_raw()",
+    "restore_backlight_raw(0)",
+    "restore_backlight_raw(snapshot.backlight_raw)",
+    "current_backlight != snapshot.backlight_raw",
+    "cp0_panel_fb_blank(1)",
+    "cp0_panel_fb_blank(0)",
+    "cp0_cpufreq_powersave_set(1)",
+    "cp0_cpufreq_powersave_set(0)",
+    "cp0_lvgl_set_idle(true)",
+    "cp0_lvgl_set_idle(false)",
+    "lv_timer_enable(false)",
+    "lv_timer_enable(true)",
+    "s_deep_asleep = true",
+    "s_deep_asleep = false",
+    "cp0_status_pause_set(1)",
+    "cp0_status_pause_set(0)",
+    "cp0_status_led_suspend()",
+    "cp0_status_led_restore()",
+    "lv_timer_resume(s_timer)",
+):
+    assert token in handover_end_code, token
+assert "s_screen_off_backlight_raw = snapshot.screen_off_backlight_raw;" in handover_end_code
+assert "void ScreensaverModel::shift_timestamps(uint32_t elapsed)" in MODEL
+assert "bool ScreensaverModel::cancel_pending_hold()" in MODEL
+assert "void shift_timestamps(uint32_t elapsed)" in LOCK
+
+# The timer and key filter freeze the lock flow while a hand-over is active.
+timer_body = function_body(SOURCE, "void timer_cb(lv_timer_t *timer) noexcept")
+filter_body = function_body(
+    SOURCE, 'extern "C" int ui_screensaver_filter_key(const struct key_item *item)'
+)
+assert timer_body.index("s_handover.active") < timer_body.index("s_model.foreground()")
+assert filter_body.index("s_handover.active") < filter_body.index("s_lock.handle_key")
+# Entering the black state must return from timer_cb immediately: evaluating
+# the panel-sleep countdown with the `now` captured before sleep_lockscreen()
+# would underflow when the tick advanced inside it and jump straight to deep
+# sleep instead of waiting out the configured black stage.
+timer_code = strip_comments(timer_body)
+assert re.search(r"sleep_lockscreen\(\);\s*return;", timer_code)
+assert timer_code.index("sleep_lockscreen();") < timer_code.index("deep_sleep_enter")
+
+# Teardown clears the snapshot so a stale hand-over cannot be re-applied.
+deinit_body = function_body(SOURCE, 'extern "C" void ui_screensaver_deinit(void)')
+assert "s_handover = ExternalHandoverSnapshot{};" in deinit_body
+
+# The page UI lock callback uses the hand-over API and keeps the input-group
+# detach/restore and [UI_LOCK] diagnostics.
+ui_lock_body = function_body(UI, "void set_external_ui_lock(bool locked)")
+assert "ui_screensaver_external_handover_begin();" in ui_lock_body
+assert "ui_screensaver_external_handover_end();" in ui_lock_body
+assert "ui_screensaver_set_foreground" not in UI
+assert "external_ui_locked" in UI
+assert "lv_indev_set_group(indev, nullptr)" in ui_lock_body
+assert "lv_indev_set_group(indev, external_ui_saved_group)" in ui_lock_body
+assert "[UI_LOCK] external process owns the screen; launcher state preserved" in ui_lock_body
+assert "[UI_LOCK] screen returned to launcher; prior state restored" in ui_lock_body
+assert ui_lock_body.index("handover_begin") < ui_lock_body.index("external_ui_saved_group = ")
+assert (
+    ui_lock_body.index("lv_indev_set_group(indev, external_ui_saved_group)")
+    < ui_lock_body.index("handover_end")
+)
+
+# The explicit external-app launch keeps its clearing semantics.
+assert "ui_screensaver_set_foreground(0);" in LAUNCH
+assert "ui_screensaver_set_foreground(1);" in LAUNCH
+
+# Raw backlight capture/restore helpers for the hand-over; restore_backlight()
+# keeps its non-zero-only contract.
+assert "int capture_backlight_raw();" in CONTROLS_HEADER
+assert "void restore_backlight_raw(int raw);" in CONTROLS_HEADER
+assert "int capture_backlight_raw()" in CONTROLS
+assert "void restore_backlight_raw(int raw)" in CONTROLS
+assert "if (raw < 0) return;" in CONTROLS
+assert "write_backlight_raw(raw)" in CONTROLS
+assert "if (raw <= 0) return;" in CONTROLS

@@ -65,6 +65,14 @@ public:
         last_activity_tick_ = now;
     }
 
+    /* Page UI lock hand-over: shift the visible-state timeout so takeover
+     * time does not count toward the 10 s countdown. */
+    void shift_timestamps(uint32_t elapsed)
+    {
+        if (elapsed == 0) return;
+        last_activity_tick_ += elapsed;
+    }
+
     LockscreenDecision handle_key(uint32_t key_code, bool pressed, bool released,
                                   uint32_t now)
     {

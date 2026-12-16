@@ -84,6 +84,10 @@ void UISSHPage::do_connect()
             self->terminal_return_pending_ = false;
             return;
         }
+        // UISTPage only calls navigate_home from LVGL timers (cursor_cb) and
+        // LVGL key events (event_cb), so this runs on the LVGL thread and
+        // lv_async_call is legal. It defers the screen switch out of that
+        // callback without touching LVGL from another thread.
         if (lv_async_call([](void *user) noexcept {
             std::unique_ptr<RestoreContext> context(static_cast<RestoreContext *>(user));
             bool owner_confirmed = false;

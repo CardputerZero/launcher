@@ -400,4 +400,18 @@ void restore_backlight(int raw)
     (void)write_backlight_raw(raw);
 }
 
+int capture_backlight_raw()
+{
+    std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
+    const int maximum = backlight_max();
+    return read_backlight_raw(maximum);
+}
+
+void restore_backlight_raw(int raw)
+{
+    if (raw < 0) return;
+    std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
+    (void)write_backlight_raw(raw);
+}
+
 } // namespace launcher_media_controls

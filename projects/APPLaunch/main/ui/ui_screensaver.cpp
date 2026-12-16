@@ -122,6 +122,31 @@ bool s_deep_asleep = false;
 /* Tick when the current black state began, or 0 while the panel is lit. */
 uint32_t s_black_since = 0;
 
+/* ---- page UI lock hand-over (C3) ----------------------------------------
+ * Another program owns the framebuffer through the page UI lock for an
+ * unknown duration.  Unlike the explicit external-app launch path
+ * (ui_screensaver_set_foreground()), the lock screen, deep sleep and backlight
+ * state are not torn down: begin snapshots and freezes them, end restores
+ * them.  Only one hand-over can be active; duplicate begin/end calls are
+ * harmless so the runner can report transitions idempotently. */
+struct ExternalHandoverSnapshot
+{
+    bool active = false;
+    uint32_t start_tick = 0;
+    bool lock_active = false;
+    LockscreenState lock_state = LockscreenState::Locked;
+    bool foreground = true;
+    bool deep_asleep = false;
+    /* The process-local status pause flag captured at begin. */
+    bool status_paused = false;
+    /* Raw backlight at begin and the screen-off stage's remembered value
+     * (-1 while the backlight is under normal control). */
+    int backlight_raw = -1;
+    int screen_off_backlight_raw = -1;
+    uint32_t black_since = 0;
+};
+ExternalHandoverSnapshot s_handover;
+
 /* ---- per-user wallpaper override ---------------------------------------
  * The optional ~/.config/APPLaunch/config.json entry replaces the packaged
  * lockscreen.png.  It is read while the launcher starts; edits take effect on
@@ -694,14 +719,23 @@ void timer_cb(lv_timer_t *timer) noexcept
 {
     try {
     if (!screensaver_timer_is_current(timer, s_timer)) return;
+    /* The lock-screen countdown is frozen while another program owns the
+     * screen; release shifts the timestamps by the takeover duration. */
+    if (s_handover.active) return;
     if (!s_model.foreground() || LVGL_RUN_FLAGE != 1 || s_exiting)
         return;
 
     const uint32_t now = lv_tick_get();
     if (s_model.active()) {
         /* The visible lock states fall back to the black screen when idle. */
-        if (s_lock.poll(now).sleep)
+        if (s_lock.poll(now).sleep) {
             sleep_lockscreen();
+            /* Do not evaluate the panel-sleep countdown with the `now` captured
+             * before sleep_lockscreen(): if the tick advanced inside it,
+             * now - s_black_since underflows and deep sleep would start
+             * immediately instead of after the configured black stage. */
+            return;
+        }
         /* While the black state holds, count towards the deep panel sleep. */
         if (!s_deep_asleep && s_black_since != 0) {
             const int seconds = panel_sleep_seconds();
@@ -748,6 +782,7 @@ extern "C" void ui_screensaver_init(void)
 
 extern "C" void ui_screensaver_deinit(void)
 {
+    s_handover = ExternalHandoverSnapshot{};
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
@@ -773,6 +808,11 @@ extern "C" int ui_screensaver_filter_key(const struct key_item *item)
     try {
     if (!item)
         return 0;
+
+    /* Another program owns the screen: swallow every key so the freeze cannot
+     * leak a press/release into the lock flow or the page underneath. */
+    if (s_handover.active)
+        return 1;
 
     const uint32_t now = lv_tick_get();
     const bool pressed = item->key_state == KBD_KEY_PRESSED;
@@ -832,5 +872,132 @@ extern "C" void ui_screensaver_set_foreground(int foreground)
     } catch (...) {
         stop_screensaver();
         s_model.set_foreground(false, 0);
+    }
+}
+
+extern "C" void ui_screensaver_external_handover_begin(void)
+{
+    try {
+    if (s_handover.active)
+        return;
+
+    /* A pending TAB long-press must not resume after the takeover: its release
+     * can be dropped while the runner is paused or swallowed by the key filter,
+     * so keeping the gesture would show a stale hint or lock the screen
+     * unexpectedly. Hide the toast while the model still owns it, then cancel. */
+    hide_hold_hint();
+    s_model.cancel_pending_hold();
+
+    ExternalHandoverSnapshot snapshot;
+    snapshot.start_tick = lv_tick_get();
+    snapshot.lock_active = s_model.active();
+    snapshot.lock_state = s_lock.state();
+    snapshot.foreground = s_model.foreground();
+    snapshot.deep_asleep = s_deep_asleep;
+    snapshot.status_paused = cp0_status_pause_get() != 0;
+    snapshot.backlight_raw = launcher_media_controls::capture_backlight_raw();
+    snapshot.screen_off_backlight_raw = s_screen_off_backlight_raw;
+    snapshot.black_since = s_black_since;
+    snapshot.active = true;
+    s_handover = snapshot;
+    if (s_timer) lv_timer_pause(s_timer);
+    } catch (...) {
+        s_handover = ExternalHandoverSnapshot{};
+    }
+}
+
+extern "C" void ui_screensaver_external_handover_end(void)
+{
+    if (!s_handover.active)
+        return;
+    try {
+    const ExternalHandoverSnapshot snapshot = s_handover;
+    s_handover = ExternalHandoverSnapshot{};
+
+    /* Takeover time must not count toward idle, hold, lock or black-panel
+     * countdowns: shift every stored timestamp by the hand-over duration. */
+    const uint32_t elapsed = lv_tick_get() - snapshot.start_tick;
+    s_model.shift_timestamps(elapsed);
+    s_lock.shift_timestamps(elapsed);
+    s_black_since = snapshot.black_since == 0 ? 0 : snapshot.black_since + elapsed;
+
+    const int current_backlight = launcher_media_controls::capture_backlight_raw();
+    const bool screen_off_suspended = snapshot.screen_off_backlight_raw >= 0;
+    /* The status pause and LED suspend always accompany the screen-off stage;
+     * keep them restored even if the backlight write had failed at entry. */
+    const bool status_suspended = snapshot.status_paused || screen_off_suspended;
+
+    if (snapshot.deep_asleep) {
+        /* deep_sleep_enter() early-returns when already asleep, so re-assert
+         * the hardware explicitly: the external program may have unblanked
+         * the panel, changed the governor or lit the backlight. */
+        try {
+            if (cp0_panel_fb_blank(1) != 0)
+                SLOGW("[POWER] panel blank failed while restoring the hand-over snapshot");
+            if (cp0_cpufreq_powersave_set(1) != 0)
+                SLOGW("[POWER] cpufreq powersave unavailable while restoring the hand-over snapshot");
+        } catch (...) {
+        }
+        if (current_backlight != 0)
+            launcher_media_controls::restore_backlight_raw(0);
+        if (cp0_status_pause_get() == 0)
+            cp0_status_pause_set(1);
+        (void)cp0_status_led_suspend();
+        s_deep_asleep = true;
+        cp0_lvgl_set_idle(true);
+        lv_timer_enable(false);
+    } else {
+        try {
+            (void)cp0_cpufreq_powersave_set(0);
+            (void)cp0_panel_fb_blank(0);
+        } catch (...) {
+        }
+        if (screen_off_suspended) {
+            /* The lock screen was black (or its backlight was suspended): keep
+             * the panel dark and the status/LED staging cold. */
+            if (current_backlight != 0)
+                launcher_media_controls::restore_backlight_raw(0);
+            if (cp0_status_pause_get() == 0)
+                cp0_status_pause_set(1);
+            (void)cp0_status_led_suspend();
+        } else {
+            /* Restore the exact pre-takeover hardware state, including a dark
+             * raw value if the screen legitimately had no light. */
+            if (snapshot.backlight_raw >= 0 && current_backlight != snapshot.backlight_raw)
+                launcher_media_controls::restore_backlight_raw(snapshot.backlight_raw);
+            if (status_suspended) {
+                if (cp0_status_pause_get() == 0)
+                    cp0_status_pause_set(1);
+                (void)cp0_status_led_suspend();
+            } else {
+                if (cp0_status_pause_get() != 0)
+                    cp0_status_pause_set(0);
+                cp0_status_led_restore();
+            }
+        }
+        s_deep_asleep = false;
+        cp0_lvgl_set_idle(false);
+        lv_timer_enable(true);
+    }
+
+    /* Preserve the screen-off bookkeeping so the lock flow's later wake or
+     * unlock restores the same backlight value it would have without the
+     * takeover. */
+    s_screen_off_backlight_raw = snapshot.screen_off_backlight_raw;
+
+    /* The lock flow and foreground flag are never mutated during a take-over;
+     * a mismatch means some other path touched them and needs investigation. */
+    if (s_model.active() != snapshot.lock_active ||
+        s_lock.state() != snapshot.lock_state ||
+        s_model.foreground() != snapshot.foreground)
+        SLOGW("[UI_LOCK] lock-screen state changed during hand-over");
+
+    if (s_timer)
+        lv_timer_resume(s_timer);
+    update_timer_period();
+    } catch (...) {
+        s_handover = ExternalHandoverSnapshot{};
+        if (s_timer)
+            lv_timer_resume(s_timer);
     }
 }
