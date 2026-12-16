@@ -14,6 +14,8 @@ def test_terminal_help_documents_f1_and_help_scrolling():
     assert "Up / Down (or fn + F / X): scroll this help" in TERMINAL_HELP
     assert "F1 (or fn + H): open / close this help" in PYTHON_HELP
     assert "Up / Down (or fn + F / X): scroll this help" in PYTHON_HELP
+    assert "LV_OBJ_FLAG_SCROLLABLE" in PYTHON_HELP
+    assert "LV_SIZE_CONTENT" in PYTHON_HELP
 
 
 def test_launchwizard_ethernet_hint_has_no_arrow_glyph_or_external_letter_shortcut():
