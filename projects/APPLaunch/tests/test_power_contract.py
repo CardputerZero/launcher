@@ -10,8 +10,8 @@ the network polling hold) and the packaging that makes the sysfs nodes
 writable for the device user.
 """
 
+import re
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / "../../ext_components/cp0_lvgl"
@@ -78,6 +78,67 @@ RUNNER = (PLATFORM / "src/cp0_lvgl_app_runner.cpp").read_text()
 LAUNCHER = (ROOT / "main/ui/ui_screensaver.cpp").read_text()
 assert "void cp0_lvgl_set_idle(bool idle);" in RUNNER_HEADER
 assert "runner_idle.load" in RUNNER
+
+
+def brace_body(source, open_index):
+    depth = 0
+    for index in range(open_index, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[open_index + 1 : index], index
+    raise AssertionError("unterminated block")
+
+
+def branch_body(source, marker, occurrence=0):
+    start = -1
+    for _ in range(occurrence + 1):
+        start = source.index(marker, start + 1)
+    open_index = source.index("{", start)
+    body, end = brace_body(source, open_index)
+    return body, end
+
+
+# The idle branch and token sleeps wait indefinitely; the bounded retry paths stay bounded.
+assert re.search(r"void wait_for_lvgl\(\)\s*\{", RUNNER)
+idle_body, _ = branch_body(RUNNER, "if (runner_idle.load(std::memory_order_acquire))")
+assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", idle_body)
+assert not re.search(r"\bwait_for_lvgl\([^)]", idle_body)
+if "invoke_before_sleep(options.before_sleep);" in RUNNER:
+    assert "invoke_before_sleep(options.before_sleep);" in idle_body
+else:
+    assert "screen.release();" in idle_body
+assert "force_full_refresh = true;" in idle_body
+assert "continue;" in idle_body
+no_timer_body, no_timer_end = branch_body(RUNNER, "if (milliseconds == LV_NO_TIMER_READY)")
+assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", no_timer_body)
+assert not re.search(r"\bwait_for_lvgl\([^)]", no_timer_body)
+else_match = re.match(r"\s*else\s*\{", RUNNER[no_timer_end + 1 :])
+assert else_match
+else_open = no_timer_end + 1 + else_match.end() - 1
+normal_body, _ = brace_body(RUNNER, else_open)
+assert re.search(r"\bwait_for_lvgl\(\s*milliseconds\s*\)\s*;", normal_body)
+assert not re.search(r"\bwait_for_lvgl\(\s*\)\s*;", normal_body)
+if "auto pause_frame = [&]()" in RUNNER:
+    pause_scope, _ = branch_body(RUNNER, "auto pause_frame = [&]()")
+    paused_body, paused_end = branch_body(pause_scope, "if (options.wake_on_keyboard_input)")
+else:
+    pause_scope = RUNNER
+    paused_body, paused_end = branch_body(
+        RUNNER, "if (options.wake_on_keyboard_input) {\n                        keyboard_pending.store(false,"
+    )
+assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_body)
+assert not re.search(r"\bwait_for_lvgl\([^)]", paused_body)
+paused_else = re.match(r"\s*else\s*\{", pause_scope[paused_end + 1 :])
+assert paused_else
+paused_else_open = paused_end + 1 + paused_else.end() - 1
+paused_bounded_body, _ = brace_body(pause_scope, paused_else_open)
+assert re.search(r"\bwait_for_lvgl\(\s*200\s*\)\s*;", paused_bounded_body)
+assert not re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_bounded_body)
+assert re.search(r"wait_for_lvgl\(\s*100\s*\)\s*;", RUNNER)
+assert len(re.findall(r"\bwait_for_lvgl\(\s*\)\s*;", RUNNER)) == 3
 assert "cp0_lvgl_set_idle(true);" in LAUNCHER
 assert "cp0_lvgl_set_idle(false);" in LAUNCHER
 
