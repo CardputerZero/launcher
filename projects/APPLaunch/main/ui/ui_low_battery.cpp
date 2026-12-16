@@ -23,6 +23,11 @@ constexpr int kScreenWidth = 320;
 constexpr int kScreenHeight = 240;
 constexpr uint32_t kFlashMs = 500;
 constexpr uint32_t kBatteryRefreshMs = 3000;
+// Boot guard contract: pi-gen writes this marker and config.txt's first line;
+// both must match for the counted-down shutdown to reboot into guard waiting.
+constexpr const char *kGuardMarkerPath = "/etc/cardputerzero-guard";
+constexpr const char *kGuardBootConfigPath = "/boot/firmware/config.txt";
+constexpr const char *kGuardKernelLine = "kernel=cardputerzero-guard.img";
 
 LowBatteryFlow flow;
 LowBatteryWarning rendered_warning = LowBatteryWarning::None;
@@ -320,6 +325,19 @@ void render(uint32_t now, bool force)
     }
 }
 
+bool guard_reboot_available()
+{
+    char marker[8] = {};
+    if (cp0_file_read_first_line(kGuardMarkerPath, marker, sizeof(marker)) != 0)
+        return false;
+    if (std::string(marker) != "1")
+        return false;
+    char boot_config[64] = {};
+    if (cp0_file_read_first_line(kGuardBootConfigPath, boot_config, sizeof(boot_config)) != 0)
+        return false;
+    return std::string(boot_config) == kGuardKernelLine;
+}
+
 void timer_cb(lv_timer_t *timer) noexcept
 {
     try {
@@ -334,7 +352,13 @@ void timer_cb(lv_timer_t *timer) noexcept
         flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
     }
     if (flow.take_shutdown_due(now)) {
-        cp0_system_shutdown();
+        if (guard_reboot_available()) {
+            (void)cp0_backlight_write(0);
+            (void)cp0_panel_fb_blank(1);
+            cp0_system_reboot();
+        } else {
+            cp0_system_shutdown();
+        }
         return;
     }
     render(now, refresh_due);
