@@ -81,6 +81,25 @@ assert "runner_idle.load" in RUNNER
 assert "cp0_lvgl_set_idle(true);" in LAUNCHER
 assert "cp0_lvgl_set_idle(false);" in LAUNCHER
 
+MAIN = (ROOT / "main/src/main.cpp").read_text()
+LOW_BATTERY_HEADER = (ROOT / "main/ui/ui_low_battery.h").read_text()
+LOW_BATTERY_UI = (ROOT / "main/ui/ui_low_battery.cpp").read_text()
+BQ27220_DEVICE = (PLATFORM / "src/cp0/cp0_lvgl_bq27220.cpp").read_text()
+SDL_BATTERY = (PLATFORM / "src/sdl/sdl_lvgl_battery.cpp").read_text()
+assert "options.on_battery_sample" in MAIN
+assert "background_battery_sample(info)" in MAIN
+assert "void background_battery_sample(const cp0_battery_info_t &info) noexcept;" in LOW_BATTERY_HEADER
+assert "notify_sample_listener(cache_.read())" in BQ27220_DEVICE
+assert "notify_sample_listener(info)" in SDL_BATTERY
+assert "set_sample_listener(options.on_battery_sample)" in RUNNER
+assert "clear_sample_listener()" in RUNNER
+assert RUNNER.index("clear_sample_listener()") < RUNNER.index("options.teardown()")
+assert "battery_now_ms()" in LOW_BATTERY_UI
+background_start = LOW_BATTERY_UI.index("void background_battery_sample(")
+background_end = LOW_BATTERY_UI.index("void init_warning()", background_start)
+background_body = LOW_BATTERY_UI[background_start:background_end]
+assert "lv_tick_get" not in background_body
+
 # The package ships the tmpfiles rule granting the gpio group write access to
 # the staged nodes, mirroring the image's cardputerzero-leds.conf, and the
 # postinst applies it immediately.

@@ -12,12 +12,15 @@
 #include "input_keys.h"
 #include "hal_lvgl_bsp.h"
 #include "lvgl/lvgl.h"
+#include "sample_log.h"
 
 #include <atomic>
 #include <cstring>
+#include <exception>
 #include <mutex>
 #include <set>
 #include <string>
+#include <time.h>
 
 namespace launcher_battery_ui {
 namespace {
@@ -31,6 +34,25 @@ constexpr uint32_t kBatteryRefreshMs = 3000;
 constexpr const char *kGuardMarkerPath = "/etc/cardputerzero-guard";
 constexpr const char *kGuardBootConfigPath = "/boot/firmware/config.txt";
 constexpr const char *kGuardKernelLine = "kernel=cardputerzero-guard.img";
+
+uint32_t monotonic_battery_time_ms()
+{
+#if defined(HAL_PLATFORM_SDL)
+    return lv_tick_get();
+#else
+    struct timespec now{};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    return static_cast<uint32_t>(static_cast<uint64_t>(now.tv_sec) * 1000u +
+                                 static_cast<uint64_t>(now.tv_nsec) / 1000000u);
+#endif
+}
+
+uint32_t (*battery_clock_ms)() = monotonic_battery_time_ms;
+
+uint32_t battery_now_ms()
+{
+    return battery_clock_ms();
+}
 
 LowBatteryFlow flow;
 std::mutex flow_mutex;
@@ -110,7 +132,7 @@ int reminder_key_filter(const struct key_item *item) noexcept
                     std::lock_guard<std::mutex> lock(flow_mutex);
                     flow.dismiss_reminder();
                 }
-                render(lv_tick_get());
+                render(battery_now_ms());
             }
             return 1;
         }
@@ -360,13 +382,20 @@ void trigger_shutdown() noexcept
 {
     try {
         if (guard_reboot_available()) {
-            (void)cp0_backlight_write(0);
-            (void)cp0_panel_fb_blank(1);
+            const int backlight = cp0_backlight_write(0);
+            if (backlight < 0)
+                SLOGW("[BAT] failed to turn off backlight: %d", backlight);
+            if (cp0_panel_fb_blank(1) != 0)
+                SLOGW("[BAT] failed to blank panel");
             cp0_system_reboot();
         } else {
+            SLOGI("[BAT] boot guard unavailable; shutting down");
             cp0_system_shutdown();
         }
+    } catch (const std::exception &error) {
+        SLOGE("[BAT] shutdown failed: %s", error.what());
     } catch (...) {
+        SLOGE("[BAT] shutdown failed: unknown exception");
     }
 }
 
@@ -374,7 +403,7 @@ void timer_cb(lv_timer_t *timer) noexcept
 {
     try {
     if (timer != warning_timer) return;
-    const uint32_t now = lv_tick_get();
+    const uint32_t now = battery_now_ms();
     bool refresh_due = false;
     bool due = false;
     {
@@ -401,7 +430,7 @@ void timer_cb(lv_timer_t *timer) noexcept
     if (overlay && tint && !lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN) &&
         (warning_now == LowBatteryWarning::Low ||
          warning_now == LowBatteryWarning::ShutdownCountdown) &&
-        lv_tick_elaps(flash_tick) >= kFlashMs) {
+        static_cast<uint32_t>(now - flash_tick) >= kFlashMs) {
         flash_tick = now;
         const lv_opa_t opacity = lv_obj_get_style_bg_opa(tint, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(tint, opacity == LV_OPA_20 ? LV_OPA_50 : LV_OPA_20, 0);
@@ -418,7 +447,7 @@ void background_battery_sample(const cp0_battery_info_t &info) noexcept
 {
     if (!background_monitor_active.load(std::memory_order_acquire)) return;
     try {
-        const uint32_t now = lv_tick_get();
+        const uint32_t now = battery_now_ms();
         bool due = false;
         {
             std::lock_guard<std::mutex> lock(flow_mutex);
@@ -441,7 +470,7 @@ void init_warning()
         std::lock_guard<std::mutex> lock(flow_mutex);
         flow.reset();
     }
-    battery_refresh_tick = lv_tick_get();
+    battery_refresh_tick = battery_now_ms();
     warning_timer = lv_timer_create(timer_cb, 250, nullptr);
     if (!warning_timer) return;
     previous_key_filter = cp0_keyboard_get_key_filter();
@@ -467,7 +496,7 @@ void init_warning()
 void update_warning(const cp0_battery_info_t &info)
 {
     try {
-    const uint32_t now = lv_tick_get();
+    const uint32_t now = battery_now_ms();
     {
         std::lock_guard<std::mutex> lock(flow_mutex);
         flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
@@ -483,7 +512,7 @@ void refresh_visibility() noexcept
 {
     try {
         if (warning_timer)
-            render(lv_tick_get(), true);
+            render(battery_now_ms(), true);
     } catch (...) {
         if (overlay)
             lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);

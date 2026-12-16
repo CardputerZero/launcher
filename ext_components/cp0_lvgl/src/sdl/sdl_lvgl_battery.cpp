@@ -24,8 +24,7 @@ void publish_battery()
         const uint32_t event_code = lv_c_event[CP0_C_EVENT_BATTERY];
         if (event_code == 0) return;
         cp0_battery_info_t info = cp0_battery_read();
-        if (info.valid == 1)
-            cp0::battery::notify_sample_listener(info);
+        cp0::battery::notify_sample_listener(info);
         lv_obj_t *root = lv_display_get_screen_active(nullptr);
         if (root)
             lv_obj_send_event(root, static_cast<lv_event_code_t>(event_code), &info);

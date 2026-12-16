@@ -874,6 +874,7 @@ static void test_background_battery_sample()
     lv_tick_inc(1000);
     background_battery_sample(battery);
     assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(!visible());
     for (int second = 1; second < 15; ++second) {
         lv_tick_inc(1000);
         background_battery_sample(battery);
@@ -921,6 +922,49 @@ static void test_background_battery_sample()
     background_battery_sample(battery);
     assert(shutdown_calls == shutdown_before + 1);
     assert(reboot_calls == reboot_before + 1);
+
+    shutdown_warning();
+    set_battery(3);
+    init_warning();
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    set_battery(3, false, false);
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::Undefined);
+    set_battery(3);
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(flow.seconds_until_shutdown(lv_tick_get()) == 15);
+    shutdown_warning();
+}
+
+static void test_background_battery_sample_while_locked()
+{
+    using namespace launcher_battery_ui;
+    shutdown_warning();
+    set_battery(30);
+    init_warning();
+    assert(!visible());
+    enter_lockscreen();
+    assert(ui_screensaver_is_active());
+
+    const int shutdown_before = shutdown_calls;
+    set_battery(3);
+    lv_tick_inc(3000);
+    background_battery_sample(battery);
+    lv_tick_inc(6000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(!visible());
+    assert(shutdown_calls == shutdown_before);
+
+    unlock_screensaver();
+    assert(visible());
+    assert(flow.seconds_until_shutdown(lv_tick_get()) == 9);
+    assert(std::strcmp(lv_label_get_text(countdown_label), "Power off in 9s") == 0);
     shutdown_warning();
 }
 
@@ -928,6 +972,7 @@ int main()
 {
     using namespace launcher_battery_ui;
     lv_init();
+    battery_clock_ms = []() -> uint32_t { return lv_tick_get(); };
     auto *display = lv_display_create(320, 170);
     assert(display);
     LV_EVENT_KEYBOARD = lv_event_register_id();
@@ -1104,6 +1149,7 @@ int main()
     test_low_battery_sounds_respect_lockscreen();
     test_low_battery_sounds_rearm_while_locked();
     test_background_battery_sample();
+    test_background_battery_sample_while_locked();
     ui_screensaver_deinit();
     test_wallpaper_override();
     cp0_keyboard_set_key_filter(nullptr);

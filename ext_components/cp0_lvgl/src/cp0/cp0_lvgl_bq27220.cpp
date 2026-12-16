@@ -182,8 +182,8 @@ private:
             }
             if (info.valid == 1) {
                 cache_.update(info);
-                cp0::battery::notify_sample_listener(info);
             }
+            cp0::battery::notify_sample_listener(cache_.read());
 
             std::unique_lock<std::mutex> lock(worker_mutex_);
             if (worker_cv_.wait_for(lock, kSamplePeriod, [this] { return stopping_; }))
