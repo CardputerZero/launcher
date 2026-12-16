@@ -45,3 +45,39 @@ static inline bool cp0_keyboard_pause_event_stale(
 {
     return discard_before_us != 0u && event_time_us <= discard_before_us;
 }
+
+typedef enum {
+    CP0_KEYBOARD_PAUSE_EVENT_DROP = 0,
+    CP0_KEYBOARD_PAUSE_EVENT_FORWARD_ESC,
+    CP0_KEYBOARD_PAUSE_EVENT_PROCESS,
+} cp0_keyboard_pause_event_action_t;
+
+static inline cp0_keyboard_pause_event_action_t cp0_keyboard_pause_event_action(
+    bool stale, bool paused_now, bool process_keys, bool is_esc)
+{
+    if (stale) return CP0_KEYBOARD_PAUSE_EVENT_DROP;
+    if (!process_keys || paused_now)
+        return is_esc ? CP0_KEYBOARD_PAUSE_EVENT_FORWARD_ESC
+                      : CP0_KEYBOARD_PAUSE_EVENT_DROP;
+    return CP0_KEYBOARD_PAUSE_EVENT_PROCESS;
+}
+
+static inline void cp0_keyboard_pause_track_discarded_press(
+    unsigned char *discarded, size_t count, uint32_t code, bool pressed)
+{
+    if (!discarded || code >= count) return;
+    discarded[code] = pressed ? 1u : 0u;
+}
+
+static inline bool cp0_keyboard_pause_consume_release(
+    unsigned char *discarded, size_t count, uint32_t code, bool pressed)
+{
+    if (!discarded || code >= count) return false;
+    if (pressed) {
+        discarded[code] = 0;
+        return false;
+    }
+    if (!discarded[code]) return false;
+    discarded[code] = 0;
+    return true;
+}

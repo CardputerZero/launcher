@@ -950,26 +950,27 @@ static bool drain_libinput_events(struct kbd_ctx *kc, bool process_keys)
             enum libinput_key_state ks =
                 libinput_event_keyboard_get_key_state(kev);
             const int pressed = ks == LIBINPUT_KEY_STATE_PRESSED ? 1 : 0;
+            const bool paused_now = atomic_load_explicit(
+                &keyboard_paused_flag, memory_order_acquire);
             const uint64_t event_time_us = libinput_event_keyboard_get_time_usec(kev);
             const uint64_t discard_before_us = atomic_load_explicit(
                 &keyboard_pause_discard_before_us, memory_order_acquire);
             const bool stale = cp0_keyboard_pause_event_stale(
                 event_time_us, discard_before_us);
-            const bool paused_now = atomic_load_explicit(
-                &keyboard_paused_flag, memory_order_acquire);
-            if (stale || !process_keys || paused_now) {
-                if (code <= KEY_MAX) {
-                    if (pressed) kc->discarded_press[code] = 1;
-                    else kc->discarded_press[code] = 0;
-                }
-                if (!stale && code == KEY_ESC) cp0_esc_state_write(pressed);
+            const cp0_keyboard_pause_event_action_t action =
+                cp0_keyboard_pause_event_action(
+                    stale, paused_now, process_keys, code == KEY_ESC);
+            if (action != CP0_KEYBOARD_PAUSE_EVENT_PROCESS) {
+                cp0_keyboard_pause_track_discarded_press(
+                    kc->discarded_press, KEY_MAX + 1, code, pressed != 0);
+                if (action == CP0_KEYBOARD_PAUSE_EVENT_FORWARD_ESC)
+                    cp0_esc_state_write(pressed);
             } else {
-                if (code <= KEY_MAX && !pressed && kc->discarded_press[code]) {
-                    kc->discarded_press[code] = 0;
+                if (cp0_keyboard_pause_consume_release(
+                        kc->discarded_press, KEY_MAX + 1, code, pressed != 0)) {
                     libinput_event_destroy(ev);
                     continue;
                 }
-                if (code <= KEY_MAX && pressed) kc->discarded_press[code] = 0;
                 kc->dev = libinput_event_get_device(ev);
                 process_key(kc, code, pressed);
                 kc->dev = NULL;

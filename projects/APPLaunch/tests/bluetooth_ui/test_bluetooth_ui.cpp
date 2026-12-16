@@ -52,6 +52,12 @@ static void key(uint32_t code, int state = KBD_KEY_PRESSED, bool builtin = true,
     lv_obj_send_event(lv_screen_active(), static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD), &item);
 }
 
+static void native_key(LvSettingBluetoothPage3 &page, uint32_t code)
+{
+    uint32_t key = code;
+    lv_obj_send_event(page.ComponensObj, LV_EVENT_KEY, &key);
+}
+
 int main()
 {
     lv_init();
@@ -161,6 +167,18 @@ int main()
         page.submit_agent_reply(false);
         drain();
         assert(replied && !page.agent_prompt_active_);
+
+        page.mode_ = LvSettingBluetoothListMode::Scan;
+        key(KEY_R, KBD_KEY_PRESSED, true, KEY_R, "r");
+        assert(page.suppress_next_navigation_key_);
+        native_key(page, LV_KEY_RIGHT);
+        assert(!page.suppress_next_navigation_key_);
+        key(KEY_R, KBD_KEY_RELEASED, true, KEY_R, "r");
+        assert(!page.suppress_next_navigation_key_);
+        key(KEY_R, KBD_KEY_REPEATED, true, KEY_R, "r");
+        assert(!page.suppress_next_navigation_key_);
+        native_key(page, LV_KEY_RIGHT);
+        assert(!page.suppress_next_navigation_key_);
     }
     lv_display_delete(display);
     lv_deinit();

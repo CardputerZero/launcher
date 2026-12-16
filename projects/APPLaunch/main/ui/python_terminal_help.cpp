@@ -13,7 +13,6 @@ lv_obj_t *create_python_help(lv_obj_t *parent)
     lv_obj_t *overlay = lv_obj_create(parent);
     if (!overlay) return nullptr;
     lv_obj_remove_style_all(overlay);
-    lv_obj_remove_style_all(overlay);
     lv_obj_set_size(overlay, 320, 150);
     lv_obj_set_pos(overlay, 0, 0);
     lv_obj_set_style_bg_color(overlay, lv_color_hex(0x10151C), 0);

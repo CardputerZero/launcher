@@ -291,7 +291,11 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
 "$build_dir/test_terminal_unicode"
 
 # Page UI lock: ScreenToken (moved from cp0_lvgl) and PageUiLock/C1 hand-off.
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+ui_lock_wrap_flags=""
+if [ "$(uname -s)" = Linux ]; then
+    ui_lock_wrap_flags="-DLOCK_TEST_WRAP_FLOCK=1 -Wl,--wrap=flock"
+fi
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror $ui_lock_wrap_flags \
     "$test_root/test_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_ui_lock"
@@ -374,6 +378,18 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread -ffunction-sections "$gc_sec
     "$test_root/wifi_ui/test_wifi_ui.cpp" \
     "$@" -lm $sdl_libs -o "$wifi_build_dir/test_wifi_ui"
 "$wifi_build_dir/test_wifi_ui"
+
+help_layout_dir="$build_dir/terminal_help_ui"
+mkdir -p "$help_layout_dir"
+${CXX:-g++} -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    $sdl_cflags \
+    "$test_root/../main/ui/python_terminal_help.cpp" \
+    "$test_root/terminal_help_ui/test_terminal_help_layout.cpp" \
+    "$@" -lm $sdl_libs -o "$help_layout_dir/test_terminal_help_layout"
+"$help_layout_dir/test_terminal_help_layout"
 
 # Carousel titles must not rewrite label->text in place (LVGL dots mode).
 title_clip_dir="$build_dir/title_clip_ui"

@@ -137,6 +137,41 @@ void test_unavailable_path(const std::string &dir)
     token.release();
 }
 
+#if defined(LOCK_TEST_WRAP_FLOCK)
+std::string g_replace_path;
+bool g_replace_pending = false;
+
+extern "C" int __real_flock(int fd, int operation);
+extern "C" int __wrap_flock(int fd, int operation)
+{
+    if (g_replace_pending && !g_replace_path.empty()) {
+        g_replace_pending = false;
+        assert(unlink(g_replace_path.c_str()) == 0);
+        const int new_fd = open(g_replace_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        assert(new_fd >= 0);
+        close(new_fd);
+    }
+    return __real_flock(fd, operation);
+}
+
+void test_inode_replaced_before_flock(const std::string &path)
+{
+    g_replace_path = path;
+    g_replace_pending = true;
+    ScreenToken token(path);
+    assert(token.try_acquire() == Acquire::acquired);
+    assert(token.owns());
+    g_replace_path.clear();
+    g_replace_pending = false;
+
+    ScreenToken other(path);
+    assert(other.try_acquire() == Acquire::busy);
+    token.release();
+    assert(other.try_acquire() == Acquire::acquired);
+    other.release();
+}
+#endif
+
 } // namespace
 
 int main()
@@ -149,6 +184,9 @@ int main()
     test_busy_until_holder_dies(path);
     test_recreated_file(path);
     test_unavailable_path(dir);
+#if defined(LOCK_TEST_WRAP_FLOCK)
+    test_inode_replaced_before_flock(path);
+#endif
 
     remove_temp_dir(dir, path);
     std::puts("test_ui_lock: ok");
