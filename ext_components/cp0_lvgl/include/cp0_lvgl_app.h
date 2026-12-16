@@ -137,6 +137,16 @@ int cp0_wifi_radio_set_enabled(int enabled);
 int cp0_process_exec_blocking(const char *exec_path, int keep_root);
 cp0_pid_t cp0_process_spawn(const char *exec_path, int keep_root);
 void cp0_process_stop(cp0_pid_t pid);
+/*
+ * Check whether lock_path is held by a POSIX fcntl record lock or a BSD flock
+ * (the page UI lock protocol). `holder_pid` may be NULL when only the locked
+ * state is needed. Returns:
+ *    0 - not locked; *holder_pid = 0
+ *   >0 - locked; *holder_pid is the holder PID when discoverable (Linux
+ *        /proc/locks), otherwise *holder_pid = 0 and the return value is 1
+ *   -1 - error (empty path, open/stat failure, non-regular file, unsupported
+ *        probe)
+ */
 int cp0_process_check_lock(const char *lock_path, int *holder_pid);
 void cp0_process_kill(int pid, int grace_ms);
 void cp0_system_shutdown(void);

@@ -80,6 +80,7 @@ if "CONFIG_CP0_LVGL_COMPONENT_ENABLED" in os.environ or "CONFIG_SIGSLOT_COMPONEN
         platform_srcs += [
             File('src/cp0/cp0_camera_viewport.cpp'),
             File('src/cp0/cp0_desktop_exec_policy.cpp'),
+            File('src/cp0/cp0_lock_probe.cpp'),
             File('src/cp0/cp0_process_commands.cpp'),
             File('src/cp0/cp0_process_lifecycle.cpp'),
             File('src/cp0/cp0_timedate_client.cpp'),

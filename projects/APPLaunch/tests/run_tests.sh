@@ -8,6 +8,8 @@ settings_ui_root=$(CDPATH= cd -- "$test_root/../main/ui/settings" && pwd)
 python3 "$test_root/test_carousel_border_contract.py"
 python3 "$test_root/test_external_framebuffer_ownership.py"
 python3 "$test_root/test_ui_lock_ownership.py"
+python3 "$test_root/test_runner_refresh_contract.py"
+python3 "$test_root/test_startup_sound_handoff_contract.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
 python3 "$test_root/test_settings_persistence_contract.py"
@@ -26,6 +28,7 @@ python3 "$test_root/test_home_icon_fallback_contract.py"
 python3 "$test_root/test_lodepng_override_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
+python3 "$test_root/test_ui_lock_wrapper.py"
 build_dir="${TMPDIR:-/tmp}/applaunch-tests"
 mkdir -p "$build_dir"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
@@ -289,17 +292,30 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
 
-# Page UI lock: ScreenToken (moved from cp0_lvgl) and PageUiLock/C1 hand-off.
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+# Page UI lock: ScreenToken (moved from cp0_lvgl), PageUiLock/C1 hand-off and
+# the C2 blocking-flock wake waiter (Windows/Emscripten stay thread-free, but
+# the shared launcher_ui_lock.cpp links pthread symbols, so compile with -pthread).
+# C6/C9 path-resolution and diagnostics coverage is in test_launcher_ui_lock_path.cpp.
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     "$test_root/test_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_ui_lock"
 "$build_dir/test_ui_lock"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     "$test_root/test_launcher_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_launcher_ui_lock"
 "$build_dir/test_launcher_ui_lock"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    "$test_root/test_launcher_ui_lock_waiter.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_launcher_ui_lock_waiter"
+"$build_dir/test_launcher_ui_lock_waiter"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    "$test_root/test_launcher_ui_lock_path.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_launcher_ui_lock_path"
+"$build_dir/test_launcher_ui_lock_path"
 
 # Exercise font fallback and the Bluetooth page with real LVGL on the host.
 repo_root=$(CDPATH= cd -- "$test_root/../../.." && pwd)

@@ -162,7 +162,7 @@ Different stopping points suggest different directions:
 | No `[BOOT] lv_init()` | Program did not execute or crashed very early | systemd, binary path, dynamic libraries, permissions |
 | Stops at `cp0_lvgl_init() starting` | Display/input/audio/hardware initialization stuck | framebuffer, evdev, audio device, hardware HAL |
 | `ui_init done` appears but screen is black | First-frame flush failed, backlight is 0, assets make objects invisible | framebuffer, backlight, asset paths |
-| Black after entering main loop | Page drawing issue or an external program holds the page UI lock (screen token) | `[UI_LOCK] page UI lock held by another program` in the log, the holder of `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` (`lsof`/`fuser`), external process |
+| Black after entering main loop | Page drawing issue or an external program holds the page UI lock (screen token); or a C3-preserved lock/deep-sleep state | `[UI_LOCK] page UI lock held by another program (<path>, holder pid=<pid|unknown>), UI paused` / `[UI_LOCK] page UI lock released, UI resumed after <N> ms` / `external process owns the screen; launcher state preserved` in the log; on device resolve the path with `python3 /usr/share/APPLaunch/bin/ui_lock.py path` (checkout: `python3 scripts/ui_lock.py path`) and probe with `python3 /usr/share/APPLaunch/bin/ui_lock.py status` (or `lsof`/`fuser` on that runtime path) for the holder/external process; an observed-busy holder auto-resumes via C2, while a hidden holder taken during idle/deep sleep still needs a key or `cp0_lvgl_wake()` |
 
 ### 3.3 Check Framebuffer and Backlight
 
@@ -321,10 +321,10 @@ External apps usually fail to return because the child process does not exit, th
 
 1. Shows Loading.
 2. Sets `LVGL_RUN_FLAGE = 0`.
-3. Unbinds the LVGL input group.
-4. Calls `lv_timer_enable(false)` to pause the LVGL timer, then calls `launcher_ui_lock::instance().yield_for_external_app()` to yield the page UI lock (external apps do not use it).
+3. Calls `ui_screensaver_set_foreground(0)` to clear and pause the lock screen, then unbinds the LVGL input group.
+4. Calls `lv_timer_enable(false)` to pause the LVGL timer, then calls `launcher_ui_lock::instance().yield_for_external_app()` to yield the page UI lock (external apps do not use it; the C2 waiter is disarmed for the `ExecBlocking` window).
 5. Calls `cp0_signal_process_api({"ExecBlocking", exec, keep_root})`; ESC state is exchanged through the atomic `cp0_esc_state_*` API.
-6. After the child process exits, re-enables the timer, binds the home input group, calls `launch_page_->show_home_screen()` to restore the home screen, hides Loading, then calls `reclaim_after_external_app()` and only calls `lv_refr_now()` when the page UI lock was reclaimed.
+6. After the child process exits, re-enables the timer, binds the home input group, calls `launch_page_->show_home_screen()` to restore the home screen, hides Loading, then calls `reclaim_after_external_app()` and only calls `lv_refr_now()` when the page UI lock was reclaimed; finally it calls `ui_screensaver_set_foreground(1)` to restart the lock-screen idle interval.
 
 ### 6.2 First Confirm Whether the Child Process Is Still Running
 
@@ -371,6 +371,31 @@ If return logs exist but the screen is still abnormal:
 - The external app may have changed framebuffer state or terminal mode.
 - APPLaunch already attempts to force refresh after switching home through `lv_obj_invalidate()` and `lv_refr_now()`; if the screen still does not display, check framebuffer/backlight.
 - Check whether the external app left a lock or background process that continues occupying the display.
+- A page UI lock takeover (C3) does not unlock or return to the desktop (unless an unlock exit animation was already under way; it then resumes on release): expect `[UI_LOCK] external process owns the screen; launcher state preserved` and `[UI_LOCK] screen returned to launcher; prior state restored`. If the takeover came from the lock screen/deep sleep, the prior lock/deep-sleep state (including a dark panel) is restored on release, which is expected; a pending TAB long-press is cancelled at begin. An explicit `launch_Exec()` instead logs `[UI_LOCK] page UI lock yielded for external app`.
+- If the screen does not auto-resume after the holder releases, check whether the runner observed the busy token (C2 waiter). During idle/deep sleep the runner does not probe the gate, so a hidden holder never arms a waiter; press a key or call `cp0_lvgl_wake()`. Logs `[UI_LOCK] wake waiter cannot watch the page UI lock file` or `wake helper limit reached` point at lock-file permissions/replacement.
+- C4 P2: the APPLaunch callback in the startup sound system-sound worker no longer calls `lv_async_call`; it only publishes atomics into `StartupSoundAsyncState` (allocates nothing itself, no page access or LVGL call; the audio service still constructs/copies its status string, as before), consumed by `startup_sound_timer_cb` on the LVGL thread (`tests/test_startup_sound_handoff_contract.py`); SSH `navigate_home`'s `lv_async_call` is LVGL-thread only. If a deep-sleep wake still hangs in LVGL draw dispatch (LVGL 9.5 SW-draw/dispatch internals remain unproven), capture `gdb -p <pid> -batch -ex 'thread apply all bt'` and restart `APPLaunch.service`.
+- C5 caveat: the token is held across the whole `lv_timer_handler()` call, so any blocking in an LVGL callback keeps it held; keep callbacks short. Known blocking spots (non-exhaustive): `finish_system_sound_prepare()` can briefly block the LVGL thread while the token is held during lock exit; `cp0_sudo` nested `lv_timer_handler()` loops exist only before the runner loop / after teardown shut the lock down; synchronous Ethernet `CaptureArgv` via `cp0_signal_process_api` in `execute_ethernet_operation` (`settings_page.cpp`) runs on the LVGL thread. Do not interpret the token as "no blocking ever"; multi-runner and DRM asynchronous-flush backends are unsupported by the current design.
+
+### 6.5 Lock-file and holder diagnostics (C6/C7/C8/C9)
+
+Resolve the runtime path and probe it instead of hard-coding the legacy `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`:
+
+On an installed device the wrapper is packaged at `/usr/share/APPLaunch/bin/ui_lock.py` (mode 0755, APPLaunch `.deb`; a checkout uses `scripts/ui_lock.py`):
+
+```bash
+export XDG_RUNTIME_DIR=/run/user/1000
+python3 /usr/share/APPLaunch/bin/ui_lock.py path
+# device default: /run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock
+python3 /usr/share/APPLaunch/bin/ui_lock.py status
+# exit 0: unlocked <path>
+# exit 1: locked <path> holder pid=<pid|unknown>
+# exit 2: probe error (unusable path/permissions/non-regular file)
+lsof "$(python3 /usr/share/APPLaunch/bin/ui_lock.py path)"   # or fuser -v
+```
+
+In a repo checkout, run `python3 scripts/ui_lock.py ...` instead. For `run`, the wrapper holds the token in the parent, forwards SIGINT/SIGTERM to the child, waits up to 5 s grace then kills it, releases the token only after the child exits, and returns the child status or `128+signal`.
+
+APPLaunch holds the token briefly around each frame, so `status` can transiently report `locked` with APPLaunch's own PID as holder; that is the launcher itself, not an external takeover, and the token is free in deep sleep/idle (the C4 device stress used the wrapper's `status` to confirm this). The busy log/`status()` holder PID is captured at the first busy transition and kept for the whole pause; a chained holder taking over with no idle gap does not update it until release. For generic lock-file diagnostics on any file (POSIX record locks or `flock`), `CheckLock` (`cp0_lock_probe`) returns 0 unlocked / >0 locked with best-effort holder PID / -1 error; the C wrapper allows `holder_pid == NULL`, native Windows SDL2 returns -1, and only the CMake emulator Win32/web HAL stubs return 0. It is a diagnostic probe, not UI-lock ownership. If `status` errors, check that the runtime directory exists and is writable (`XDG_RUNTIME_DIR`, `/run/user/<uid>`), and that a writer running as another user passed `--lock /run/user/<uid>/<name>`.
 
 ## 7. Build Failure Troubleshooting
 

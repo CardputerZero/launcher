@@ -220,17 +220,70 @@ synchronous `lv_refr_now()` only runs when the token was reclaimed).
 holder); when the runner hooks are not wired (for example the desktop
 emulator's own loop), launching an external app does not start owning the lock.
 
-`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`) makes the same lock-screen
-calls when another program takes and releases the screen through the page UI lock;
-it also detaches and restores the keypad input group. It is called from the
-callback wired in `main/src/main.cpp`.
+Takeovers through the page UI lock (C3) are different: they must
+**not** clear the lock screen, deep sleep, backlight or countdowns.
+`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`) calls
+`ui_screensaver_external_handover_begin()` on busy and
+`ui_screensaver_external_handover_end()` on release instead of
+`ui_screensaver_set_foreground(0/1)`; it also detaches and restores the keypad
+input group. It is called from the callback wired in `main/src/main.cpp`.
+
+- `ui_screensaver_external_handover_begin()` (`ui_screensaver.cpp`) snapshots the
+  lock-screen active flag/state, foreground flag, deep-sleep stage, status pause,
+  raw backlight (`launcher_media_controls::capture_backlight_raw()`),
+  screen-off backlight value and black-panel timestamp into
+  `ExternalHandoverSnapshot`, then pauses the lock-screen timer
+  (`lv_timer_pause`). It also hides and cancels a pending TAB long-press
+  (`hide_hold_hint()` + `ScreensaverModel::cancel_pending_hold()`): the release
+  can be dropped while the runner is paused, so resuming the hold could show a
+  stale hint or lock the screen unexpectedly. Duplicate begin calls are harmless.
+- While the handover is active, `timer_cb()` returns early (countdowns frozen) and
+  `ui_screensaver_filter_key()` swallows every key so no press/release leaks into
+  the lock flow or the page underneath.
+- `ui_screensaver_external_handover_end()` shifts every stored timestamp by the
+  takeover duration (`ScreensaverModel::shift_timestamps`,
+  `LockscreenStateModel::shift_timestamps`) so idle/lock/black-panel countdowns
+  resume with their remaining time, then re-asserts the captured
+  backlight (`launcher_media_controls::restore_backlight_raw`, including raw 0),
+  panel blank, cpufreq powersave, status pause/LED and
+  `cp0_lvgl_set_idle` / `lv_timer_enable` state, resumes the timer and updates its
+  period. A takeover from the lock screen returns to the lock screen; one from
+  deep sleep returns to deep sleep (dark panel, timers disabled). It does not
+  unlock or return to the desktop, except that an unlock exit animation already
+  under way when the takeover began resumes and completes on release. Logs:
+  `[UI_LOCK] external process owns the screen; launcher state preserved` and
+  `[UI_LOCK] screen returned to launcher; prior state restored`.
+- `ui_screensaver_deinit()` clears the snapshot so a stale handover cannot be
+  re-applied.
+
+The explicit `Launch::launch_Exec()` path intentionally keeps the
+`ui_screensaver_set_foreground(0)` / `(1)` calls that clear the lock screen and
+restart the idle interval.
 
 ### Page UI lock (`main/ui/launcher_ui_lock.{hpp,cpp}`)
 
 The page UI lock (`ScreenToken` + `PageUiLock` + process-wide `instance()`) is
 implemented and owned by APPLaunch alone, in namespace `launcher_ui_lock`
-(`main/ui/launcher_ui_lock.{hpp,cpp}`). Its default path is
-`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`.
+(`main/ui/launcher_ui_lock.{hpp,cpp}`). Its default path is resolved by
+`launcher_ui_lock::default_lock_path()` with base name
+`kDefaultLockFileName` = `M5CardputerZero-APPLaunch_fcntl.lock` (there is no
+`kDefaultLockPath` constant): (1) `$XDG_RUNTIME_DIR/<name>` when
+`XDG_RUNTIME_DIR` is an absolute writable directory; (2) `/run/user/<euid>/<name>`
+when that directory is writable; (3) legacy `/tmp/<name>` only when neither
+runtime directory is usable, with a one-time `[UI_LOCK]` fallback warning. The
+device user service runs with `XDG_RUNTIME_DIR=/run/user/1000`, so the default
+path there is `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock`; the legacy
+`/tmp/...` path is not the canonical device path. `default_lock_path()` re-reads
+the environment on every call (tests/diagnostics), while `instance()` resolves it
+once at first use. The runtime path is per-user: a writer running as another user
+must pass the launcher user's path explicitly (`--lock /run/user/<uid>/<name>`).
+External writers/scripts should use `ui_lock.py` (C7), not a raw shell
+redirection: `scripts/ui_lock.py` in a checkout, installed as
+`/usr/share/APPLaunch/bin/ui_lock.py` (mode 0755, APPLaunch package only) in the
+APPLaunch `.deb`; see the protocol notes in §6.1 of the root `AGENTS.md`. `run`
+holds the token in the parent, forwards SIGINT/SIGTERM to the child, waits up to
+5 s grace then kills it, releases the token only after the child exits, and
+returns the child's status or `128+signal`.
 The shared `cp0_lvgl` component has no UI lock, no `ScreenToken` and no `lock_file`
 path; its runner only offers the neutral `Cp0LvglRunOptions::update_gate` and
 `before_sleep` hooks. Programs built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld,
@@ -241,6 +294,7 @@ LaunchWizard, KeyboardTest) must not and need not touch the UI lock.
 ```cpp
 launcher_ui_lock::instance().set_callback(
     [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+launcher_ui_lock::instance().set_wake_callback([] { cp0_lvgl_wake(); });
 options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
 options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
 ```
@@ -250,15 +304,136 @@ options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
 `begin_frame()` tries the token before each update; `end_frame()` releases it
 before sleeping; while another process holds it the runner clears pending input,
 sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake, and on release it sets
-`LVGL_RUN_FLAGE = 1` and repaints the whole screen. The token is the exclusive
-`flock(LOCK_EX)` held by whoever owns the screen; releasing it does not wake a
-sleeping runner (C2 wake-latency caveat). See §6.1 of the root `AGENTS.md` for the
-protocol, the C2/C4 caveats and the `9>&-` fd-inheritance note.
+`LVGL_RUN_FLAGE = 1` and requests a deferred full repaint. The token is the
+exclusive `flock(LOCK_EX)` held by whoever owns the screen.
 
-Unit tests: `tests/test_ui_lock.cpp` (`ScreenToken`) and
-`tests/test_launcher_ui_lock.cpp` (`PageUiLock` transitions); the external-app
-ordering, including C1 yield/reclaim, is asserted by
-`tests/test_external_framebuffer_ownership.py`.
+**C2 wake waiter**: a `flock` release produces no event, so when
+`begin_frame()` observes `Acquire::busy`, `PageUiLock` arms a blocking-flock
+waiter (`set_wake_callback()` / constructor `WakeCallback`; `detail::WaiterControl`,
+`worker_main`, one-shot `helper_main`). The waiter opens the lock file on its own
+OFD, blocks in `flock(LOCK_EX)`, acquires/unlocks/closes it (a brief hold) and
+only then calls the wake callback; `main.cpp` wires that callback to
+`cp0_lvgl_wake()`. There is no polling. Properties and limits:
+
+- Observed-busy only: no waiter exists until `begin_frame()` returns false. A
+  holder during idle/deep sleep (the runner is blocked on the input semaphore and
+  never probes the gate), or a takeover that starts and finishes between gate
+  probes, is never observed; releasing the token does not wake the launcher in
+  those cases (a key press or `cp0_lvgl_wake()` is still needed). Hidden holders
+  during idle/deep sleep remain out of scope.
+- No wake callback => no waiter thread is started (unit tests, emulators and
+  other `PageUiLock` users that leave it empty keep the thread-free behavior;
+  the local, gitignored `examples/ui-lock-demo` links only `ScreenToken`).
+  Windows/Web/Emscripten keep the thread-free `unavailable` behavior; all waiter
+  code sits behind the POSIX guard.
+- The wake callback runs on the waiter thread and must not touch LVGL directly
+  (`cp0_lvgl_wake()` only posts the semaphore).
+- `shutdown()` disarms, clears the callback under the waiter mutex and returns
+  without waiting for blocked threads; blocked `flock()` calls exit silently when
+  the holder releases. No callback runs after `shutdown()` returns.
+- `yield_for_external_app()` disarms waiters for the `ExecBlocking` window.
+  Every busy observation re-arms on re-check (chained holders).
+- The lock file is bound to its inode. Bounded one-shot helper watchers
+  (`kMaxHelperWaiters = 4`) cover a new inode observed by a later busy probe when
+  the file was unlinked and recreated; after the cap a further replaced inode is
+  not watched (logged once). A replaced path never observed by a busy probe is a
+  protocol limitation (no polling).
+
+**C4 runner refresh and C4 P2 audit**: the shared runner performs only one
+synchronous `lv_refr_now()` (the first frame, when not idle). Pause/resume, idle
+waits and `LV_NO_TIMER_READY` set `pending_full_repaint`; `request_full_repaint()`
+calls `lv_obj_invalidate(lv_screen_active())` and
+`lv_timer_ready(lv_display_get_refr_timer())` so the full repaint runs inside
+`lv_timer_handler()` with timers enabled. Do not re-add synchronous repaints
+from the runner loop. Pinned by `tests/test_runner_refresh_contract.py`.
+For C4 P2 (the off-thread LVGL candidate), the startup sound completion callback
+runs on the system-sound player worker; the APPLaunch callback now only publishes
+atomics into `StartupSoundAsyncState` (`ui_launch_page.h`) and the LVGL-thread
+retry timer (`startup_sound_timer_cb`, `ui_launch_page_startup.cpp`) consumes
+them. It allocates nothing itself and performs no page access or LVGL call (the
+audio service still constructs/copies its status string, as before). Pinned by
+`tests/test_startup_sound_handoff_contract.py`. The SSH page's `navigate_home`
+`lv_async_call` was confirmed LVGL-thread only (`UISTPage` timers/events), and
+other APPLaunch worker/audio/sudo/config/process/camera callbacks were audited
+with no other off-thread LVGL call found. On the final device build
+(`cc9bc924...`) N=10 consecutive deep-sleep→wake cycles passed (root evdev
+`KEY_Z` injection; deep sleep BL=0/FB_BLANK=4 with `/usr/share/APPLaunch/bin/ui_lock.py status`
+unlocked, wake BL=100/FB_BLANK=0, same PID 15030, no hang, no token held in deep
+sleep); earlier device runs also covered C2/C3/C4 P0. Residual: LVGL 9.5
+SW-draw/dispatch internals remain unproven; physical-key wake was not separately
+tested; other projects/components were not audited (camera frame callbacks in
+`cp0_lvgl` run off-thread).
+
+**C5 token constraints**: the token is held across the whole
+`lv_timer_handler()` call (acquired in `begin_frame()`, released in
+`before_sleep()`), so any blocking inside an LVGL callback keeps the token held;
+treat this as a design constraint and keep callbacks short (the C1 `ExecBlocking`
+path yields the token first). Known blocking spots (non-exhaustive, not a
+guarantee): `cp0_sudo`'s nested `lv_timer_handler()` loops exist only in
+`init_sudo_signals()` (before the runner loop/token) and `deinit_sudo()`
+(cleanup after APPLaunch teardown, after `launcher_ui_lock::instance().shutdown()`);
+`finish_system_sound_prepare()` can block the LVGL thread on the audio-prepare
+future during lock exit while the token is held (bounded residual); the
+synchronous Ethernet process wait (`CaptureArgv` via `cp0_signal_process_api` in
+`execute_ethernet_operation`, `settings_page.cpp`) runs on the LVGL thread and
+can block while the token is held. Do not claim "no blocking ever". Rendering assumption: token-covers-rendering holds for the
+current fbdev PARTIAL+mmap configuration with synchronous `flush_cb`
+(`draw_buf_flush` waits for draw tasks), so the flush completes before the token
+is released; a DRM/double-buffered asynchronous-flush backend would need a
+different ownership/lock design. Multi-runner is unsupported: two
+launchers/processes have no foreground arbitration and per-frame token handoff
+can flicker; the protocol is one runner + external holders (or C3 takeover).
+
+**C8 `CheckLock`**: `cp0_process_check_lock` / process signal `CheckLock` is a
+generic diagnostic probe, not UI-lock ownership. It delegates to
+`cp0_lock_probe::probe_lock` (detects POSIX record locks and BSD `flock`, returns
+0 unlocked / >0 locked with best-effort holder PID / -1 error). The C wrapper
+`cp0_process_check_lock(path, NULL)` is allowed and probes/discards the pid
+(returning the same code); only `cp0_lock_probe::probe_lock` and
+`cp0_process_lifecycle::check_lock` return -1 for a null `holder_pid`. The native
+Windows SDL2 SCons profile compiles the probe/lifecycle and the SDL HAL delegates
+to them, so it returns -1; only the CMake emulator's Win32 HAL stub
+(`cp0_hal_stubs_win32.c`) and the web stub (`cp0_hal_stubs_web.c`) return 0.
+`cp0_lvgl` still implements no UI lock.
+
+**C9 observability**: `PageUiLock::Status`/`status()` exposes `owns`, `paused`,
+`unavailable`, `holder_pid` and `paused_ms`; `ScreenToken::unavailable()` reports
+degradation. Busy logs
+`[UI_LOCK] page UI lock held by another program (<path>, holder pid=<pid|unknown>), UI paused`;
+release/reclaim logs `[UI_LOCK] page UI lock released, UI resumed after <N> ms`;
+recovery logs `[UI_LOCK] page UI lock available again (<path>)` once. Holder PID
+is best-effort from Linux `/proc/locks` and captured only at the **first busy
+transition**; it is kept for the whole pause, so a chained holder that takes over
+with no idle gap (C2 chain) does not update the logged/`status()` pid until the
+token is released. No polling or liveness dependence; non-Linux reports
+`unknown`. Note `ui_lock.py status` (device:
+`/usr/share/APPLaunch/bin/ui_lock.py status`) / `CheckLock` can transiently
+report locked with holder pid = APPLaunch itself because the launcher briefly
+holds the token around each frame; in deep sleep/idle the token is free.
+
+See §6.1 of the root `AGENTS.md` for the full protocol, C2/C3/C5/C6/C7/C8/C9
+constraints and the `9>&-`/inode-verification notes.
+
+Unit tests: `tests/test_ui_lock.cpp` (`ScreenToken`),
+`tests/test_launcher_ui_lock.cpp` (`PageUiLock` transitions + C9 status),
+`tests/test_launcher_ui_lock_waiter.cpp` (C2 waiter, latency, holder chains,
+inode replacement, shutdown; compiled with `-pthread`),
+`tests/test_launcher_ui_lock_path.cpp` (C6 path resolution/fallback caching/
+unavailable recovery + C9; compiled with `-pthread`),
+`tests/test_ui_lock_wrapper.py` (C7 wrapper: path/status/hold/run/CLOEXEC/inode
+replacement, plus SIGTERM forwarding with the token held until child exit, 8
+cases), `tests/test_preinstalled_app_packaging.py` (C7 package install:
+`/usr/share/APPLaunch/bin/ui_lock.py`, mode 0755, APPLaunch package only),
+`tests/test_ui_lock_ownership.py` (ownership + main.cpp
+wiring), `tests/test_external_framebuffer_ownership.py` (C1 ordering),
+`tests/test_runner_refresh_contract.py` (C4 first-frame/deferred repaint),
+`tests/test_startup_sound_handoff_contract.py` (C4 P2 startup sound handoff),
+`tests/test_lockscreen_contract.py` (C3 handover/wiring, explicit launch still
+uses `set_foreground`), `tests/test_lockscreen_state_model.cpp`,
+`tests/test_screensaver_model.cpp`, `tests/test_launcher_media_controls.cpp`, and
+the LVGL `tests/low_battery_ui/test_low_battery_ui.cpp` C3 cases. `CheckLock`
+probe/parser/lifecycle coverage lives in
+`ext_components/cp0_lvgl/tests/test_process_check_lock.cpp`.
 
 `settings/settings_screen_timeout_page.*` implements Screen -> DarkTime.
 It reads and saves `dark_time` through `GetInt`, `SetInt`, and `Save`, with
@@ -305,4 +480,12 @@ Register them with `RegisterSystemSounds` and play them via
 `cp0_signal_system_play`, preserving the platform's startup/switch/enter slots.
 Use `lock` on entering black, `select` on advancing, `blocked` on invalid input,
 and `unlock` on confirmation. Lock entry suspends the system sound player;
-exit prepares it asynchronously and completes cleanup before exposing the working screen.
+exit prepares it asynchronously and completes cleanup before exposing the working
+screen. `finish_system_sound_prepare()` waits on that audio-prepare future and
+can briefly block the LVGL thread during lock exit while the token is held (C5
+bounded residual). Startup sound is different (C4 P2): the
+`cp0_signal_audio_api({"SystemSoundPlay", "0"}, ...)` completion runs on the
+system-sound player worker on device and must not touch LVGL or the page; it only
+publishes the result into atomic `StartupSoundAsyncState`, consumed by
+`startup_sound_timer_cb` on the LVGL thread (pinned by
+`tests/test_startup_sound_handoff_contract.py`).

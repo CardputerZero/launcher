@@ -110,6 +110,7 @@ void UILaunchPage::play_startup_sound_with_retry()
 {
     const std::shared_ptr<StartupSoundAsyncState> state = startup_sound_state_;
     if (state->pending.exchange(true)) return;
+    state->discard_result();
 
     if (!startup_sound_timer_) {
         startup_sound_retry_count_ = 0;
@@ -128,19 +129,12 @@ void UILaunchPage::play_startup_sound_with_retry()
 
     std::weak_ptr<StartupSoundAsyncState> weak_state = state;
     try {
-        cp0_signal_audio_api({"SystemSoundPlay", "0"}, [page = this, weak_state](int code, std::string) {
-            auto state = weak_state.lock();
-            if (!state || !state->alive.load()) return;
-            auto *context = new (std::nothrow) StartupSoundResultContext{
-                page, weak_state, code};
-            if (!context) {
-                state->pending.store(false);
-                return;
-            }
-            if (lv_async_call(startup_sound_result_async, context) != LV_RESULT_OK) {
-                state->pending.store(false);
-                delete context;
-            }
+        // The completion callback can run on the audio service worker thread;
+        // publish the result for startup_sound_timer_cb instead of touching
+        // LVGL or the page here. A result that arrives after the retry timer
+        // stopped (or after the page retired its state) is ignored.
+        cp0_signal_audio_api({"SystemSoundPlay", "0"}, [weak_state](int code, std::string) {
+            if (auto state = weak_state.lock()) state->publish_result(code);
         });
     } catch (...) {
         handle_startup_sound_result(-1);
@@ -154,19 +148,6 @@ void UILaunchPage::handle_startup_sound_result(int code)
         stop_startup_sound_timer();
         startup_sound_retry_count_ = 0;
         return;
-    }
-}
-
-void UILaunchPage::startup_sound_result_async(void *user_data) noexcept
-{
-    std::unique_ptr<StartupSoundResultContext> context(
-        static_cast<StartupSoundResultContext *>(user_data));
-    if (!context) return;
-    try {
-        auto state = context->state.lock();
-        if (state && state->alive.load() && context->page)
-            context->page->handle_startup_sound_result(context->code);
-    } catch (...) {
     }
 }
 
@@ -258,6 +239,15 @@ void UILaunchPage::startup_sound_timer_cb(lv_timer_t *timer) noexcept
             !self->startup_sound_generation_.current(context->generation) ||
             !launcher_startup_timer_is_current(timer, self->startup_sound_timer_))
             return;
+
+        // The startup sound completion arrives from the audio worker thread;
+        // consume its result here, on the LVGL thread, before deciding whether
+        // to retry.
+        int result_code = -1;
+        if (self->startup_sound_state_->consume_result(result_code)) {
+            self->handle_startup_sound_result(result_code);
+            if (result_code == 0) return;
+        }
 
         if (self->startup_sound_state_->pending.load()) return;
 
