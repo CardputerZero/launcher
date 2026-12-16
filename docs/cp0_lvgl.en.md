@@ -58,6 +58,7 @@ Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`. Unles
 ```c
 void cp0_lvgl_init(void);
 const char *cp0_file_path_c(const char *file);
+int cp0_external_keyboard_config_enabled(void);
 int cp0_dir_list(const char *path, cp0_dirent_t *entries, int max_entries, int *out_count);
 cp0_watcher_t cp0_dir_watch_start(const char *path);
 int cp0_dir_watch_poll(cp0_watcher_t watcher);
@@ -66,6 +67,8 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
 `cp0_file_path_c` resolves logical names such as `applications`, `appstore_exec`, `calculator_exec`, `adb_helper`, `launcher_settings`, `oobe_marker`, `home_dir`, `keyboard_device`, `keyboard_map`, and `share/images/`, `share/audio/`, or font resources. The returned C string belongs to a thread-local cache; copy it if it must outlive the call. Watch handles are nonzero module-owned values and may only be passed to the matching start/poll/stop functions.
+
+`cp0_external_keyboard_config_enabled` reads the `external_keyboard` configuration key and returns `1` only for the exact value `"1"`; a missing key, invalid value, or configuration read failure returns `0` (off). When the configuration service is initialized, it returns the configured value. When no configuration service is initialized, a device build falls back to the desktop user's `~/.config/cardputerzero/config.json` and refreshes that cached file value about once per second, while an SDL build returns the default off value. The SDL keyboard backend does not consume this switch, so host keyboard input is unaffected.
 
 ### Network and Wi-Fi
 

@@ -251,7 +251,7 @@ Type=Application
 
 - 子プロセスが正常終了すると、APPLaunch は `launch_page_->show_home_screen()` を呼んでホーム画面と入力グループを復元します。
 - デバイス上では内蔵または外付け ESC を約 3 秒押し続けると外部アプリのプロセスグループへ SIGTERM を送ります。さらに 3 秒後も終了していなければ SIGKILL が送られます。
-- `cp0_process_exec_blocking()` は Launcher へのキー配信を停止し、キーボードスレッドはポーリングと抜き差し処理を続けます。外部プログラムは evdev 入力を直接読みます。
+- `cp0_process_exec_blocking()` は Launcher へのキー配信を停止し、キーボードスレッドはポーリングを続け、外付けキーボードが有効なときは抜き差しも処理します。外部プログラムは evdev 入力を直接読みます。
 
 ### 3.4 動的更新
 

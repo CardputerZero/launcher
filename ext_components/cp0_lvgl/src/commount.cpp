@@ -6,11 +6,13 @@
 
 #include "hal_lvgl_bsp.h"
 #include "commount.h"
+#include "cp0_device_config_file.hpp"
 #include "cp0_lvgl_app.h"
 #include "cp0_network_api_contract.hpp"
 #include "cp0_integer_codec.hpp"
 #include "cp0_sync_signal.hpp"
 #include "cp0/cp0_audio_mixer_control.hpp"
+#include "cp0/cp0_keyboard_hotplug_policy.h"
 #include "lvgl/lvgl.h"
 #include <algorithm>
 #include <atomic>
@@ -139,6 +141,49 @@ static int config_get_int(const char *key, int default_val)
                                   val = parsed;
                           }); });
     return val;
+}
+
+#if !defined(HAL_PLATFORM_SDL)
+static int external_keyboard_file_enabled_cached()
+{
+    static std::mutex cache_mutex;
+    static std::chrono::steady_clock::time_point checked_at{};
+    static bool checked = false;
+    static int cached = 0;
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    const auto now = std::chrono::steady_clock::now();
+    if (!checked || now - checked_at >= std::chrono::seconds(1)) {
+        const int value = cp0_device_config_file_get_int(CP0_EXTERNAL_KEYBOARD_CONFIG_KEY,
+                                                         CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED);
+        cached = cp0_keyboard_external_config_enabled_int(value);
+        checked_at = now;
+        checked = true;
+    }
+    return cached;
+}
+#endif
+
+extern "C" int cp0_external_keyboard_config_enabled(void)
+{
+    try {
+        if (!cp0_signal_config_api.empty()) {
+            std::string value = std::to_string(CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED);
+            cp0::signal::invoke_noexcept([&] {
+                cp0_signal_config_api({"GetStr", CP0_EXTERNAL_KEYBOARD_CONFIG_KEY, value},
+                                      [&](int code, std::string data) {
+                                          if (code == 0) value = std::move(data);
+                                      });
+            });
+            return cp0_keyboard_external_config_enabled_text(value.c_str());
+        }
+#if !defined(HAL_PLATFORM_SDL)
+        return external_keyboard_file_enabled_cached();
+#else
+        return cp0_keyboard_external_config_enabled_int(CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED);
+#endif
+    } catch (...) {
+        return cp0_keyboard_external_config_enabled_int(CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED);
+    }
 }
 
 // PipeWire starts alongside the launcher, so at boot the speaker sink may not

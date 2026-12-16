@@ -20,6 +20,21 @@ UI_SOURCE = (ROOT / "main/ui/ui.cpp").read_text(encoding="utf-8")
 PLATFORM_SAVED_SETTINGS = (
     REPO_ROOT / "ext_components/cp0_lvgl/src/commount.cpp"
 ).read_text(encoding="utf-8")
+CP0_LVGL_APP_HEADER = (
+    REPO_ROOT / "ext_components/cp0_lvgl/include/cp0_lvgl_app.h"
+).read_text(encoding="utf-8")
+KEYBOARD_SOURCE = (
+    REPO_ROOT / "ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c"
+).read_text(encoding="utf-8")
+DEVICE_CONFIG_HEADER = (
+    REPO_ROOT / "ext_components/cp0_lvgl/src/cp0_device_config_file.hpp"
+).read_text(encoding="utf-8")
+DEVICE_CONFIG_SOURCE = (
+    REPO_ROOT / "ext_components/cp0_lvgl/src/cp0/cp0_lvgl_config.cpp"
+).read_text(encoding="utf-8")
+EXTERNAL_KEYBOARD_PAGE = (
+    ROOT / "main/ui/settings/settings_external_keyboard.cpp"
+).read_text(encoding="utf-8")
 
 
 def function_body(source: str, signature: str) -> str:
@@ -104,8 +119,80 @@ def test_bluetooth_power_choice_is_restored_after_startup():
     assert "launcher_bluetooth_power::stop_restore()" in deinit_body
 
 
+def test_external_keyboard_defaults_off_and_toggle_persists_atomically():
+    assert '#define CP0_EXTERNAL_KEYBOARD_CONFIG_KEY "external_keyboard"' in CP0_LVGL_APP_HEADER
+    assert "#define CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED 0" in CP0_LVGL_APP_HEADER
+    assert "int cp0_external_keyboard_config_enabled(void);" in CP0_LVGL_APP_HEADER
+
+    helper = function_body(
+        PLATFORM_SAVED_SETTINGS,
+        'extern "C" int cp0_external_keyboard_config_enabled(void)',
+    )
+    assert "CP0_EXTERNAL_KEYBOARD_CONFIG_KEY" in helper
+    assert "CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED" in helper
+    assert "cp0_signal_config_api.empty()" in helper
+    assert "external_keyboard_file_enabled_cached" in helper
+    assert '"GetStr"' in helper
+    assert "cp0_keyboard_external_config_enabled_text" in helper
+    assert "cp0_keyboard_external_config_enabled_int" in helper
+    cache_helper = function_body(
+        PLATFORM_SAVED_SETTINGS, "static int external_keyboard_file_enabled_cached()"
+    )
+    assert "cp0_device_config_file_get_int" in cache_helper
+    assert "std::chrono::seconds(1)" in cache_helper
+    assert "int cp0_device_config_file_get_int(const char *key, int default_value);" in DEVICE_CONFIG_HEADER
+    file_helper = function_body(
+        DEVICE_CONFIG_SOURCE,
+        'extern "C" int cp0_device_config_file_get_int(const char *key, int default_value)',
+    )
+    assert "cp0_device_config_file_read_int" in file_helper
+    assert "desktop_user_home" in file_helper
+    read_helper = function_body(
+        DEVICE_CONFIG_SOURCE,
+        "bool cp0_device_config_file_read_int(const std::string &path, const char *key,",
+    )
+    assert "load_config_from" in read_helper
+    assert "cp0_integer_codec::parse_int" in read_helper
+    assert "std::to_string(parsed) == entry.second" in read_helper
+    assert "kMaxConfigFileBytes" in DEVICE_CONFIG_SOURCE
+    assert "getpwuid_r(1000" in DEVICE_CONFIG_SOURCE
+    assert "getpwent" not in DEVICE_CONFIG_SOURCE
+
+    read_body = function_body(EXTERNAL_KEYBOARD_PAGE, "bool read_external_keyboard_config()")
+    assert "cp0_external_keyboard_config_enabled()" in read_body
+    write_body = function_body(
+        EXTERNAL_KEYBOARD_PAGE, "bool write_external_keyboard_config(bool enabled)"
+    )
+    assert '"SetManyAndSave"' in write_body
+    assert "CP0_EXTERNAL_KEYBOARD_CONFIG_KEY" in write_body
+    assert 'enabled ? "1" : "0"' in write_body
+    activate_body = function_body(
+        EXTERNAL_KEYBOARD_PAGE, "void external_keyboard_api(int cmd, void *data)"
+    )
+    previous = activate_body.index("const bool previous = read_external_keyboard_config()")
+    write = activate_body.index("write_external_keyboard_config(!previous)")
+    assert previous < write
+
+
+def test_keyboard_thread_honors_external_keyboard_toggle():
+    assert "cp0_external_keyboard_config_enabled()" in KEYBOARD_SOURCE
+    assert "kbd_remove_external_devices(kc)" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_hotplug_action(kc->external_enabled" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_udev_device_allowed(kc->external_enabled" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_key_event_allowed(kc->external_enabled, event_builtin)" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_queue_discard_external()" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_esc_reset_needed" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_apply_external_transition(" in KEYBOARD_SOURCE
+    assert "enable_external_keyboard" in KEYBOARD_SOURCE
+    assert "disable_external_keyboard" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_config_check_due(now, next_config_check_ms)" in KEYBOARD_SOURCE
+    assert "cp0_keyboard_next_config_check_ms(now)" in KEYBOARD_SOURCE
+
+
 if __name__ == "__main__":
     test_ext_port_toggles_are_not_persisted()
     test_ext_port_starts_every_boot_with_both_outputs_off()
     test_bluetooth_power_is_persisted_before_the_adapter_is_changed()
     test_bluetooth_power_choice_is_restored_after_startup()
+    test_external_keyboard_defaults_off_and_toggle_persists_atomically()
+    test_keyboard_thread_honors_external_keyboard_toggle()
