@@ -33,5 +33,7 @@ int main(void)
         100ULL + 30ULL * 24ULL * 3600ULL * 1000000ULL, 100ULL));
     assert(!cp0_keyboard_pause_event_stale(
         0x100000001ULL, 0x100000000ULL));
+    assert(!cp0_keyboard_pause_event_stale(
+        0x180000065ULL, 0x100000064ULL));
     return 0;
 }

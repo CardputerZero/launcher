@@ -313,17 +313,26 @@ External apps are launched through `Launch::launch_Exec()`:
 LVGL_RUN_FLAGE = 0;
 lv_indev_set_group(indev, NULL);
 lv_timer_enable(false);
+launcher_ui_lock::instance().yield_for_external_app();
 
-int ret = cp0_process_exec_blocking(exec.c_str(), keep_root ? 1 : 0);
+int result = -1;
+cp0_signal_process_api(
+    {"ExecBlocking", exec, keep_root ? "1" : "0"},
+    [&](int code, std::string) { result = code; });
 
 lv_timer_enable(true);
 launch_page_->show_home_screen();
+if (launcher_ui_lock::instance().reclaim_after_external_app()) {
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(disp);
+}
 LVGL_RUN_FLAGE = 1;
 ```
 
 Meaning:
 
 - While an external process is running, APPLaunch pauses the LVGL timer and stops receiving normal keyboard queue events.
+- APPLaunch yields its page UI lock before `ExecBlocking` and reclaims it before repainting the restored home screen.
 - Keyboard input updates ESC through `cp0_esc_state_write()`; external-process logic reads it through `cp0_esc_state_read()`.
 - After the external process exits, the home screen, input group, and LVGL timer are restored.
 

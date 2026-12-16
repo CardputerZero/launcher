@@ -315,17 +315,26 @@ model_.append(launcher_ui::text_input::key_text(key, item));
 LVGL_RUN_FLAGE = 0;
 lv_indev_set_group(indev, NULL);
 lv_timer_enable(false);
+launcher_ui_lock::instance().yield_for_external_app();
 
-int ret = cp0_process_exec_blocking(exec.c_str(), keep_root ? 1 : 0);
+int result = -1;
+cp0_signal_process_api(
+    {"ExecBlocking", exec, keep_root ? "1" : "0"},
+    [&](int code, std::string) { result = code; });
 
 lv_timer_enable(true);
 launch_page_->show_home_screen();
+if (launcher_ui_lock::instance().reclaim_after_external_app()) {
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(disp);
+}
 LVGL_RUN_FLAGE = 1;
 ```
 
 意味:
 
 - 外部プロセス実行中、APPLaunch は LVGL タイマーを停止し、通常のキュー経由キーボードイベントを受け取らなくなります。
+- APPLaunch は `ExecBlocking` の前に自分のページ UI ロックを解放し、復帰したホーム画面を再描画する前に取り戻します。
 - ESC 状態は `cp0_esc_state_write()` で更新され、外部プロセス復帰ロジックは `cp0_esc_state_read()` で読み取ります。
 - 外部プロセス終了後、ホーム画面、入力グループ、LVGL タイマーが復元されます。
 

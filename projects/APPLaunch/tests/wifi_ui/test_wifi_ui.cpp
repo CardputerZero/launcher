@@ -48,12 +48,13 @@ extern "C" int cp0_wifi_disconnect_active(void) { return 0; }
 extern "C" int cp0_wifi_radio_enabled(void) { return 1; }
 extern "C" int cp0_wifi_radio_set_enabled(int) { return 0; }
 
-static void key(uint32_t code, bool builtin, uint32_t semantic, const char *utf8 = nullptr)
+static void key(uint32_t code, bool builtin, uint32_t semantic, const char *utf8 = nullptr,
+               int state = KBD_KEY_PRESSED)
 {
     key_item item{};
     item.key_code = code;
     item.semantic_key = semantic;
-    item.key_state = KBD_KEY_PRESSED;
+    item.key_state = state;
     item.builtin = builtin;
     if (utf8) std::strcpy(item.utf8, utf8);
     lv_obj_send_event(lv_screen_active(), static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD), &item);
@@ -112,6 +113,16 @@ int main()
         assert(connect_calls == 0);
         page.stop_scan();
         drain(page);
+
+        page.view_ = LvSettingWifiScanPage3::View::List;
+        connect_calls = 0;
+        key(KEY_R, true, KEY_R, "r");
+        native_key(page, LV_KEY_RIGHT);
+        key(KEY_R, true, KEY_R, "r", KBD_KEY_RELEASED);
+        key(KEY_R, true, KEY_R, "r", KBD_KEY_REPEATED);
+        native_key(page, LV_KEY_RIGHT);
+        drain(page);
+        assert(connect_calls == 1);
 
         page.show_password_prompt("TestNet", "WPA");
         assert(page.view_ == LvSettingWifiScanPage3::View::Password);

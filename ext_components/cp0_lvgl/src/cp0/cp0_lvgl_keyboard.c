@@ -838,8 +838,7 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
         SLOGW("[KBD] udev enumerate alloc failed: %s", strerror(errno));
         fflush(stdout);
         ++kc->hotplug_retry_attempts;
-        const uint32_t retry_ms = cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
-        if (retry_ms != 0) schedule_hotplug_rescan(kc, retry_ms);
+        schedule_hotplug_rescan(kc, cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts));
         return;
     }
 
@@ -848,8 +847,7 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
         fflush(stdout);
         udev_enumerate_unref(enumerate);
         ++kc->hotplug_retry_attempts;
-        const uint32_t retry_ms = cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
-        if (retry_ms != 0) schedule_hotplug_rescan(kc, retry_ms);
+        schedule_hotplug_rescan(kc, cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts));
         return;
     }
     if (udev_enumerate_scan_devices(enumerate) != 0) {
@@ -857,8 +855,7 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
         fflush(stdout);
         udev_enumerate_unref(enumerate);
         ++kc->hotplug_retry_attempts;
-        const uint32_t retry_ms = cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
-        if (retry_ms != 0) schedule_hotplug_rescan(kc, retry_ms);
+        schedule_hotplug_rescan(kc, cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts));
         return;
     }
 

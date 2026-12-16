@@ -1528,8 +1528,10 @@ void LvSettingWifiScanPage3::keyboard_event_cb(lv_event_t *event){
         const bool pressed = item->key_state == KBD_KEY_PRESSED || item->key_state == KBD_KEY_REPEATED;
         if (self->view_ == View::List &&
             launcher_ui::keyboard_shortcut::builtin_matches(*item, KEY_R)) {
-            self->suppress_next_navigation_key_ = true;
-            if (item->key_state == KBD_KEY_PRESSED) self->start_scan();
+            if (item->key_state == KBD_KEY_PRESSED) {
+                self->suppress_next_navigation_key_ = true;
+                self->start_scan();
+            }
             lv_event_stop_processing(event);
             return;
         }

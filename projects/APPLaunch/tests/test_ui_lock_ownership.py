@@ -14,7 +14,6 @@ The unit tests live in test_ui_lock.cpp and test_launcher_ui_lock.cpp.
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[3]
 APP = ROOT / "projects/APPLaunch"
 COMPONENT = ROOT / "ext_components/cp0_lvgl"

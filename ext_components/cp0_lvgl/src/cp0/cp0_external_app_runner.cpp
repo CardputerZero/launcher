@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <system_error>
 #include <thread>
 
@@ -74,7 +75,8 @@ int run(const char *command, bool keep_root)
 
     int keyboard_fd = open(keyboard_device(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (keyboard_fd < 0) {
-        std::perror("[cp0] open evdev; continuing without direct ESC forwarding");
+        std::fprintf(stderr, "[cp0] open evdev %s failed (%s); continuing without direct ESC forwarding\n",
+                     keyboard_device(), std::strerror(errno));
     } else {
         std::printf("[cp0] Opened evdev %s (no EVIOCGRAB; shared with child)\n", keyboard_device());
     }
