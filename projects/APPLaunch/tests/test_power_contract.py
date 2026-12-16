@@ -106,7 +106,10 @@ assert re.search(r"void wait_for_lvgl\(\)\s*\{", RUNNER)
 idle_body, _ = branch_body(RUNNER, "if (runner_idle.load(std::memory_order_acquire))")
 assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", idle_body)
 assert not re.search(r"\bwait_for_lvgl\([^)]", idle_body)
-assert "screen.release();" in idle_body
+if "invoke_before_sleep(options.before_sleep);" in RUNNER:
+    assert "invoke_before_sleep(options.before_sleep);" in idle_body
+else:
+    assert "screen.release();" in idle_body
 assert "force_full_refresh = true;" in idle_body
 assert "continue;" in idle_body
 no_timer_body, no_timer_end = branch_body(RUNNER, "if (milliseconds == LV_NO_TIMER_READY)")
@@ -118,15 +121,20 @@ else_open = no_timer_end + 1 + else_match.end() - 1
 normal_body, _ = brace_body(RUNNER, else_open)
 assert re.search(r"\bwait_for_lvgl\(\s*milliseconds\s*\)\s*;", normal_body)
 assert not re.search(r"\bwait_for_lvgl\(\s*\)\s*;", normal_body)
-paused_body, paused_end = branch_body(
-    RUNNER, "if (options.wake_on_keyboard_input) {\n                        keyboard_pending.store(false,"
-)
+if "auto pause_frame = [&]()" in RUNNER:
+    pause_scope, _ = branch_body(RUNNER, "auto pause_frame = [&]()")
+    paused_body, paused_end = branch_body(pause_scope, "if (options.wake_on_keyboard_input)")
+else:
+    pause_scope = RUNNER
+    paused_body, paused_end = branch_body(
+        RUNNER, "if (options.wake_on_keyboard_input) {\n                        keyboard_pending.store(false,"
+    )
 assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_body)
 assert not re.search(r"\bwait_for_lvgl\([^)]", paused_body)
-paused_else = re.match(r"\s*else\s*\{", RUNNER[paused_end + 1 :])
+paused_else = re.match(r"\s*else\s*\{", pause_scope[paused_end + 1 :])
 assert paused_else
 paused_else_open = paused_end + 1 + paused_else.end() - 1
-paused_bounded_body, _ = brace_body(RUNNER, paused_else_open)
+paused_bounded_body, _ = brace_body(pause_scope, paused_else_open)
 assert re.search(r"\bwait_for_lvgl\(\s*200\s*\)\s*;", paused_bounded_body)
 assert not re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_bounded_body)
 assert re.search(r"wait_for_lvgl\(\s*100\s*\)\s*;", RUNNER)
