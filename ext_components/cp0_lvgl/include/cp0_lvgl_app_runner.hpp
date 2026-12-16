@@ -22,6 +22,7 @@ struct Cp0LvglRunOptions
     // Called on the LVGL thread when an external process takes (true) or
     // releases (false) the screen through the screen token.
     std::function<void(bool locked)> on_ui_lock;
+    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
     bool wake_on_keyboard_input = false;
 };
 

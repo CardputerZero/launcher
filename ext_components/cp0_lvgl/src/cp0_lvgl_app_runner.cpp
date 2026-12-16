@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "cp0_battery_sample_listener.hpp"
 #include "cp0_lvgl_app_runner.hpp"
 
 #include "cp0_runner_contract.hpp"
@@ -205,6 +206,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
         if (options.wake_on_keyboard_input)
             cp0_keyboard_queue_set_wake_callback(nullptr);
 #endif
+        cp0::battery::clear_sample_listener();
 
         bool teardown_failed = false;
         if (teardown && options.teardown) {
@@ -233,6 +235,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
 
     bool setup_attempted = false;
     try {
+        cp0::battery::set_sample_listener(options.on_battery_sample);
         if (options.after_lvgl_init)
             options.after_lvgl_init();
 

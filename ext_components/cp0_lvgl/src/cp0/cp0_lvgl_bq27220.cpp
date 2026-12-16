@@ -14,6 +14,7 @@
 #include "../cp0_battery_testable.hpp"
 #include "../cp0_callback_contract.hpp"
 #include "../cp0_battery_snapshot_cache.hpp"
+#include "../cp0_battery_sample_listener.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -181,6 +182,7 @@ private:
             }
             if (info.valid == 1) {
                 cache_.update(info);
+                cp0::battery::notify_sample_listener(info);
             }
 
             std::unique_lock<std::mutex> lock(worker_mutex_);
