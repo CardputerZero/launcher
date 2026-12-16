@@ -234,7 +234,7 @@ ensure_peripheral() {
     [ -w "$CONFIG_TXT" ] || die "cannot write $CONFIG_TXT"
     [ -f "$TRYBOOT_TXT" ] && [ ! -w "$TRYBOOT_TXT" ] && die "cannot write $TRYBOOT_TXT"
 
-    write_config_files peripheral_config_edit
+    write_config_files peripheral_config_edit || die "failed to update USB mode in boot config"
     return 10
 }
 
@@ -259,7 +259,7 @@ host_config_edit() {
 
 ensure_host() {
     if [ -w "$CONFIG_TXT" ] || [ -f "$TRYBOOT_TXT" ]; then
-        write_config_files host_config_edit
+        write_config_files host_config_edit || die "failed to restore USB host mode in boot config"
     fi
     # A reboot is needed while the controller is still in peripheral mode.
     peripheral_ready && return 10

@@ -835,13 +835,22 @@ static void test_guard_marker_reboots_instead_of_shutdown()
     assert(shutdown_calls == shutdown_before + 2);
 
     shutdown_warning();
-    guard_marker_line.clear();
+    guard_marker_line = "1";
     guard_boot_config_line.clear();
     set_battery(3);
     init_warning();
     advance(15000);
     assert(reboot_calls == reboot_before + 1);
     assert(shutdown_calls == shutdown_before + 3);
+
+    shutdown_warning();
+    guard_marker_line.clear();
+    guard_boot_config_line.clear();
+    set_battery(3);
+    init_warning();
+    advance(15000);
+    assert(reboot_calls == reboot_before + 1);
+    assert(shutdown_calls == shutdown_before + 4);
     shutdown_warning();
 }
 

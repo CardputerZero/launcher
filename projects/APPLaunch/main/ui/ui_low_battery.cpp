@@ -13,6 +13,7 @@
 #include "hal_lvgl_bsp.h"
 #include "lvgl/lvgl.h"
 
+#include <cstring>
 #include <set>
 #include <string>
 
@@ -330,12 +331,12 @@ bool guard_reboot_available()
     char marker[8] = {};
     if (cp0_file_read_first_line(kGuardMarkerPath, marker, sizeof(marker)) != 0)
         return false;
-    if (std::string(marker) != "1")
+    if (std::strcmp(marker, "1") != 0)
         return false;
     char boot_config[64] = {};
     if (cp0_file_read_first_line(kGuardBootConfigPath, boot_config, sizeof(boot_config)) != 0)
         return false;
-    return std::string(boot_config) == kGuardKernelLine;
+    return std::strcmp(boot_config, kGuardKernelLine) == 0;
 }
 
 void timer_cb(lv_timer_t *timer) noexcept

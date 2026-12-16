@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """cardputer-adb must keep config.txt and boot-guard tryboot.txt in sync."""
-from pathlib import Path
+
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "APPLaunch/adb/cardputer-adb").read_text()
@@ -59,9 +60,7 @@ def run_edit(work: Path, config_text: str, tryboot_text: str | None):
 
 with tempfile.TemporaryDirectory(prefix="cardputer-adb-test-") as tmp:
     work = Path(tmp)
-    tryboot_initial = INITIAL.replace(
-        "kernel=cardputerzero-guard.img", "kernel=kernel8.img"
-    )
+    tryboot_initial = INITIAL.replace("kernel=cardputerzero-guard.img", "kernel=kernel8.img")
     # Simulate the state after enable by capturing between ensure_peripheral and
     # ensure_host in one sourced shell. Run both phases separately instead, by
     # checking the combined final state below for restore and a direct enable
