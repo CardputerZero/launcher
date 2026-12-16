@@ -162,7 +162,7 @@ Different stopping points suggest different directions:
 | No `[BOOT] lv_init()` | Program did not execute or crashed very early | systemd, binary path, dynamic libraries, permissions |
 | Stops at `cp0_lvgl_init() starting` | Display/input/audio/hardware initialization stuck | framebuffer, evdev, audio device, hardware HAL |
 | `ui_init done` appears but screen is black | First-frame flush failed, backlight is 0, assets make objects invisible | framebuffer, backlight, asset paths |
-| Black after entering main loop | Page drawing issue or an external app holds the screen token | Logs, the token holder (`lsof`/`fuser`), external process |
+| Black after entering main loop | Page drawing issue or an external program holds the page UI lock (screen token) | `[UI_LOCK] page UI lock held by another program` in the log, the holder of `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` (`lsof`/`fuser`), external process |
 
 ### 3.3 Check Framebuffer and Backlight
 
@@ -193,7 +193,7 @@ When APPLaunch starts a non-terminal external app, it pauses its own LVGL timer 
 ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|Calculator|AppStore|my_app' | grep -v grep
 ```
 
-First try to terminate the external app process group gracefully, or hold ESC for about 3 seconds so `cp0_process_exec_blocking()` triggers SIGTERM.
+First try to terminate the external app process group gracefully, or hold ESC (built-in or external) for about 3 seconds so `cp0_process_exec_blocking()` triggers SIGTERM.
 
 ### 3.5 Use SDL2 to Narrow the Scope
 
@@ -304,7 +304,7 @@ Troubleshooting method:
 
 ### 5.4 External App Input Not Working
 
-After a non-terminal external app starts, APPLaunch calls `keyboard_pause()` to pause its own keyboard thread, but it does not EVIOCGRAB the device. Both the parent and child processes can read the same evdev device. If the external app has no input:
+After a non-terminal external app starts, APPLaunch calls `keyboard_pause()` to stop delivering keys to the Launcher; the keyboard thread keeps polling and handling hotplug, and APPLaunch does not EVIOCGRAB the device. Both the parent and child processes can read the same evdev device. If the external app has no input:
 
 - Confirm the external app reads the same `/dev/input/event*`.
 - Confirm the runtime user has permission to read that input device; the external app may be lowered from root to a normal user by default.
@@ -322,9 +322,9 @@ External apps usually fail to return because the child process does not exit, th
 1. Shows Loading.
 2. Sets `LVGL_RUN_FLAGE = 0`.
 3. Unbinds the LVGL input group.
-4. Calls `lv_timer_enable(false)` to pause the LVGL timer.
-5. Calls `cp0_process_exec_blocking(exec, keep_root)`; ESC state is exchanged through the atomic `cp0_esc_state_*` API.
-6. After the child process exits, re-enables the timer, binds the home input group, calls `launch_page_->show_home_screen()` to restore the home screen, and hides Loading.
+4. Calls `lv_timer_enable(false)` to pause the LVGL timer, then calls `launcher_ui_lock::instance().yield_for_external_app()` to yield the page UI lock (external apps do not use it).
+5. Calls `cp0_signal_process_api({"ExecBlocking", exec, keep_root})`; ESC state is exchanged through the atomic `cp0_esc_state_*` API.
+6. After the child process exits, re-enables the timer, binds the home input group, calls `launch_page_->show_home_screen()` to restore the home screen, hides Loading, then calls `reclaim_after_external_app()` and only calls `lv_refr_now()` when the page UI lock was reclaimed.
 
 ### 6.2 First Confirm Whether the Child Process Is Still Running
 
@@ -335,7 +335,7 @@ ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|my_app|sh -c' | grep -v grep
 If the child process is still running:
 
 - Let the app exit by itself.
-- Hold ESC for about 3 seconds.
+- Hold ESC (built-in or external) for about 3 seconds.
 - Check whether logs contain `[cp0] ESC held ... SIGTERM pgid ...`.
 
 ### 6.3 Long ESC Press Does Not Work

@@ -35,7 +35,6 @@
 
 static char s_data_dir[512] = ".";
 static char s_applications_dir[512] = "./applications";
-static char s_lock_file[512] = "/tmp/M5CardputerZero-APPLaunch_fcntl.lock";
 static char s_font_dir[512] = "./APPLaunch/share/font";
 static char s_font_regular[512] = "./APPLaunch/share/font/AlibabaPuHuiTi-3-55-Regular.ttf";
 static char s_font_mono[512] = "./APPLaunch/share/font/LiberationMono-Regular.ttf";
@@ -58,7 +57,6 @@ extern "C" void hal_paths_init(const char *exe_dir)
 
 extern "C" const char *hal_path_data_dir(void) { return s_data_dir; }
 extern "C" const char *hal_path_applications_dir(void) { return s_applications_dir; }
-extern "C" const char *hal_path_lock_file(void) { return s_lock_file; }
 extern "C" const char *hal_path_font_dir(void) { return s_font_dir; }
 extern "C" const char *hal_path_font_regular(void) { return s_font_regular; }
 extern "C" const char *hal_path_font_mono(void) { return s_font_mono; }
@@ -177,8 +175,6 @@ private:
             const char *home = std::getenv("HOME");
             return home && home[0] ? home : ".";
         }
-        if (file == "lock_file")
-            return hal_path_lock_file();
         if (file == "keyboard_device")
             return hal_path_keyboard_device() ? hal_path_keyboard_device() : "";
         if (file == "keyboard_map")

@@ -38,6 +38,8 @@ lv_obj_t *create_cli_help(lv_obj_t *parent)
                       "Supports two display modes: Fit to Width, which may be cramped on the "
                       "small screen, and Viewport, which lets you pan around a larger terminal "
                       "area.\n\n"
+                      "F1 (or fn + H): open / close this help\n"
+                      "Up / Down (or fn + F / X): scroll this help\n\n"
                       "fn + Z / C: move cursor left / right\n"
                       "fn + F / X: previous / next command\n"
                       "fn + K: move cursor to line start (Home)\n"

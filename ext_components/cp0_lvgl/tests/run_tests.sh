@@ -433,7 +433,8 @@ fi
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -I"$root/src" "$root/tests/test_sudo_prompt_key_policy.cpp" -o "$binary"
+    -I"$root/include" -I"$root/src" \
+    "$root/tests/test_sudo_prompt_key_policy.cpp" -o "$binary"
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
@@ -466,6 +467,12 @@ if [ "$(uname -s)" = "Linux" ]; then
         "$root/src/cp0/cp0_keyboard_keymap.c" \
         "$root/tests/test_keyboard_keymap.c" -lxkbcommon -o "$binary"
     "$binary"
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+        -I"$root/include" -I"$root/src/cp0" \
+        "$root/src/cp0/cp0_keyboard_keymap.c" \
+        "$root/tests/test_keyboard_device_policy.c" -lxkbcommon -o "$binary"
+    "$binary"
 fi
 
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pthread \
@@ -476,6 +483,16 @@ fi
     "$root/tests/test_keyboard_contract.c" -o "$binary"
 "$binary"
 
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/tests/test_keyboard_lvgl_key_policy.c" -o "$binary"
+"$binary"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/tests/test_keyboard_hotplug_policy.c" -o "$binary"
+"$binary"
+
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pthread -fsanitize=thread -g \
     -I"$root/include" "$root/src/cp0_esc_state.c" \
     "$root/tests/test_esc_state_tsan.c" -o "$binary"
@@ -483,9 +500,4 @@ TSAN_OPTIONS="halt_on_error=1" "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/include" "$root/tests/test_keyboard_input_context.cpp" -o "$binary"
-"$binary"
-
-"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -I"$root/src" "$root/src/cp0_ui_lock.cpp" \
-    "$root/tests/test_ui_lock.cpp" -o "$binary"
 "$binary"

@@ -12,8 +12,9 @@ APPLaunch process
 │   └── cp0_lvgl_run(options)
 │       ├── lv_init() / cp0_lvgl_init()
 │       ├── setup callback: launcher_ui::init() / ui_screensaver_init() (lock screen)
+│       ├── update_gate / before_sleep hooks: APPLaunch のページ UI ロック (launcher_ui_lock)
 │       ├── lv_timer_handler() + semaphore wait
-│       └── teardown callback: launcher_ui::deinit()
+│       └── teardown callback: launcher_ui_lock::instance().shutdown() + launcher_ui::deinit()
 └── launcher_ui::init()
     └── LauncherUiRuntime()
         ├── create_display()
@@ -48,15 +49,25 @@ APPLaunch process
 int main(void)
 {
     Cp0LvglRunOptions options;
+    options.wake_on_keyboard_input = true;
     options.setup = []() {
         launcher_ui::init();
         ui_screensaver_init();
         return true;
     };
-    options.teardown = []() { launcher_ui::deinit(); };
+    options.teardown = []() {
+        launcher_ui_lock::instance().shutdown();
+        launcher_ui::deinit();
+    };
+    launcher_ui_lock::instance().set_callback(
+        [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+    options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
+    options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
     return cp0_lvgl_run(std::move(options));
 }
 ```
+
+ページ UI ロック（スクリーントークン）は APPLaunch 専用で、`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（namespace `launcher_ui_lock`、デフォルトパス `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）に実装されます。`cp0_lvgl` は UI ロックも `lock_file` パスも実装せず、runner は中性的な `update_gate` / `before_sleep` フックだけを提供します。`cp0_lvgl` 上の他プログラム（AppStore、ZClaw、HelloWorld、LaunchWizard）はこれらを設定せず、UI ロックに触れません。
 
 ### 3.1 Initialization Phase
 
@@ -293,7 +304,9 @@ main()
 
 ## 8. External Application Foreground Handoff
 
-`Launch::launch_Exec()` は外部プロセスの実行前に `ui_screensaver_set_foreground(0)` でロック画面を解除・停止し、入力 group を解除し、LVGL timer を停止します。その後 `cp0_signal_process_api({"ExecBlocking", ...})` を呼び、終了後に timer、ホーム入力 group、ホーム screen を復元し、`ui_screensaver_set_foreground(1)` で自動ロックの待機時間を再計測します。フォアグラウンド切り替えはメインループの lock-file polling ではなく、この blocking 起動経路で完結します。
+`Launch::launch_Exec()` は外部プロセスの実行前に `ui_screensaver_set_foreground(0)` でロック画面を解除・停止し、入力 group を解除し、LVGL timer を停止してから、`launcher_ui_lock::instance().yield_for_external_app()` で APPLaunch のページ UI ロック（スクリーントークン）を手放します。外部アプリはページ UI ロックを使用しません。その後 `cp0_signal_process_api({"ExecBlocking", ...})` を呼び、終了後に timer、ホーム入力 group、ホーム screen を復元し、`reclaim_after_external_app()` でトークンを取り戻してから `lv_refr_now()` で再描画し、`ui_screensaver_set_foreground(1)` で自動ロックの待機時間を再計測します。トークンを取り戻せない場合は同期再描画をスキップし、runner の `update_gate` が次のイテレーションでループを一時停止します。
+
+ページ UI ロックは APPLaunch 専用の実装（`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`、namespace `launcher_ui_lock`、デフォルトパス `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）で、`cp0_lvgl` は UI ロックを実装しません。トークンを他プログラムが保持している間、`update_gate`（`PageUiLock::begin_frame()`）が false を返し、runner は保留入力を破棄して `LVGL_RUN_FLAGE=0` で次の wake まで眠ります。トークン解放は sleeping runner を起こさないため、次の wake まで一時停止が続く場合があります（C2 の注意点）。プロトコルの詳細はルート `AGENTS.md` の §6.1 を参照してください。
 
 ## 9. Notes
 

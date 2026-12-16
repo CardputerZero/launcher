@@ -66,7 +66,6 @@ private:
     void event_handler_init();
     static void static_lvgl_handler(lv_event_t *e) noexcept;
     static void static_owned_obj_delete_cb(lv_event_t *event) noexcept;
-    static uint32_t fzxc_to_lv_arrow(uint32_t key);
 
     void event_handler(lv_event_t *e);
     void detach_delete_callbacks();

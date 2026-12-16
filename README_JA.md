@@ -335,7 +335,7 @@ Jun 08 15:58:19 pi systemd[664]: Started APPLaunch.service - APPLaunch Service.
 export LV_LINUX_FBDEV_DEVICE=/dev/fb0
 ./dist/M5CardputerZero-APPLaunch
 
-# Specify the keyboard input device
+# 内蔵キーボードを指定。外付け USB / Bluetooth キーボードは自動検出されます
 export LV_LINUX_KEYBOARD_DEVICE=/dev/input/by-path/platform-3f804000.i2c-event
 ./dist/M5CardputerZero-APPLaunch
 ```

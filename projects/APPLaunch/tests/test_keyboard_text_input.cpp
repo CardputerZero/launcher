@@ -5,6 +5,7 @@
  */
 
 #include "../main/ui/keyboard_text_input.hpp"
+#include "../main/ui/model/keyboard_shortcut_policy.hpp"
 
 #include "input_keys.h"
 #include "keyboard_input.h"
@@ -33,6 +34,28 @@ int main()
     item.utf8[1] = '\0';
     assert(key_text(0, &item).empty());
 
+    item = {};
+    item.key_code = KEY_C;
+    item.utf8[0] = '\x03';
+    item.utf8[1] = '\0';
+    assert(key_text(KEY_C, &item).empty());
+
+    item = {};
+    item.key_code = KEY_C;
+    item.mods = KBD_MOD_CTRL;
+    assert(key_text(KEY_C, &item).empty());
+
+    item = {};
+    item.key_code = KEY_C;
+    item.mods = KBD_MOD_ALT;
+    assert(key_text(KEY_C, &item).empty());
+
+    item = {};
+    item.key_code = KEY_DELETE;
+    item.utf8[0] = '\x7f';
+    item.utf8[1] = '\0';
+    assert(key_text(KEY_DELETE, &item).empty());
+
     std::string buffer = "abc";
     assert(append_limited(buffer, "de", 5) && buffer == "abcde");
     assert(!append_limited(buffer, "f", 5));
@@ -42,4 +65,19 @@ int main()
     while (erase_last_codepoint(buffer)) {
     }
     assert(buffer.empty() && !erase_last_codepoint(buffer));
+
+    using launcher_ui::keyboard_shortcut::builtin_matches;
+    item = {};
+    item.key_code = KEY_R;
+    item.semantic_key = KEY_R;
+    item.builtin = true;
+    assert(builtin_matches(item, KEY_R));
+    assert(!builtin_matches(item, KEY_D));
+    item.builtin = false;
+    assert(!builtin_matches(item, KEY_R));
+    item.builtin = true;
+    item.key_code = KEY_D;
+    item.semantic_key = KEY_D;
+    assert(builtin_matches(item, KEY_D));
+    assert(!builtin_matches(item, KEY_R));
 }

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 decltype(cp0_signal_filesystem_api) cp0_signal_filesystem_api;
@@ -39,12 +40,22 @@ static void snapshot(const char *name)
     lv_draw_buf_destroy(buffer);
 }
 
-static void key(uint32_t code, int state = KBD_KEY_PRESSED)
+static void key(uint32_t code, int state = KBD_KEY_PRESSED, bool builtin = true,
+                uint32_t semantic = 0, const char *utf8 = nullptr)
 {
     key_item item{};
     item.key_code = code;
+    item.semantic_key = semantic;
     item.key_state = state;
+    item.builtin = builtin;
+    if (utf8) std::strcpy(item.utf8, utf8);
     lv_obj_send_event(lv_screen_active(), static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD), &item);
+}
+
+static void native_key(LvSettingBluetoothPage3 &page, uint32_t code)
+{
+    uint32_t key = code;
+    lv_obj_send_event(page.ComponensObj, LV_EVENT_KEY, &key);
 }
 
 int main()
@@ -127,6 +138,47 @@ int main()
         reset_done(0, {});
         drain();
         assert(page.discovery_active_ && page.powered_);
+
+        // External keyboard letters must not trigger destructive single-key shortcuts.
+        calls.clear();
+        page.mode_ = LvSettingBluetoothListMode::Scan;
+        key(KEY_R, KBD_KEY_PRESSED, false, KEY_R, "r");
+        key(KEY_D, KBD_KEY_PRESSED, false, KEY_D, "d");
+        key(KEY_B, KBD_KEY_PRESSED, false, KEY_B, "b");
+        drain();
+        assert(calls.empty());
+        assert(!page.reset_pending_ && page.discovery_active_);
+
+        // A pairing prompt owns printable keys, including the letter b.
+        page.mode_ = LvSettingBluetoothListMode::Connected;
+        bool replied = false;
+        LvSettingBluetoothPage3::AgentPromptRequest request;
+        request.method = "RequestPinCode";
+        request.device = "AA:BB:CC:DD:EE:FF";
+        request.reply = [&](bool, std::string) { replied = true; };
+        page.show_agent_prompt(request);
+        assert(page.agent_prompt_active_ && page.agent_input_textarea_);
+        key(KEY_B, KBD_KEY_PRESSED, false, KEY_B, "b");
+        assert(page.agent_input_ == "b");
+        assert(!page.reset_pending_ && calls.empty());
+        key(KEY_B, KBD_KEY_PRESSED, true, KEY_B, "b");
+        assert(page.agent_input_ == "bb");
+        assert(!page.reset_pending_ && calls.empty());
+        page.submit_agent_reply(false);
+        drain();
+        assert(replied && !page.agent_prompt_active_);
+
+        page.mode_ = LvSettingBluetoothListMode::Scan;
+        key(KEY_R, KBD_KEY_PRESSED, true, KEY_R, "r");
+        assert(page.suppress_next_navigation_key_);
+        native_key(page, LV_KEY_RIGHT);
+        assert(!page.suppress_next_navigation_key_);
+        key(KEY_R, KBD_KEY_RELEASED, true, KEY_R, "r");
+        assert(!page.suppress_next_navigation_key_);
+        key(KEY_R, KBD_KEY_REPEATED, true, KEY_R, "r");
+        assert(!page.suppress_next_navigation_key_);
+        native_key(page, LV_KEY_RIGHT);
+        assert(!page.suppress_next_navigation_key_);
     }
     lv_display_delete(display);
     lv_deinit();

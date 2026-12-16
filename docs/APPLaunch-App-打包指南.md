@@ -68,6 +68,7 @@ APPLaunch 使用类 XDG Desktop Entry 格式的 `.desktop` 文件来描述一个
 - `Terminal=false`（默认）：APPLaunch 通过 `fork` + `execlp` 直接启动外部程序，
   程序运行期间启动器暂停刷新；程序退出后自动返回主界面。
   长按 Home 键 5 秒可发送 `SIGINT`，再等待 3 秒未退出则发送 `SIGKILL`。
+  外部程序运行期间 APPLaunch 会释放自己的页面 UI 锁，退出后再取回；使用 `cp0_lvgl` 的程序不使用也不接触这个锁。不经过 `cp0_lvgl`、直接写 framebuffer 的外部程序必须自己按 `flock` 协议持有 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`。
 - `Terminal=true`：APPLaunch 在内置终端界面（UISTPage）中运行命令，
   支持键盘输入/输出显示。
 - `Sysplause=true`（默认，仅在 `Terminal=true` 时生效）：命令结束后显示

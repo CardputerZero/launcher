@@ -314,21 +314,24 @@ void UISTPage::event_cb(lv_event_t *event)
         return;
     }
     const bool help_key = key->key_code == KEY_HELP ||
+                          key->key_code == KEY_F1 ||
                           (key->key_code == KEY_H && (key->mods & KBD_MOD_FN) != 0);
     if (help_visible()) {
         if (key->key_state == KBD_KEY_PRESSED && (help_key || key->key_code == KEY_ESC))
             hide_help();
         else if (key->key_state) {
-            const bool up = key->key_code == KEY_UP || key->key_code == KEY_F ||
+            const bool up = key->key_code == KEY_UP ||
+                            (key->builtin && key->key_code == KEY_F) ||
                             key->semantic_key == KEY_UP;
-            const bool down = key->key_code == KEY_DOWN || key->key_code == KEY_X ||
+            const bool down = key->key_code == KEY_DOWN ||
+                              (key->builtin && key->key_code == KEY_X) ||
                               key->semantic_key == KEY_DOWN;
             if (up || down) scroll_help(up ? 1 : -1);
         }
         return;
     }
-    if (help_key && key->key_state == KBD_KEY_PRESSED) {
-        if (help_overlay_) show_help();
+    if (help_key && key->key_state == KBD_KEY_PRESSED && help_overlay_) {
+        show_help();
         return;
     }
     if (key->key_state && key->key_code == KEY_F6) {

@@ -26,7 +26,7 @@ static unsigned wake_count;
 static void wake_for_keyboard(void)
 {
     /* The runner must be woken even when LVGL_RUN_FLAGE made the queue drop
-     * the key: the paused runner re-checks the screen token on every wake. */
+     * the key: the paused runner re-checks its update gate on every wake. */
     ++wake_count;
 }
 

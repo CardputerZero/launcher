@@ -19,7 +19,7 @@ cp0_lvgl_file.cpp / sdl_lvgl_file.cpp
         +-- Audio: /usr/share/APPLaunch/share/audio/...
         +-- Fonts: /usr/share/APPLaunch/share/font/...
         +-- applications: /usr/share/APPLaunch/applications
-        +-- Special paths such as keyboard_device / keyboard_map / lock_file
+        +-- Special paths such as keyboard_device / keyboard_map
 ```
 
 ページ向けの共通ラッパー関数は `projects/APPLaunch/main/ui/ui_app_page.hpp` にあります。
@@ -88,7 +88,6 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `lock_file` | `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` |
 | `keyboard_device` | `/dev/input/by-path/platform-3f804000.i2c-event` |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
@@ -97,6 +96,10 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 | その他の文字列 | そのまま返す |
 
 現在のデバイス側画像ルールは `share/images/<file>` のような相対パスを返します。一方、音声とフォントは `/usr/share/APPLaunch/...` 配下の絶対パスを返します。ページコードでは既存の `img_path("xxx.png")` という慣例に従い、複数のルートディレクトリを混在させないでください。
+
+ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` では解決しません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）が定義します。`cp0_lvgl` は UI ロックを実装せず、`lock_file` 特殊パスも持ちません。
+
+`keyboard_device` は内蔵キーボードだけを指します。外付け USB / Bluetooth キーボードは udev が自動的に検出するため、設定は不要です。
 
 ### 3.2 SDL 実装 `sdl_lvgl_file.cpp`
 

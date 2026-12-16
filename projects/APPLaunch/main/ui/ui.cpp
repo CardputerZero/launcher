@@ -65,6 +65,10 @@ void deinit()
     home.reset();
 }
 
+// Called by APPLaunch's own page UI lock (main/ui/launcher_ui_lock.{hpp,cpp})
+// when another program takes (true) or releases (false) the screen token. This
+// UI lock is APPLaunch-only: programs built on cp0_lvgl never reach this code,
+// and external apps do not use the page UI lock.
 void set_external_ui_lock(bool locked)
 {
     if (locked == external_ui_locked) return;
