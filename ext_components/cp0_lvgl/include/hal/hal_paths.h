@@ -13,7 +13,6 @@ extern "C" {
 void        hal_paths_init(const char *exe_dir);
 const char *hal_path_data_dir(void);
 const char *hal_path_applications_dir(void);
-const char *hal_path_lock_file(void);
 const char *hal_path_font_dir(void);
 const char *hal_path_font_regular(void);
 const char *hal_path_font_mono(void);

@@ -41,6 +41,37 @@ static cp0_keyboard_input_lifecycle_t keyboard_lifecycle;
 static pthread_mutex_t keyboard_init_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int mouse_initialized;
 
+#if defined(EMU_HOST_SDL_KEYBOARD) && defined(__linux__)
+#include <dlfcn.h>
+
+static int host_screensaver_filter_key(const struct key_item *elm)
+{
+    typedef int (*filter_fn)(const struct key_item *);
+    static filter_fn filter;
+    static int looked_up;
+    if (!looked_up) {
+        looked_up = 1;
+        filter = (filter_fn)dlsym(RTLD_DEFAULT, "ui_screensaver_filter_key");
+        if (!filter)
+            fprintf(stderr, "cp0_lvgl: ui_screensaver_filter_key not found; lock screen filtering disabled\n");
+    }
+    return filter ? filter(elm) : 0;
+}
+
+static void host_global_hint_on_key(const struct key_item *elm)
+{
+    typedef void (*handler_fn)(const struct key_item *);
+    static handler_fn handler;
+    static int looked_up;
+    if (!looked_up) {
+        looked_up = 1;
+        handler = (handler_fn)dlsym(RTLD_DEFAULT, "ui_global_hint_on_key");
+        if (!handler)
+            fprintf(stderr, "cp0_lvgl: ui_global_hint_on_key not found; global shortcuts disabled\n");
+    }
+    if (handler) handler(elm);
+}
+#else
 __attribute__((weak)) int ui_screensaver_filter_key(const struct key_item *elm)
 {
     (void)elm;
@@ -51,6 +82,7 @@ __attribute__((weak)) void ui_global_hint_on_key(const struct key_item *elm)
 {
     (void)elm;
 }
+#endif
 
 static cp0_keyboard_key_handler_t global_key_handler;
 static cp0_keyboard_key_filter_t key_filter;
@@ -387,7 +419,9 @@ const char *kbd_state_name(int state)
 
 static void cp0_sdl_enqueue_key(const struct key_item *event)
 {
-    (void)cp0_keyboard_queue_push(event);
+    struct key_item item = *event;
+    item.builtin = true;
+    (void)cp0_keyboard_queue_push(&item);
 }
 
 int cp0_keyboard_inject(uint32_t key_code, int key_state, uint32_t mods)
@@ -401,6 +435,7 @@ int cp0_keyboard_inject(uint32_t key_code, int key_state, uint32_t mods)
     item.mods = mods;
     item.input_context = cp0_keyboard_get_input_context();
     item.semantic_key = cp0_keyboard_semantic_key(key_code, item.input_context);
+    item.builtin = true;
     const char *control = cp0_keyboard_control_utf8(key_code);
     if (control) snprintf(item.utf8, sizeof(item.utf8), "%s", control);
     snprintf(item.sym_name, sizeof(item.sym_name), "RPC_%u", key_code);
@@ -416,6 +451,7 @@ int cp0_keyboard_inject_text(const char *utf8)
         size_t length = 0;
         if (cp0_keyboard_utf8_decode_one(cursor, &item.codepoint, &length) != 0) return -1;
         item.key_state = KBD_KEY_RELEASED;
+        item.builtin = true;
         memcpy(item.utf8, cursor, length);
         snprintf(item.sym_name, sizeof(item.sym_name), "RPC_TEXT");
         if (cp0_keyboard_queue_push(&item) != 0) return -1;
@@ -434,6 +470,7 @@ static void cp0_sdl_fill_key_meta(cp0_sdl_keyboard_t *kbd, const SDL_KeyboardEve
     memset(&kbd->current, 0, sizeof(kbd->current));
     kbd->current_scancode = scancode;
     kbd->current.key_code = cp0_sdl_scancode_to_linux_key(scancode);
+    kbd->current.builtin = true;
     kbd->current.input_context = cp0_keyboard_get_input_context();
     kbd->current.semantic_key = cp0_keyboard_semantic_key(
         kbd->current.key_code, kbd->current.input_context);
@@ -463,6 +500,7 @@ static void cp0_sdl_set_text_key(cp0_sdl_keyboard_t *kbd, const char *utf8)
 {
     if (!kbd->current_valid) {
         memset(&kbd->current, 0, sizeof(kbd->current));
+        kbd->current.builtin = true;
         kbd->current.key_state = KBD_KEY_PRESSED;
         kbd->current_valid = true;
     }
@@ -515,7 +553,11 @@ static void cp0_sdl_keyboard_read(lv_indev_t *indev, lv_indev_data_t *data)
     if (elm) {
         const int intercept = lvgl_keypad_intercept;
 
+#if defined(EMU_HOST_SDL_KEYBOARD) && defined(__linux__)
+        int swallowed = host_screensaver_filter_key(elm);
+#else
         int swallowed = ui_screensaver_filter_key(elm);
+#endif
         if (!swallowed && key_filter)
             swallowed = key_filter(elm);
         if (!swallowed) {
@@ -526,7 +568,11 @@ static void cp0_sdl_keyboard_read(lv_indev_t *indev, lv_indev_data_t *data)
             if (global_key_handler)
                 global_key_handler(elm);
             else
+#if defined(EMU_HOST_SDL_KEYBOARD) && defined(__linux__)
+                host_global_hint_on_key(elm);
+#else
                 ui_global_hint_on_key(elm);
+#endif
 
             if (!intercept) {
                 const uint32_t semantic_key = elm->semantic_key

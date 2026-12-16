@@ -41,9 +41,9 @@ int cp0_keyboard_queue_push(const struct key_item *item)
     copy->flage = 0;
     if (copy->key_code == KEY_ESC) cp0_esc_state_write(copy->key_state);
     if (!LVGL_RUN_FLAGE) {
-        /* Another process owns the screen: drop the key, but still wake the
-         * runner so it can re-check the screen token. Without this wake the
-         * paused runner would only notice a released screen on some other
+        /* The runner is paused (its update_gate is closed): drop the key, but
+         * still wake the runner so it can re-check the gate. Without this wake
+         * a paused runner would only notice a reopened gate on some other
          * event, and keyboard-only devices would stay paused. */
         free(copy);
         pthread_mutex_lock(&keyboard_mutex);

@@ -24,7 +24,8 @@ git status --short
 | Settings メニューを変更 | `projects/APPLaunch/main/ui/page_app/ui_app_setup.hpp` | `menu_init()` に `MenuItem`/`SubItem` を追加 | SETTING ページに入りテスト |
 | 設定保存ロジックを変更 | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_config.cpp` | 現在は `/var/lib/applaunch/settings` に保存、最大 32 エントリ | settings ファイルを確認 |
 | アセットパスルールを変更 | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_file.cpp`, `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_file.cpp` | デバイスと SDL2 の整合性を考慮 | SDL2 とデバイスの両方でアセット確認 |
-| 外部アプリ起動/復帰を変更 | `projects/APPLaunch/main/ui/launch.cpp`, `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_process.cpp` | `launch_Exec()`, `cp0_process_exec_blocking()` | 外部アプリ起動、ESC で戻る |
+| 外部アプリ起動/復帰を変更 | `projects/APPLaunch/main/ui/launch.cpp`, `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_process.cpp` | `launch_Exec()`（C1: `yield_for_external_app()` / `reclaim_after_external_app()`）、`cp0_signal_process_api({"ExecBlocking", ...})` | 外部アプリ起動、ESC で戻る。`ExecBlocking` 中に launcher がページ UI ロックを保持しないこと |
+| ページ UI ロック/スクリーントークンを変更 | `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`, `projects/APPLaunch/main/src/main.cpp` | `ScreenToken`, `PageUiLock`, `update_gate` / `before_sleep` フック。`cp0_lvgl` は UI ロックを実装しない | 外部プログラムの持鎖/解放、`ExecBlocking` 中に launcher が持鎖しないこと |
 | ターミナルアプリを変更 | `projects/APPLaunch/main/ui/page_app/ui_app_st.hpp`, `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_pty.cpp` | PTY、コマンド実行、入出力 | `Terminal=true` アプリで確認 |
 | 入力マッピングを変更 | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c`, `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` | デバイスと SDL2 の入力差分 | `evtest` + SDL2 keyboard |
 | 起動フローを変更 | `projects/APPLaunch/main/src/main.cpp` | `lv_init()`、`cp0_lvgl_init()`、`ui_init()`、main loop | `[BOOT]` ログを確認 |
@@ -88,7 +89,7 @@ constexpr BuiltinAppRegistration BUILTIN_APPS[] = {
 | Directory watching | `Launch::inotify_init_watch()`, `app_dir_watch_cb()` | アプリケーション変更を監視し、動的アプリリストを更新 |
 | Dynamic refresh | `Launch::applications_reload()` | 固定アプリを保持し、動的アプリを削除してから再スキャン |
 | Terminal launch | `Launch::launch_Exec_in_terminal()` | `UISTPage` を作成してコマンドを実行 |
-| Non-terminal launch | `Launch::launch_Exec()` | LVGL を一時停止し、`cp0_process_exec_blocking()` を呼ぶ |
+| Non-terminal launch | `Launch::launch_Exec()` | LVGL を一時停止しページ UI ロックを手放して `cp0_signal_process_api({"ExecBlocking", ...})` を呼び、復帰後にロックを取り戻して再描画する |
 | Device-side process execution | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_process.cpp` | fork、権限降格、長押し ESC による終了、キーボード復元 |
 | PTY execution | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_pty.cpp` | ターミナルページのコマンド実行とユーザー選択 |
 

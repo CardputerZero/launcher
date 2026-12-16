@@ -26,7 +26,9 @@ The main APPLaunch entry point is `projects/APPLaunch/main/src/main.cpp`. It
 creates `Cp0LvglRunOptions`, applies the backlight setting through the shared
 signal API, restores working backlight brightness, initializes `launcher_ui`
 and the lock screen through `ui_screensaver_init()`, and delegates the
-main loop and teardown to `cp0_lvgl_run()`.
+main loop and teardown to `cp0_lvgl_run()`. It also wires APPLaunch's own page
+UI lock (`main/ui/launcher_ui_lock.{hpp,cpp}`) to the runner's neutral
+`update_gate` / `before_sleep` hooks; `cp0_lvgl` itself implements no UI lock.
 
 The bouncing-image screensaver has been removed, but the lock screen remains.
 The legacy `ui_screensaver_*` API names now refer only to the lock screen.
@@ -39,7 +41,10 @@ sounds remain required assets; a per-user
 `{"lockscreen_wallpaper": "<path>"}` overrides the packaged wallpaper at startup
 and falls back to `lockscreen.png` when the entry is absent or unusable.
 External process handoff pauses lock-screen
-activity and restarts the idle interval on return; UI teardown calls
+activity and restarts the idle interval on return. `Launch::launch_Exec()`
+yields APPLaunch's page UI lock after `lv_timer_enable(false)` and before
+`ExecBlocking`, then reclaims it before repainting after the child exits (C1);
+external apps do not use the page UI lock. UI teardown calls
 `ui_screensaver_deinit()`.
 
 `projects/APPLaunch/main/SConstruct` compiles `main/src`, `main/ui`, and
@@ -62,6 +67,7 @@ services.
 | Platform layer | `ext_components/cp0_lvgl/src/cp0` for device services and `src/sdl` for SDL simulation |
 | Shared public contracts | `ext_components/cp0_lvgl/include`; implementation contracts are mainly `src/cp0_*_contract.*` |
 | Display/runtime runner | `cp0_lvgl_run()` in the cp0 LVGL runner sources |
+| Page UI lock | APPLaunch-only `launcher_ui_lock::ScreenToken` / `PageUiLock` in `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`, driven by the runner's neutral `update_gate` / `before_sleep` hooks; `cp0_lvgl` and the other programs built on it never touch the UI lock |
 | Input | Native LVGL key delivery plus the shared `LV_EVENT_KEYBOARD` event and `key_item` contract |
 | Launcher shell | `projects/APPLaunch/main/ui/launcher_ui_runtime.*`, `launch.*`, registry, desktop loader, and page models |
 | Settings | `projects/APPLaunch/main/ui/settings` with policy/model/page files and generated UI component data |
@@ -79,11 +85,33 @@ modifiers, Unicode, repeat state, shortcuts, and terminal/game input use
 `LV_EVENT_KEYBOARD` with `const struct key_item *`. The event is registered by
 the cp0 input backend and is delivered before the native LVGL path. Consumers
 must not treat the two event parameters as interchangeable or retain the
-dispatcher-owned `key_item` after the callback returns.
+dispatcher-owned `key_item` after the callback returns. Custom
+`LV_EVENT_KEYBOARD` confirm paths must accept both `KEY_ENTER` and
+`KEY_KPENTER`; `key_text()` ignores Ctrl/Alt combinations, bytes below 0x20
+and DEL, while other text paths that read `utf8` directly reject control
+characters but do not filter Alt.
+
+`key_item` carries `semantic_key` (context-normalized navigation) and `builtin`
+(true for the built-in keypad and for the emulator or injected events that
+stand in for it: SDL, the Windows/Web emulator and RPC injection). The device
+backend enumerates `ID_INPUT_KEYBOARD=1` external keyboards through udev and follows
+hotplug with a udev monitor; the built-in keypad is added explicitly. The
+TCA8418 custom key table, Fn state and F/X/Z/C navigation aliases apply only
+to the built-in keypad; external keyboards use the US xkbcommon mapping and
+keep their letters. On the native LVGL key path external keyboards deliver only
+explicitly mapped navigation/control keys; their letters, digits and
+punctuation return 0. PageUp/PageDown pass through unchanged for both.
+While APPLaunch runs a non-terminal external app, its keyboard
+thread keeps polling, discards keys, forwards ESC state to the external app
+runner, and still handles hotplug. Apps that embed `cp0_lvgl`, such as ZClaw,
+start their own keyboard backend and read external keyboards directly; they
+use the same built-in-only F/X/Z/C alias rule and accept F1 for Help. The
+Windows/Web emulator runtime sets `semantic_key` and `builtin` for its keys.
 
 The device and SDL implementations of this contract are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c`,
-`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`, and
+`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c`,
+`projects/CardputerZero-Emulator/src/cp0_web_runtime.cpp`, and
 `ext_components/cp0_lvgl/include/keyboard_input.h`.
 Event registration belongs to `src/cp0/cp0_lvgl_keyboard.c` on the device
 and `src/sdl/sdl_lvgl_keyboard.c` in simulation, before APPLaunch setup.

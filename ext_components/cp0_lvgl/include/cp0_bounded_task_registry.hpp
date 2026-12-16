@@ -25,6 +25,14 @@ public:
     template <typename Function>
     bool start(Function &&function)
     {
+#if defined(__EMSCRIPTEN__)
+        try {
+            function();
+        } catch (...) {
+            return false;
+        }
+        return true;
+#else
         reap_finished();
         auto finished = std::make_shared<std::atomic<bool>>(false);
         try {
@@ -44,6 +52,7 @@ public:
             return false;
         }
         return true;
+#endif
     }
 
     void reap_finished()

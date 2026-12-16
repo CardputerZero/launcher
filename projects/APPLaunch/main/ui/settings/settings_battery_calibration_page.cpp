@@ -32,6 +32,10 @@ public:
     ~BatteryRequestCoordinator() { shutdown(); }
     bool request(Arguments args, Completion completion) {
         if (!completion || !post_) return false;
+#if defined(__EMSCRIPTEN__)
+        (void)args;
+        return false;
+#else
         std::lock_guard<std::mutex> life(lifecycle_mutex_);
         std::thread previous; auto invocation = std::make_shared<Invocation>(); std::uint64_t generation;
         { std::lock_guard<std::mutex> lock(mutex_); if (shutting_down_ || pending_) return false; previous = std::move(worker_); pending_ = true; generation = ++next_generation_; active_generation_ = generation; active_invocation_ = invocation; }
@@ -53,6 +57,7 @@ public:
             });
         } catch (...) { std::lock_guard<std::mutex> lock(mutex_); pending_ = false; active_invocation_.reset(); return false; }
         return true;
+#endif
     }
     void cancel() { std::shared_ptr<Invocation> invocation; { std::lock_guard<std::mutex> lock(mutex_); if (!pending_) return; invocation = active_invocation_; } if (!invocation) return; { std::lock_guard<std::mutex> lock(invocation->mutex); invocation->cancelled = true; } invocation->condition.notify_all(); }
     void shutdown() { std::lock_guard<std::mutex> life(lifecycle_mutex_); std::thread current; { std::lock_guard<std::mutex> lock(mutex_); if (shutting_down_) return; shutting_down_ = true; alive_->store(false); current = std::move(worker_); } cancel(); if (current.joinable()) current.join(); std::lock_guard<std::mutex> lock(mutex_); pending_ = false; active_invocation_.reset(); }

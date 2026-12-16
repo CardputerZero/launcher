@@ -36,7 +36,8 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
-    std::function<void(bool locked)> on_ui_lock;
+    std::function<bool()> update_gate;
+    std::function<void()> before_sleep;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -44,7 +45,7 @@ void cp0_lvgl_wake();
 
 runner は 1 プロセスにつき成功する実行を 1 回だけ許可します。順序は `lv_init`、`after_lvgl_init`、`cp0_lvgl_init`、`after_resource_init`、`setup`、LVGL timer loop、`teardown`、サービス解放です。`setup` が false、例外、または display 作成失敗の場合は 1 を返します。`should_quit` が true になると終了し、`cp0_lvgl_wake()` は次の timer を待つ loop を起こします。
 
-画面トークン: 他のプログラムは `cp0_file_path("lock_file")`（デバイスと SDL では `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）で画面を取得します。プロトコルは 1 つだけです。**framebuffer に書き込む側が、画面を所有している間ずっとそのファイルの `flock(LOCK_EX)` を保持します**。例: `exec 9>>"$lock"; flock 9`（ブロッキング）または `flock -n 9`。保持プロセスが終了・クラッシュ・`SIGKILL`・OOM で死ぬとカーネルがロックを解放するため、書き込み側に後始末は不要で、runner は `/proc` も pid も読みません。runner は各更新の前に `flock(LOCK_EX | LOCK_NB)` を試し、取得できたときだけ `lv_timer_handler()` を呼び出して描画し、直後に解放します。したがって外部プログラムは更新と更新の間でいつでも画面を奪えます。他のプログラムが保持している間は LVGL timer を止め、入力の配信も止め、`LVGL_RUN_FLAGE = 0` にして次の wake（キーボードまたは `cp0_lvgl_wake()`）まで眠ります。デバイスバックエンドはポーリングを行いません。トークンが戻ると `LVGL_RUN_FLAGE = 1` にして画面全体を再描画します（眠っている間に外部プログラムが描画した可能性があるため）。無界の sleep から復帰した場合も同様に再描画します。遷移ごとに LVGL スレッドで `on_ui_lock(true/false)` を呼びます。ファイルの内容は判定に使いません（空で構いません）。トークンは inode に紐づくので、使用中にロックファイルを削除・再作成しないでください。ファイルを開けない場合や Windows/Web バックエンドでは、runner はトークンなしで描画を続け、UI を凍結しません。
+フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります（デバイスでは `wake_on_keyboard_input` があればキーボードまたは `cp0_lvgl_wake()` まで無期限に待ち、なければ 200 ms 後に再試行。SDL バックエンドは 100 ms 後に再試行）。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を要求します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
 
@@ -64,7 +65,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` は `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`lock_file`、`keyboard_device`、`keyboard_map`、`share/images/`、`share/audio/`、フォントなどの論理名を解決します。返される C 文字列はスレッドローカルキャッシュに属するため、長く保持する場合はコピーしてください。watcher handle はモジュール所有の非ゼロ値で、対応する start/poll/stop の組だけで使用します。
+`cp0_file_path_c` は `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`、`share/images/`、`share/audio/`、フォントなどの論理名を解決します。返される C 文字列はスレッドローカルキャッシュに属するため、長く保持する場合はコピーしてください。watcher handle はモジュール所有の非ゼロ値で、対応する start/poll/stop の組だけで使用します。
 
 ### ネットワークと Wi-Fi
 

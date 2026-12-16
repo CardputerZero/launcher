@@ -36,12 +36,7 @@
 <div id="status"><span class="spinner"></span> Loading...</div>
 <script>
   var Module = {
-    canvas: document.getElementById('canvas'),
-    onRuntimeInitialized: function() {
-      document.getElementById('status').textContent =
-        'Keyboard + mouse active. Click keys or type.';
-      document.getElementById('canvas').focus();
-    }
+    canvas: document.getElementById('canvas')
   };
 </script>
 {{{ SCRIPT }}}

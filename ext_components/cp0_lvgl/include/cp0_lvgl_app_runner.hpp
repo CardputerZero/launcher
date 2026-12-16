@@ -19,9 +19,22 @@ struct Cp0LvglRunOptions
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
-    // Called on the LVGL thread when an external process takes (true) or
-    // releases (false) the screen through the screen token.
-    std::function<void(bool locked)> on_ui_lock;
+    // Generic per-update gate, called on the LVGL thread at the top of each
+    // loop iteration and again after input dispatch before lv_timer_handler()
+    // (an input callback may block and change the gate state). Return true to
+    // dispatch input and run lv_timer_handler(); return false to skip this
+    // iteration (the runner sets LVGL_RUN_FLAGE = 0, clears pending input and
+    // sleeps until the next wake). When a paused gate reopens, the runner sets
+    // LVGL_RUN_FLAGE = 1 and requests a full repaint.
+    // cp0_lvgl implements no screen ownership / UI lock of its own: this hook
+    // is neutral, consumers that do not need it leave it empty, and only
+    // APPLaunch uses it to implement its own page UI lock. Other programs
+    // built on cp0_lvgl must not use it to lock the screen.
+    std::function<bool()> update_gate;
+    // Called on the LVGL thread right before the runner blocks waiting for
+    // the next event (after each update and before idle/paused waits). Lets an
+    // update_gate owner release its drawing resource before sleeping.
+    std::function<void()> before_sleep;
     bool wake_on_keyboard_input = false;
 };
 

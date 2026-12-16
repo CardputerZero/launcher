@@ -6,6 +6,7 @@
 
 #include "cp0_lvgl_app_runner.hpp"
 #include "sample_log.h"
+#include "ui/launcher_ui_lock.hpp"
 #include "ui/launcher_media_controls.h"
 #include "ui/ui.h"
 #include "ui/ui_screensaver.h"
@@ -49,7 +50,16 @@ int main(void)
         ui_screensaver_init();
         return true;
     };
-    options.teardown = []() { launcher_ui::deinit(); };
-    options.on_ui_lock = [](bool locked) { launcher_ui::set_external_ui_lock(locked); };
+    options.teardown = []() {
+        launcher_ui_lock::instance().shutdown();
+        launcher_ui::deinit();
+    };
+    // APPLaunch's page UI lock is implemented in launcher_ui_lock, not in the
+    // shared cp0_lvgl component. These are neutral runner frame hooks: other
+    // programs built on cp0_lvgl never set them and never touch the UI lock.
+    launcher_ui_lock::instance().set_callback(
+        [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+    options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
+    options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
     return cp0_lvgl_run(std::move(options));
 }

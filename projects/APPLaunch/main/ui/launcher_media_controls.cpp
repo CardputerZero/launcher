@@ -84,6 +84,16 @@ int read_mixer_volume()
  * happens, the last valid reading is used rather than leaving the cache empty.
  * The worker is joinable: launcher teardown joins it before the audio signal
  * is released, and the static destructor joins as a last resort. */
+#if defined(__EMSCRIPTEN__)
+class StartupVolumeCache
+{
+public:
+    void start() {}
+    void stop() {}
+};
+
+StartupVolumeCache g_startup_volume_cache;
+#else
 class StartupVolumeCache
 {
 public:
@@ -226,6 +236,7 @@ private:
 };
 
 StartupVolumeCache g_startup_volume_cache;
+#endif
 
 int read_config_int(const char *key, int fallback)
 {
@@ -285,8 +296,9 @@ bool read_mute()
     return muted;
 }
 
-int write_volume(int previous, int percent)
+int write_volume(int previous, int percent, bool *success = nullptr)
 {
+    if (success) *success = false;
     percent = LauncherMediaControlsModel::clamp_percent(percent);
     int written = -1;
     cp0_signal_audio_api({"VolumeWrite", std::to_string(percent)}, [&](int code, std::string data) {
@@ -300,6 +312,7 @@ int write_volume(int previous, int percent)
     }
     model.set_volume(written);
     g_cached_volume.store(written);
+    if (success) *success = true;
     return written;
 }
 
@@ -410,13 +423,15 @@ void update_cached_volume(int percent)
 
 int adjust_volume(int delta_percent)
 {
-    if (read_mute())
-        (void)toggle_mute();
     const int current = read_volume();
     const int base = setup_values::round_volume_percent(current);
     const int delta = delta_percent > 0 ? VOLUME_STEP_PERCENT
                                        : delta_percent < 0 ? -VOLUME_STEP_PERCENT : 0;
-    return write_volume(current, base + delta);
+    const bool was_muted = read_mute();
+    bool written         = false;
+    const int result     = write_volume(current, base + delta, &written);
+    if (written && was_muted) (void)toggle_mute();
+    return result;
 }
 
 int adjust_brightness(int delta_percent)

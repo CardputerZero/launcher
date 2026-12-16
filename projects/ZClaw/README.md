@@ -36,8 +36,10 @@ an API key.
 - `Shift+Enter` inserts a newline in the text editor.
 - `Tab` opens or closes ZClaw Settings.
 - Arrow keys navigate settings, scroll chat, move the text cursor, or select an
-  approval response. `Z`, `X`, `C`, and `F` also map to left, down, right, and
-  up outside the text editor.
+  approval response. On the built-in keyboard, `Z`, `X`, `C`, and `F` also map
+  to left, down, right, and up outside the text editor; on an external keyboard
+  those keys stay letters, so use the arrow keys.
+- `F1` or `Fn+H` opens and closes Help.
 - `Esc` or `Backspace` returns from settings; during an approval prompt it
   denies the request.
 - `Delete` removes the provider currently open in Provider Detail.

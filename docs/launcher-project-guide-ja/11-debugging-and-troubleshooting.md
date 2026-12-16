@@ -162,7 +162,7 @@ journalctl --user -u APPLaunch.service -b --no-pager | grep -Ei 'segfault|assert
 | No `[BOOT] lv_init()` | プログラムが実行されていない、または非常に早期にクラッシュ | systemd、バイナリパス、動的ライブラリ、権限 |
 | Stops at `cp0_lvgl_init() starting` | 表示/入力/音声/ハードウェア初期化で停止 | framebuffer、evdev、音声デバイス、hardware HAL |
 | `ui_init done` appears but screen is black | first-frame flush 失敗、バックライト 0、アセットによりオブジェクト不可視 | framebuffer、バックライト、アセットパス |
-| Black after entering main loop | ページ描画問題、または外部アプリが画面トークンを保持 | ログ、トークン保持者（`lsof`/`fuser`）、外部プロセス |
+| Black after entering main loop | ページ描画問題、または外部プログラムがページ UI ロック（スクリーントークン）を保持 | ログの `[UI_LOCK] page UI lock held by another program`、`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` の保持者（`lsof`/`fuser`）、外部プロセス |
 
 ### 3.3 Framebuffer とバックライトを確認
 
@@ -193,7 +193,7 @@ APPLaunch が非ターミナル外部アプリを起動すると、自身の LVG
 ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|Calculator|AppStore|my_app' | grep -v grep
 ```
 
-まず外部アプリのプロセスグループを丁寧に終了するか、ESC を約 3 秒押し続けて `cp0_process_exec_blocking()` の SIGTERM を発火させます。
+まず外部アプリのプロセスグループを丁寧に終了するか、内蔵または外付け ESC を約 3 秒押し続けて `cp0_process_exec_blocking()` の SIGTERM を発火させます。
 
 ### 3.5 SDL2 で範囲を絞る
 
@@ -304,7 +304,7 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 
 ### 5.4 外部アプリの入力が動かない
 
-非ターミナル外部アプリ起動後、APPLaunch は `keyboard_pause()` で自身のキーボードスレッドを一時停止しますが、デバイスを EVIOCGRAB はしません。親子両方のプロセスが同じ evdev デバイスを読めます。外部アプリに入力がない場合:
+非ターミナル外部アプリ起動後、APPLaunch は `keyboard_pause()` で Launcher へのキー配信を停止します。キーボードスレッドはポーリングと抜き差し処理を続け、デバイスを EVIOCGRAB はしません。親子両方のプロセスが同じ evdev デバイスを読めます。外部アプリに入力がない場合:
 
 - 外部アプリが同じ `/dev/input/event*` を読んでいるか確認します。
 - 実行時ユーザーにその入力デバイスを読む権限があるか確認します。外部アプリは既定で root から通常ユーザーへ下げられる場合があります。
@@ -322,9 +322,9 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 1. Loading を表示します。
 2. `LVGL_RUN_FLAGE = 0` を設定します。
 3. LVGL 入力グループを解除します。
-4. `lv_timer_enable(false)` で LVGL タイマーを一時停止します。
-5. `cp0_process_exec_blocking(exec, keep_root)` を呼びます。ESC 状態は原子的な `cp0_esc_state_*` API で受け渡します。
-6. 子プロセス終了後、タイマーを再有効化し、ホーム入力グループをバインドし、`launch_page_->show_home_screen()` でホーム画面を復元し、Loading を非表示にします。
+4. `lv_timer_enable(false)` で LVGL タイマーを一時停止し、続けて `launcher_ui_lock::instance().yield_for_external_app()` でページ UI ロックを手放します（外部アプリはこのロックを使用しません）。
+5. `cp0_signal_process_api({"ExecBlocking", exec, keep_root})` を呼びます。ESC 状態は原子的な `cp0_esc_state_*` API で受け渡します。
+6. 子プロセス終了後、タイマーを再有効化し、ホーム入力グループをバインドし、`launch_page_->show_home_screen()` でホーム画面を復元し、Loading を非表示にします。続けて `reclaim_after_external_app()` でページ UI ロックを取り戻し、成功した場合のみ `lv_refr_now()` で再描画します。
 
 ### 6.2 まず子プロセスがまだ実行中か確認
 
@@ -335,7 +335,7 @@ ps -eo pid,ppid,pgid,stat,cmd | grep -E 'APPLaunch|my_app|sh -c' | grep -v grep
 子プロセスがまだ動いている場合:
 
 - アプリ自身に終了させます。
-- ESC を約 3 秒押し続けます。
+- 内蔵または外付け ESC を約 3 秒押し続けます。
 - ログに `[cp0] ESC held ... SIGTERM pgid ...` が含まれるか確認します。
 
 ### 6.3 ESC 長押しが効かない

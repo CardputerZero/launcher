@@ -10,6 +10,7 @@
 #include "builtin_app_registry.hpp"
 #include "desktop_app_loader.hpp"
 #include "esc_hold_hint_controller.h"
+#include "launcher_ui_lock.hpp"
 #include "ui.h"
 #include "generated/page_app.h"
 #include "ui_launch_page.h"
@@ -163,6 +164,10 @@ void Launch::launch_Exec(const std::string &exec, bool keep_root)
     // active in the backend, but stop every Launcher timer/flush until the
     // child exits; drawing an LVGL toast here would overwrite the child UI.
     lv_timer_enable(false);
+    // C1: external apps do not use APPLaunch's page UI lock. Yield it for the
+    // whole ExecBlocking window so token-aware programs can take the screen;
+    // child apps built on cp0_lvgl never touch the UI lock at all.
+    launcher_ui_lock::instance().yield_for_external_app();
     int result = -1;
     try {
         cp0_signal_process_api(
@@ -177,8 +182,13 @@ void Launch::launch_Exec(const std::string &exec, bool keep_root)
     if (indev) lv_indev_set_group(indev, UILaunchPage::home_input_group());
     if (auto page = launch_page_.lock()) page->show_home_screen();
     ui_loading::hide();
-    lv_obj_invalidate(lv_screen_active());
-    lv_refr_now(disp);
+    // Take the page UI lock back before painting the restored launcher UI.
+    // If another program still owns the screen, skip this synchronous paint
+    // and let the runner's update_gate pause until the screen is returned.
+    if (launcher_ui_lock::instance().reclaim_after_external_app()) {
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(disp);
+    }
     LVGL_RUN_FLAGE = 1;
     ui_screensaver_set_foreground(1);
     launcher_media_controls::refresh_volume_cache();

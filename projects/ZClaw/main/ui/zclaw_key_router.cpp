@@ -9,22 +9,6 @@
 namespace zclaw {
 namespace {
 
-Key normalize_navigation_key(Key key)
-{
-    switch (key) {
-    case Key::Z:
-        return Key::Left;
-    case Key::X:
-        return Key::Down;
-    case Key::C:
-        return Key::Right;
-    case Key::F:
-        return Key::Up;
-    default:
-        return key;
-    }
-}
-
 KeyAction input_edit_action(const KeyEvent &event)
 {
     switch (event.key) {
@@ -69,7 +53,7 @@ KeyAction route_key(const KeyRouteContext &context, const KeyEvent &event)
         // and otherwise in the chat view.
         if (event.phase == KeyPhase::Repeated) {
             if (context.help_visible) {
-                switch (normalize_navigation_key(event.key)) {
+                switch (event.key) {
                 case Key::Up:
                     return {KeyActionType::ChatScrollUp, {}};
                 case Key::Down:
@@ -80,7 +64,7 @@ KeyAction route_key(const KeyRouteContext &context, const KeyEvent &event)
             }
             if (!context.approval_pending && !context.setup_retry_pending &&
                 !context.settings_open) {
-                switch (normalize_navigation_key(event.key)) {
+                switch (event.key) {
                 case Key::Up:
                     return {KeyActionType::ChatScrollUp, {}};
                 case Key::Down:
@@ -101,7 +85,7 @@ KeyAction route_key(const KeyRouteContext &context, const KeyEvent &event)
     if (context.help_visible) {
         if (event.key == Key::Escape || event.key == Key::Backspace)
             return {KeyActionType::ToggleHelp, {}};
-        switch (normalize_navigation_key(event.key)) {
+        switch (event.key) {
         case Key::Up:
             return {KeyActionType::ChatScrollUp, {}};
         case Key::Down:
@@ -130,7 +114,7 @@ KeyAction route_key(const KeyRouteContext &context, const KeyEvent &event)
         return {};
     }
 
-    const Key key = normalize_navigation_key(event.key);
+    const Key key = event.key;
     if (context.approval_pending) {
         switch (key) {
         case Key::Left:

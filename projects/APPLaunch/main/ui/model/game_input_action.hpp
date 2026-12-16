@@ -32,6 +32,7 @@ inline GameInputAction game_input_action(const key_item *item)
     case KEY_RIGHT: return GameInputAction::RIGHT;
     case KEY_SPACE: return GameInputAction::FIRE;
     case KEY_ENTER: return GameInputAction::CONFIRM;
+    case KEY_KPENTER: return GameInputAction::CONFIRM;
     case KEY_ESC: return GameInputAction::CANCEL;
     default: return GameInputAction::NONE;
     }

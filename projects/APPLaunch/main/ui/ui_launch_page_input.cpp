@@ -117,7 +117,7 @@ void UILaunchPage::handle_home_key(lv_event_t *event)
             break;
         }
     }
-    else if (code == KEY_ENTER)
+    else if (code == KEY_ENTER || code == KEY_KPENTER)
     {
         audio_play_enter();
         launch_selected_app();

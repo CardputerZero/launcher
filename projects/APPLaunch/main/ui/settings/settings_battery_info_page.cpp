@@ -48,6 +48,10 @@ public:
 
     bool request(Arguments arguments, Completion completion) {
         if (!completion || !post_) return false;
+#if defined(__EMSCRIPTEN__)
+        (void)arguments;
+        return false;
+#else
         std::lock_guard<std::mutex> life(lifecycle_mutex_);
         std::thread previous;
         auto invocation = std::make_shared<Invocation>();
@@ -109,6 +113,7 @@ public:
             return false;
         }
         return true;
+#endif
     }
     void cancel() {
         std::shared_ptr<Invocation> invocation;

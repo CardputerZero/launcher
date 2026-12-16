@@ -59,8 +59,10 @@ int main()
            GlobalHintAction::TAKE_SCREENSHOT);
     assert(policy.action_for({KEY_SYSRQ, "Print", false}) == GlobalHintAction::NONE);
 
-    assert(policy.action_for({KEY_F10, nullptr, true, false, false, false, true}) ==
+    assert(policy.action_for({KEY_F10, nullptr, true, false, false, false, true, true}) ==
            GlobalHintAction::RESET_LCD);
+    assert(policy.action_for({KEY_F10, nullptr, true, false, false, false, true, false}) ==
+           GlobalHintAction::NONE);
     assert(policy.action_for({KEY_F10, nullptr, true}) == GlobalHintAction::NONE);
     assert(policy.action_for({KEY_F10, nullptr, false, true, false, false, true}) ==
            GlobalHintAction::NONE);
