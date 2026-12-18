@@ -88,7 +88,7 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `keyboard_device` | 存在する内蔵候補の先頭: I2C `/dev/input/by-path/platform-3f804000.i2c-event`、次に SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`。環境変数で上書き可能、どちらも無い場合は従来の I2C パスへフォールバック |
+| `keyboard_device` | 拒否されていない内蔵候補のうち存在する先頭: I2C `/dev/input/by-path/platform-3f804000.i2c-event`、次に SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`。環境変数で上書き可能、候補が無い場合は従来の I2C パスへフォールバック |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
 | `*.wav` / `*.mp3` / `*.ogg` | `/usr/share/APPLaunch/share/audio/<file>` |
@@ -99,7 +99,7 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 
 ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` では解決しません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）が定義します。`cp0_lvgl` は UI ロックを実装せず、`lock_file` 特殊パスも持ちません。
 
-`keyboard_device` は内蔵キーボードだけを指します。空でない `APPLAUNCH_LINUX_KEYBOARD_DEVICE` が `LV_LINUX_KEYBOARD_DEVICE` より優先され、どちらも未設定なら存在する候補の先頭（I2C 優先、SPI フォールバック）を選びます。候補がまだ無い場合、`cp0_file_path("keyboard_device")` と外部アプリランナーは従来の I2C パスを返します。外付け USB / Bluetooth キーボードは既定で無効で、`external_keyboard`（Settings → Keyboard → External）を有効にした場合だけ udev で検出されます。
+`keyboard_device` は内蔵キーボードだけを指します。空でない `APPLAUNCH_LINUX_KEYBOARD_DEVICE` が `LV_LINUX_KEYBOARD_DEVICE` より優先され、どちらも未設定なら存在する候補の先頭（I2C 優先、SPI フォールバック）を選び、libinput がキーボードではないと判定した候補や追加できなかった候補はスキップします。候補がまだ無く拒否された候補も無い場合、`cp0_file_path("keyboard_device")` と外部アプリランナーは従来の I2C パスを返します。I2C が拒否された場合は拒否されていない最初の候補を返し、すべて拒否された場合は最初の候補を返します。外付け USB / Bluetooth キーボードは既定で無効で、`external_keyboard`（Settings → Keyboard → External）を有効にした場合だけ udev で検出されます。
 
 ### 3.2 SDL 実装 `sdl_lvgl_file.cpp`
 

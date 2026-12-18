@@ -57,10 +57,10 @@ void cp0_keyboard_device_reject_candidate(const char *path);
 /* Clear candidates recorded by cp0_keyboard_device_reject_candidate(). */
 void cp0_keyboard_device_clear_rejected_candidates(void);
 
-/* Like cp0_keyboard_device_resolve(), but returns the historical I2C candidate
- * when neither node exists so callers that must name a concrete path keep
- * their old error behavior. Rejected candidates are skipped while another
- * candidate remains. */
+/* Like cp0_keyboard_device_resolve(), but returns a candidate name when no node
+ * exists so callers that must name a concrete path keep their old error
+ * behavior: the historical I2C candidate normally, or the first non-rejected
+ * candidate when I2C was rejected, or the first candidate if all were rejected. */
 const char *cp0_keyboard_device_resolve_or_fallback(void);
 
 #ifdef __cplusplus
