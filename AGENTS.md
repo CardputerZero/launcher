@@ -98,7 +98,7 @@ file dist/M5CardputerZero-APPLaunch            # expect ARM aarch64
 # 3. Run tests after changing code (CI unit-tests runs all three suites)
 sh projects/APPLaunch/tests/run_tests.sh          # 57 C++ + 27 Python tests
 bash projects/APPLaunch/tests/low_battery_ui/run_tests.sh   # 1 LVGL UI .cpp (device + SDL backends)
-sh ext_components/cp0_lvgl/tests/run_tests.sh     # 85 C++ + 8 C (10 C after the keyboard-device split merges)
+sh ext_components/cp0_lvgl/tests/run_tests.sh     # 85 C++ + 8 C (11 C after the keyboard-device split merges)
 
 # 4. Build the .deb (**does not compile anything** — packages the existing dist/)
 python3 scripts/debian_packager.py
