@@ -88,7 +88,7 @@ Core rules:
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `keyboard_device` | `/dev/input/by-path/platform-3f804000.i2c-event` |
+| `keyboard_device` | First existing built-in candidate: I2C `/dev/input/by-path/platform-3f804000.i2c-event`, then SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`; environment override, otherwise historical I2C fallback |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
 | `*.wav` / `*.mp3` / `*.ogg` | `/usr/share/APPLaunch/share/audio/<file>` |
@@ -99,7 +99,7 @@ The current device-side image rule returns a relative path such as `share/images
 
 The page UI lock (screen token) path is not resolved through `cp0_file_path()`: it is defined by APPLaunch's own `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` (`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`). `cp0_lvgl` implements no UI lock and has no `lock_file` special path.
 
-`keyboard_device` names only the built-in keyboard; external USB/Bluetooth keyboards are off by default and are discovered through udev only after `external_keyboard` (Settings → Keyboard → External) is enabled.
+`keyboard_device` names only the built-in keyboard. A non-empty `APPLAUNCH_LINUX_KEYBOARD_DEVICE` wins over `LV_LINUX_KEYBOARD_DEVICE`; with neither set, the launcher picks the first existing candidate (I2C first, SPI fallback). If no candidate exists yet, `cp0_file_path("keyboard_device")` and the external-app runner keep returning the historical I2C path. External USB/Bluetooth keyboards are off by default and are discovered through udev only after `external_keyboard` (Settings → Keyboard → External) is enabled.
 
 ### 3.2 SDL Implementation `sdl_lvgl_file.cpp`
 
@@ -109,7 +109,7 @@ Special names are still kept under SDL:
 
 ```cpp
 if (file == "applications") return root_path + "/applications";
-if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-event";
+if (file == "keyboard_device") return hal_path_keyboard_device() ? hal_path_keyboard_device() : "";
 if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 ```
 

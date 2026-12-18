@@ -117,19 +117,18 @@ pthread_create(&keyboard_read_thread_id, NULL,
 cp0_create_lvgl_input_devices();
 ```
 
-キーボードデバイスのデフォルトは次の環境変数から取得されます。
+内蔵キーボードデバイスは次の順で解決します。
 
-```c
-const char *keyboard_device = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-```
-
-環境変数が空の場合、`keyboard_read_thread()` は次のデフォルトを使います。
+1. 空でない `APPLAUNCH_LINUX_KEYBOARD_DEVICE`。
+2. 空でない `LV_LINUX_KEYBOARD_DEVICE`。
+3. 存在する候補ノードの先頭（I2C 優先、SPI フォールバック）:
 
 ```text
 /dev/input/by-path/platform-3f804000.i2c-event
+/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
 ```
 
-このパスは `cp0_file_path("keyboard_device")` でも取得できます。
+空の環境変数は未設定として扱います。`cp0_file_path("keyboard_device")` と外部アプリランナーも同じ解決を使い、候補が無い場合は従来の I2C パスを返します。起動時にどちらの候補も無くても、スレッドは libinput をすぐ開始し（外付けキーボードが有効、または内蔵ノードの復旧が必要なときは udev monitor も開始）、2 秒ごとに候補を再確認して見つかった時点で内蔵ノードを追加します。`external_keyboard` が有効なら、内蔵ノードが無くても外付けキーボードは妨げられません。
 
 この設定が指すのは内蔵キーボードです。外付け USB / Bluetooth キーボードは既定で無効です。`external_keyboard` が存在しないか `0` のとき、キーボードスレッドは内蔵キーボードだけを開き、外付けキーボードの列挙も抜き差しイベントも受け付けません。Settings → Keyboard → External を有効にすると、約 0.5 秒以内に udev monitor を起動し、接続済みの外付けキーボードを列挙して以降の抜き差しも処理します。無効にすると外付けキーボードを外し、キューに残った外付けキーのイベントを破棄し、押しっぱなしのキー状態をリセットします。内蔵キーボードはこのスイッチの影響を受けません。初回起動の LaunchWizard もこのスイッチに従うため、Settings で有効にするまで外付けキーボードは無効です。SDL シミュレーターのホストキーボードはこのスイッチの対象外です。
 

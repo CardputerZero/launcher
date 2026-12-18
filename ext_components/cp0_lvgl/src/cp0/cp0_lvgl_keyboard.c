@@ -789,6 +789,21 @@ static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
     }
 }
 
+static bool kbd_mark_tracked_builtin(struct kbd_ctx *kc, const char *path)
+{
+    if (!kc || !path) return false;
+    char devnode[128];
+    canonicalize_devnode(path, devnode, sizeof(devnode));
+    if (devnode[0] == '\0') return false;
+    for (size_t i = 0; i < kc->device_count; ++i) {
+        if (strcmp(kc->devices[i].devnode, devnode) == 0) {
+            kc->devices[i].builtin = true;
+            return true;
+        }
+    }
+    return false;
+}
+
 static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *path,
                                                const char *udev_syspath,
                                                const char *udev_sysname, bool builtin)
@@ -1195,12 +1210,6 @@ static void disable_external_keyboard(void *context)
 /* ============================================================
  *  Thread main loop
  * ============================================================ */
-static int keyboard_device_wait_stop(void *ctx)
-{
-    (void)ctx;
-    return atomic_load_explicit(&keyboard_shutdown_requested, memory_order_acquire) ? 1 : 0;
-}
-
 void *keyboard_read_thread(void *argv) {
     char *device_path_arg = argv ? (char *)argv : NULL;
     const char *device_path = device_path_arg;
@@ -1211,28 +1220,16 @@ void *keyboard_read_thread(void *argv) {
     struct kbd_ctx kc = {0};
     kc.repeat_fd = -1;
     kc.external_enabled = cp0_external_keyboard_config_enabled() != 0;
+    bool builtin_added = false;
 
-    /* Neither an override nor an existing I2C/SPI node was available at
-     * init_input(): keep polling so a late-probed keyboard is still picked up. */
-    if (device_path == NULL) {
-        SLOGI("No keyboard device found; polling I2C/SPI every %u ms",
+    if (device_path != NULL) {
+        resolve_builtin_sysname(device_path, kc.builtin_sysname, sizeof(kc.builtin_sysname));
+        resolve_builtin_syspath_marker(
+            device_path, kc.builtin_syspath_marker, sizeof(kc.builtin_syspath_marker));
+    } else {
+        SLOGI("No keyboard device found at startup; retrying built-in every %u ms",
               (unsigned)CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS);
-        device_path = cp0_keyboard_device_wait(CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS,
-                                               keyboard_device_wait_stop, NULL);
-        if (device_path == NULL) goto out;
-        device_path_arg = strdup(device_path);
-        if (device_path_arg == NULL) {
-            perror("strdup keyboard_device");
-            goto out;
-        }
-        device_path = device_path_arg;
-        SLOGI("Keyboard device found after polling: %s", device_path);
-        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", device_path_arg, 1);
-        setenv("LV_LINUX_KEYBOARD_DEVICE", device_path_arg, 1);
     }
-    resolve_builtin_sysname(device_path, kc.builtin_sysname, sizeof(kc.builtin_sysname));
-    resolve_builtin_syspath_marker(
-        device_path, kc.builtin_syspath_marker, sizeof(kc.builtin_syspath_marker));
 
     /* ---------- 1. libinput path backend + libudev multi-seat discovery ---------- */
     kc.li = libinput_path_create_context(&interface, NULL);
@@ -1241,16 +1238,24 @@ void *keyboard_read_thread(void *argv) {
         goto out;
     }
 
-    /* Always add the built-in keypad (may live on seat1 without ID_INPUT_KEYBOARD). */
-    const enum kbd_add_result builtin_result =
-        kbd_add_device_path(&kc, device_path, NULL, NULL, true);
-    const bool builtin_added = builtin_result == KBD_ADD_OK;
-    if (!builtin_added) {
-        if (builtin_result == KBD_ADD_NOT_KEYBOARD)
-            fprintf(stderr, "%s is not a keyboard device\n", device_path);
-        else
-            fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
-                    device_path);
+    /* Always add the built-in keypad when one was resolved at startup (it may
+     * live on seat1 without ID_INPUT_KEYBOARD). A missing node is retried from
+     * the event loop so external hotplug is never blocked by it. */
+    if (device_path != NULL) {
+        const enum kbd_add_result builtin_result =
+            kbd_add_device_path(&kc, device_path, NULL, NULL, true);
+        builtin_added = builtin_result == KBD_ADD_OK;
+        if (!builtin_added) {
+            if (builtin_result == KBD_ADD_NOT_KEYBOARD)
+                fprintf(stderr, "%s is not a keyboard device\n", device_path);
+            else
+                fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
+                        device_path);
+            SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
+                  kc.external_enabled ? "external hotplug" : "builtin recovery");
+            fflush(stdout);
+        }
+    } else {
         SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
               kc.external_enabled ? "external hotplug" : "builtin recovery");
         fflush(stdout);
@@ -1288,6 +1293,7 @@ void *keyboard_read_thread(void *argv) {
     bool fatal = false;
     uint64_t next_config_check_ms =
         cp0_keyboard_next_config_check_ms(monotonic_ms());
+    uint64_t next_builtin_probe_ms = 0;
     while (!fatal && !atomic_load_explicit(&keyboard_shutdown_requested,
                                            memory_order_acquire)) {
         uint64_t now = monotonic_ms();
@@ -1302,6 +1308,49 @@ void *keyboard_read_thread(void *argv) {
                     &kc.external_enabled, enabled_now, enable_external_keyboard,
                     disable_external_keyboard, &control);
             if (transition != CP0_KEYBOARD_EXTERNAL_UNCHANGED) fflush(stdout);
+        }
+        if (device_path == NULL && now >= next_builtin_probe_ms) {
+            next_builtin_probe_ms = now + CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS;
+            const char *found = cp0_keyboard_device_resolve();
+            if (found != NULL) {
+                char *copy = strdup(found);
+                if (copy == NULL) {
+                    perror("strdup keyboard_device");
+                } else {
+                    device_path_arg = copy;
+                    device_path = copy;
+                    resolve_builtin_sysname(device_path, kc.builtin_sysname,
+                                            sizeof(kc.builtin_sysname));
+                    resolve_builtin_syspath_marker(device_path, kc.builtin_syspath_marker,
+                                                   sizeof(kc.builtin_syspath_marker));
+                    if (kbd_mark_tracked_builtin(&kc, device_path)) {
+                        builtin_added = true;
+                        SLOGI("[KBD] keyboard device already active: %s", device_path);
+                    } else {
+                        const enum kbd_add_result result =
+                            kbd_add_device_path(&kc, device_path, NULL, NULL, true);
+                        builtin_added = result == KBD_ADD_OK;
+                        if (builtin_added) {
+                            SLOGI("[KBD] keyboard device found after startup: %s", device_path);
+                        } else if (result == KBD_ADD_NOT_KEYBOARD) {
+                            fprintf(stderr, "%s is not a keyboard device\n", device_path);
+                        } else {
+                            fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
+                                    device_path);
+                        }
+                    }
+                    if (builtin_added && !kc.external_enabled) {
+                        if (mon) udev_monitor_unref(mon);
+                        mon = NULL;
+                        mon_fd = -1;
+                        udev_retry_at_ms = 0;
+                        kc.rescan_pending = false;
+                        kc.rescan_on_remove = false;
+                        kc.hotplug_retry_attempts = 0;
+                    }
+                    fflush(stdout);
+                }
+            }
         }
         if (kc.rescan_pending && now >= kc.rescan_at_ms) {
             kc.rescan_pending = false;

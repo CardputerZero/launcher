@@ -20,14 +20,6 @@ extern "C" {
  * a given board exposes only one of them. */
 const char *const *cp0_keyboard_device_candidates(size_t *count);
 
-/* Pure selection step: return the first candidate accepted by probe(), or the
- * first candidate when none is accepted (keeps the historical default so the
- * failure log still names a concrete path). probe == NULL probes the real
- * filesystem. Exposed so tests can inject a probe instead of depending on the
- * /dev contents of the build host. */
-const char *cp0_keyboard_device_pick(const char *const *candidates, size_t count,
-                                     int (*probe)(const char *path));
-
 /* Pure resolution step: a non-empty environment override wins over hardware
  * probing. `app_override` is APPLAUNCH_LINUX_KEYBOARD_DEVICE and `lv_override`
  * is LV_LINUX_KEYBOARD_DEVICE; the first non-empty one is returned verbatim.
@@ -49,23 +41,6 @@ const char *cp0_keyboard_device_resolve(void);
  * when neither node exists so callers that must name a concrete path keep
  * their old error behavior. */
 const char *cp0_keyboard_device_resolve_or_fallback(void);
-
-/* Poll cp0_keyboard_device_resolve_from() every interval_ms until a path is
- * available or should_stop(ctx) returns non-zero. Sleeps in short slices so
- * teardown stays responsive. interval_ms == 0 selects
- * CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS. Returns NULL when stopped. Exposed so
- * tests can inject overrides, a probe and a stop predicate. */
-const char *cp0_keyboard_device_wait_from(const char *app_override,
-                                          const char *lv_override,
-                                          int (*probe)(const char *path),
-                                          unsigned interval_ms,
-                                          int (*should_stop)(void *ctx),
-                                          void *ctx);
-
-/* Poll with the process environment and the real filesystem. */
-const char *cp0_keyboard_device_wait(unsigned interval_ms,
-                                     int (*should_stop)(void *ctx),
-                                     void *ctx);
 
 #ifdef __cplusplus
 }

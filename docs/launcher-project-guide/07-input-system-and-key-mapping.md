@@ -115,19 +115,18 @@ pthread_create(&keyboard_read_thread_id, NULL,
 cp0_create_lvgl_input_devices();
 ```
 
-The keyboard device defaults to:
+The built-in keyboard device is resolved in this order:
 
-```c
-const char *keyboard_device = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-```
-
-If the environment variable is empty, `keyboard_read_thread()` uses this default:
+1. A non-empty `APPLAUNCH_LINUX_KEYBOARD_DEVICE`.
+2. A non-empty `LV_LINUX_KEYBOARD_DEVICE`.
+3. The first existing candidate node, I2C first and SPI as fallback:
 
 ```text
 /dev/input/by-path/platform-3f804000.i2c-event
+/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
 ```
 
-This path can also be queried with `cp0_file_path("keyboard_device")`.
+Empty environment values count as unset. `cp0_file_path("keyboard_device")` and the external-app runner use the same resolution, and fall back to the historical I2C path when no candidate exists. If neither candidate exists at startup, the thread still starts libinput immediately (and the udev monitor when external keyboards are enabled or the built-in node needs recovery); it retries the candidates every 2 seconds and adds the built-in node when it appears, so a missing built-in node never blocks external keyboards when `external_keyboard` is enabled.
 
 This setting names the built-in keyboard. External USB/Bluetooth keyboards are off by default: when `external_keyboard` is absent or `0`, the keyboard thread opens only the built-in keypad, does not scan external keyboards, and ignores their hotplug events. Enabling Settings → Keyboard → External makes the thread start the udev monitor, enumerate already-connected keyboards, and accept later hotplug events within about 0.5 s; disabling it removes external keyboards, discards queued external key events, and resets their held-key state. The built-in keypad is never gated by this switch. The first-boot LaunchWizard also follows this switch, so external keyboards stay off there until enabled in Settings; the SDL simulator's host keyboard is independent of this switch.
 

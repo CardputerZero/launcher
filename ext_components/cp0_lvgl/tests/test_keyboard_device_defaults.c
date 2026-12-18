@@ -19,7 +19,6 @@
 #define OVERRIDE_KEYBOARD_DEVICE "/dev/input/test-keyboard-override"
 
 static const char *g_only_path;
-static int g_wait_probe_calls;
 
 static int probe_all(const char *path)
 {
@@ -36,26 +35,6 @@ static int probe_none(const char *path)
 static int probe_only(const char *path)
 {
     return g_only_path != NULL && strcmp(path, g_only_path) == 0;
-}
-
-static int probe_wait_until_spi(const char *path)
-{
-    ++g_wait_probe_calls;
-    if (g_wait_probe_calls <= 4) return 0;
-    return strcmp(path, SPI_KEYBOARD_DEVICE) == 0;
-}
-
-static int probe_wait_never(const char *path)
-{
-    (void)path;
-    ++g_wait_probe_calls;
-    return 0;
-}
-
-static int stop_immediately(void *ctx)
-{
-    (void)ctx;
-    return 1;
 }
 
 static int is_known_candidate(const char *const *candidates, size_t count, const char *path)
@@ -85,11 +64,23 @@ int main(void)
     assert(spi_index < count);
     assert(spi_index > 0);
 
-    assert(cp0_keyboard_device_pick(candidates, count, probe_all) == candidates[0]);
-    assert(cp0_keyboard_device_pick(candidates, count, probe_none) == candidates[0]);
+    /* No override: first existing candidate wins, or NULL when none exists so
+     * the keyboard thread can keep external hotplug running and retry later. */
+    assert(strcmp(cp0_keyboard_device_resolve_from(NULL, NULL, probe_all),
+                  I2C_KEYBOARD_DEVICE) == 0);
+    assert(cp0_keyboard_device_resolve_from(NULL, NULL, probe_none) == NULL);
 
     g_only_path = SPI_KEYBOARD_DEVICE;
-    assert(cp0_keyboard_device_pick(candidates, count, probe_only) == candidates[spi_index]);
+    assert(strcmp(cp0_keyboard_device_resolve_from(NULL, NULL, probe_only),
+                  SPI_KEYBOARD_DEVICE) == 0);
+
+    /* Late-probed node: the same resolver picks it up once the probe turns
+     * positive, without latching the earlier miss as an override. */
+    g_only_path = I2C_KEYBOARD_DEVICE;
+    assert(cp0_keyboard_device_resolve_from(NULL, NULL, probe_only) != NULL);
+    g_only_path = SPI_KEYBOARD_DEVICE;
+    assert(strcmp(cp0_keyboard_device_resolve_from(NULL, NULL, probe_only),
+                  candidates[spi_index]) == 0);
 
     /* Environment overrides win over probing; APPLAUNCH is checked before
      * LV_LINUX, and empty override strings count as unset. */
@@ -102,33 +93,15 @@ int main(void)
                   OVERRIDE_KEYBOARD_DEVICE) == 0);
     assert(strcmp(cp0_keyboard_device_resolve_from("", I2C_KEYBOARD_DEVICE, probe_none),
                   I2C_KEYBOARD_DEVICE) == 0);
-    assert(cp0_keyboard_device_resolve_from("", "", probe_all) == candidates[0]);
-    assert(cp0_keyboard_device_resolve_from("", NULL, probe_all) == candidates[0]);
+    assert(strcmp(cp0_keyboard_device_resolve_from("", "", probe_all), I2C_KEYBOARD_DEVICE) == 0);
+    assert(strcmp(cp0_keyboard_device_resolve_from("", NULL, probe_all), I2C_KEYBOARD_DEVICE) == 0);
     assert(cp0_keyboard_device_resolve_from("", "", probe_none) == NULL);
     assert(cp0_keyboard_device_resolve_from(NULL, NULL, probe_none) == NULL);
     g_only_path = SPI_KEYBOARD_DEVICE;
-    assert(cp0_keyboard_device_resolve_from(NULL, "", probe_only) == candidates[spi_index]);
-    assert(cp0_keyboard_device_resolve_from("", NULL, probe_only) == candidates[spi_index]);
-
-    /* Polling keeps probing I2C then SPI until a keyboard appears, and stops
-     * when teardown requests it. */
-    assert(CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS == 2000u);
-    g_wait_probe_calls = 0;
-    assert(cp0_keyboard_device_wait_from(NULL, NULL, probe_wait_until_spi, 1u, NULL, NULL) ==
-           candidates[spi_index]);
-    assert(g_wait_probe_calls == 6);
-
-    g_wait_probe_calls = 0;
-    assert(cp0_keyboard_device_wait_from(NULL, NULL, probe_wait_never, 1u, stop_immediately, NULL) ==
-           NULL);
-    assert(g_wait_probe_calls == 2);
-
-    g_wait_probe_calls = 0;
-    assert(strcmp(cp0_keyboard_device_wait_from(OVERRIDE_KEYBOARD_DEVICE, NULL, probe_wait_never,
-                                                CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS,
-                                                stop_immediately, NULL),
-                  OVERRIDE_KEYBOARD_DEVICE) == 0);
-    assert(g_wait_probe_calls == 0);
+    assert(strcmp(cp0_keyboard_device_resolve_from(NULL, "", probe_only),
+                  candidates[spi_index]) == 0);
+    assert(strcmp(cp0_keyboard_device_resolve_from("", NULL, probe_only),
+                  candidates[spi_index]) == 0);
 
     /* The process-wide resolver reads the same environment variables. */
     assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
@@ -144,9 +117,6 @@ int main(void)
     assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", OVERRIDE_KEYBOARD_DEVICE, 1) == 0);
     assert(strcmp(cp0_keyboard_device_resolve(), OVERRIDE_KEYBOARD_DEVICE) == 0);
     assert(strcmp(cp0_keyboard_device_resolve_or_fallback(), OVERRIDE_KEYBOARD_DEVICE) == 0);
-    assert(strcmp(cp0_keyboard_device_wait(CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS,
-                                           stop_immediately, NULL),
-                  OVERRIDE_KEYBOARD_DEVICE) == 0);
 
     assert(setenv("LV_LINUX_KEYBOARD_DEVICE", I2C_KEYBOARD_DEVICE, 1) == 0);
     assert(strcmp(cp0_keyboard_device_resolve(), OVERRIDE_KEYBOARD_DEVICE) == 0);

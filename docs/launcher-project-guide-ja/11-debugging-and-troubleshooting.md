@@ -80,13 +80,14 @@ ls -l /dev/input/event*
 sudo evtest
 ```
 
-コード内のデフォルトキーボードデバイス:
+コード内の内蔵キーボード候補（I2C 優先、SPI フォールバック）:
 
 ```text
 /dev/input/by-path/platform-3f804000.i2c-event
+/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
 ```
 
-環境変数で上書きできます。
+空でない環境変数で上書きできます（`APPLAUNCH_LINUX_KEYBOARD_DEVICE` が `LV_LINUX_KEYBOARD_DEVICE` より優先、空値は無視）:
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
@@ -274,10 +275,11 @@ find /usr/share/APPLaunch/share/font -maxdepth 1 -type f | sort
 
 ```bash
 ls -l /dev/input/by-path/platform-3f804000.i2c-event
-sudo evtest /dev/input/by-path/platform-3f804000.i2c-event
+ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
+sudo evtest <上に表示されたノード>
 ```
 
-デフォルトパスが存在しない場合、一時的に上書きします。
+内蔵ノードが無くても、外付け USB / Bluetooth キーボードは udev のホットプラグで動作します。特定のノードを強制する場合は一時的に上書きします。
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch

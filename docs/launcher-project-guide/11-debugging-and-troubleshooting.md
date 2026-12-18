@@ -80,13 +80,14 @@ ls -l /dev/input/event*
 sudo evtest
 ```
 
-Default keyboard device in code:
+Built-in keyboard candidates in code (I2C first, SPI fallback):
 
 ```text
 /dev/input/by-path/platform-3f804000.i2c-event
+/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
 ```
 
-Override it with an environment variable:
+Override with a non-empty environment variable (`APPLAUNCH_LINUX_KEYBOARD_DEVICE` wins over `LV_LINUX_KEYBOARD_DEVICE`; empty values are ignored):
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
@@ -274,10 +275,11 @@ When adding events to a built-in page, make sure the event is attached to the co
 
 ```bash
 ls -l /dev/input/by-path/platform-3f804000.i2c-event
-sudo evtest /dev/input/by-path/platform-3f804000.i2c-event
+ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
+sudo evtest <the node listed above>
 ```
 
-If the default path does not exist, temporarily override it:
+If no built-in node exists, external USB/Bluetooth keyboards still work through udev hotplug. To force a specific node, temporarily override it:
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
