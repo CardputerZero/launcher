@@ -66,6 +66,7 @@ static uint64_t monotonic_us(void);
 static pthread_t keyboard_read_thread_id;
 static cp0_keyboard_thread_lifecycle_t keyboard_thread_lifecycle = {0};
 static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
+static bool keyboard_device_explicit_override = false;
 #ifdef __linux__
 void keyboard_pause(void) {
     atomic_store_explicit(&keyboard_paused_flag, true, memory_order_release);
@@ -1220,6 +1221,7 @@ void *keyboard_read_thread(void *argv) {
     struct kbd_ctx kc = {0};
     kc.repeat_fd = -1;
     kc.external_enabled = cp0_external_keyboard_config_enabled() != 0;
+    const bool explicit_override = keyboard_device_explicit_override;
     bool builtin_added = false;
     char rejected_builtin_path[256] = "";
     char last_builtin_error_path[128] = "";
@@ -1248,15 +1250,22 @@ void *keyboard_read_thread(void *argv) {
             kbd_add_device_path(&kc, device_path, NULL, NULL, true);
         builtin_added = builtin_result == KBD_ADD_OK;
         if (!builtin_added) {
+            const char *failed_path = device_path;
             if (builtin_result == KBD_ADD_NOT_KEYBOARD)
-                fprintf(stderr, "%s is not a keyboard device\n", device_path);
+                fprintf(stderr, "%s is not a keyboard device\n", failed_path);
             else
                 fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
-                        device_path);
-            if (builtin_result != KBD_ADD_NOT_KEYBOARD) {
+                        failed_path);
+            snprintf(last_builtin_error_path, sizeof(last_builtin_error_path), "%s", failed_path);
+            if (!explicit_override) {
+                if (builtin_result == KBD_ADD_NOT_KEYBOARD)
+                    snprintf(rejected_builtin_path, sizeof(rejected_builtin_path), "%s",
+                             failed_path);
                 free(device_path_arg);
                 device_path_arg = NULL;
                 device_path = NULL;
+                unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+                unsetenv("LV_LINUX_KEYBOARD_DEVICE");
             }
             SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
                   kc.external_enabled ? "external hotplug" : "builtin recovery");
@@ -1318,9 +1327,15 @@ void *keyboard_read_thread(void *argv) {
         }
         if (device_path == NULL && now >= next_builtin_probe_ms) {
             next_builtin_probe_ms = now + CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS;
-            const char *found = rejected_builtin_path[0]
-                                    ? cp0_keyboard_device_resolve_excluding(rejected_builtin_path)
-                                    : cp0_keyboard_device_resolve();
+            const char *found;
+            if (explicit_override) {
+                found = cp0_keyboard_device_resolve();
+            } else if (rejected_builtin_path[0]) {
+                found = cp0_keyboard_device_resolve_from_excluding(
+                    NULL, NULL, rejected_builtin_path, NULL);
+            } else {
+                found = cp0_keyboard_device_resolve_from_excluding(NULL, NULL, NULL, NULL);
+            }
             if (found == NULL && rejected_builtin_path[0]) rejected_builtin_path[0] = '\0';
             if (found != NULL) {
                 char *copy = strdup(found);
@@ -1544,6 +1559,11 @@ void init_input(void)
     if (LV_EVENT_KEYBOARD == 0)
         LV_EVENT_KEYBOARD = lv_event_register_id();
 
+    const char *app_keyboard_override = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+    const char *lv_keyboard_override = getenv("LV_LINUX_KEYBOARD_DEVICE");
+    keyboard_device_explicit_override =
+        (app_keyboard_override && app_keyboard_override[0] != '\0') ||
+        (lv_keyboard_override && lv_keyboard_override[0] != '\0');
     const char *resolved_keyboard_device = cp0_keyboard_device_resolve();
     char *keyboard_device_arg = NULL;
     if (resolved_keyboard_device != NULL) {
