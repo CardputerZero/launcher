@@ -8,6 +8,7 @@
 #include "keyboard_input.h"
 #include "commount.h"
 #include "lvgl/lvgl.h"
+#include "lvgl/src/indev/lv_indev_private.h"
 #include "sdl_lvgl.h"
 #include "../cp0_keyboard_key_contract.h"
 #include "cp0_keyboard_navigation_contract.h"
@@ -397,9 +398,23 @@ volatile uint32_t LV_EVENT_KEYBOARD;
 
 void keyboard_pause(void) {}
 void keyboard_resume(void) {}
+static void cp0_sdl_reset_keyboard_indev_state(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
+         indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_read_cb(indev) != cp0_sdl_keyboard_read) continue;
+        indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
+        indev->keypad.last_key = 0;
+        indev->state = LV_INDEV_STATE_RELEASED;
+        indev->pr_timestamp = 0;
+        indev->long_pr_sent = 0;
+    }
+}
+
 void cp0_keyboard_discard_pending_events(void)
 {
     cp0_sdl_discard_pending_keyboard_events();
+    cp0_sdl_reset_keyboard_indev_state();
 }
 void *keyboard_read_thread(void *argv)
 {

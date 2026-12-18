@@ -292,8 +292,30 @@ int main(void)
     LVGL_RUN_FLAGE = 0;
     assert(cp0_keyboard_queue_push(&press) == 0);
     assert(cp0_esc_state_read() == 0);
-    cp0_keyboard_set_external_handover(false);
     LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_set_external_handover(false);
+    cp0_keyboard_queue_clear();
+
+    /* Repeats and release from an ESC held across a page takeover stay stale
+     * and must not arm the watchdog after the takeover ends. */
+    struct key_item repeat_item = press;
+    repeat_item.key_state = KBD_KEY_REPEATED;
+    assert(cp0_keyboard_queue_push(&repeat_item) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_esc_state_read() == 0);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_esc_state_read() == 0);
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC && item->key_state == KBD_KEY_PRESSED);
+    free(item);
+    assert(cp0_esc_state_read() == KBD_KEY_PRESSED);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC && item->key_state == KBD_KEY_RELEASED);
+    free(item);
+    assert(cp0_esc_state_read() == KBD_KEY_RELEASED);
     cp0_keyboard_queue_clear();
 
     /* clearing a held Shift or dropping its release must notify the terminal. */

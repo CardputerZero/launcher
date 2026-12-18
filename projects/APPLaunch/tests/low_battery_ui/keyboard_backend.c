@@ -19,3 +19,31 @@ void test_keyboard_read(lv_indev_t *indev, lv_indev_data_t *data)
     keypad_read(indev, data);
 #endif
 }
+
+#ifdef TEST_SDL_BACKEND
+lv_indev_t *test_sdl_keyboard_indev_create(void)
+{
+    cp0_sdl_keyboard_t *kbd = calloc(1, sizeof(*kbd));
+    if (kbd == NULL) return NULL;
+    lv_indev_t *indev = lv_indev_create();
+    if (indev == NULL) {
+        free(kbd);
+        return NULL;
+    }
+    lv_indev_set_type(indev, LV_INDEV_TYPE_KEYPAD);
+    lv_indev_set_read_cb(indev, cp0_sdl_keyboard_read);
+    lv_indev_set_driver_data(indev, kbd);
+    lv_indev_set_mode(indev, LV_INDEV_MODE_EVENT);
+    return indev;
+}
+
+void test_sdl_keyboard_indev_destroy(lv_indev_t *indev)
+{
+    if (indev == NULL) return;
+    void *kbd = lv_indev_get_driver_data(indev);
+    lv_indev_set_read_cb(indev, NULL);
+    lv_indev_set_driver_data(indev, NULL);
+    lv_indev_delete(indev);
+    free(kbd);
+}
+#endif

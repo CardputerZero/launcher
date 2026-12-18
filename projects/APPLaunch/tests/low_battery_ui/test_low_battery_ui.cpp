@@ -10,6 +10,10 @@
 #include "cp0_esc_state.h"
 
 extern "C" void test_keyboard_read(lv_indev_t *, lv_indev_data_t *);
+#ifdef TEST_SDL_BACKEND
+extern "C" lv_indev_t *test_sdl_keyboard_indev_create(void);
+extern "C" void test_sdl_keyboard_indev_destroy(lv_indev_t *);
+#endif
 
 /* ui_screensaver.cpp announces the idle TAB hold through the shared launcher
  * toast.  This harness renders no toast, so record the transitions instead of
@@ -1495,6 +1499,71 @@ static void test_wallpaper_override()
     wallpaper_exists_path.clear();
 }
 
+#ifdef TEST_SDL_BACKEND
+static int sdl_key_press_events;
+static int sdl_key_click_events;
+
+static void count_sdl_key_events(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) ++sdl_key_press_events;
+    if (code == LV_EVENT_CLICKED) ++sdl_key_click_events;
+}
+
+/* A key pressed before a page takeover is released while the launcher is
+ * paused; the next fresh press after resume must still reach the focused
+ * object once. */
+static void test_sdl_keyboard_handover_first_key()
+{
+    lv_obj_t *button = lv_button_create(lv_screen_active());
+    assert(button != nullptr);
+    lv_obj_add_event_cb(button, count_sdl_key_events, LV_EVENT_ALL, nullptr);
+    lv_group_t *group = lv_group_create();
+    assert(group != nullptr);
+    lv_group_add_obj(group, button);
+    lv_group_focus_obj(button);
+    lv_indev_t *indev = test_sdl_keyboard_indev_create();
+    assert(indev != nullptr);
+    lv_indev_set_group(indev, group);
+
+    cp0_keyboard_queue_clear();
+    sdl_key_press_events = 0;
+    sdl_key_click_events = 0;
+
+    key_item press{};
+    press.key_code = KEY_ENTER;
+    press.key_state = KBD_KEY_PRESSED;
+    press.builtin = true;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    lv_indev_read(indev);
+    assert(sdl_key_press_events == 1);
+
+    lv_indev_set_group(indev, nullptr);
+    LVGL_RUN_FLAGE = 0;
+    cp0_keyboard_queue_clear();
+    cp0_keyboard_discard_pending_events();
+    key_item release = press;
+    release.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    lv_indev_set_group(indev, group);
+    cp0_keyboard_queue_clear();
+    cp0_keyboard_discard_pending_events();
+    LVGL_RUN_FLAGE = 1;
+
+    const int before_next_press = sdl_key_press_events;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    lv_indev_read(indev);
+    assert(sdl_key_press_events == before_next_press + 1);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    lv_indev_read(indev);
+    cp0_keyboard_queue_clear();
+
+    test_sdl_keyboard_indev_destroy(indev);
+    lv_group_delete(group);
+    lv_obj_delete(button);
+}
+#endif
+
 int main()
 {
     using namespace launcher_battery_ui;
@@ -1699,6 +1768,9 @@ int main()
     ui_screensaver_deinit();
     test_wallpaper_override();
     cp0_keyboard_set_key_filter(nullptr);
+#ifdef TEST_SDL_BACKEND
+    test_sdl_keyboard_handover_first_key();
+#endif
     lv_display_delete(display);
     lv_deinit();
     std::puts("Battery UI and keyboard dispatch checks passed");

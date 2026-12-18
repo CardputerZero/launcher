@@ -92,6 +92,20 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 目录 watcher 的句柄只可交给同一组 `start/poll/stop` 使用；`poll` 返回非负事件状态，非法或已停止句柄返回负值。`cp0_dir_list` 将目录项写入调用方数组并通过 `out_count` 返回数量。
 
+### 键盘输入
+
+`include/keyboard_input.h` 提供暂停、恢复和页面接管时共用的键盘队列接口：
+
+```c
+void cp0_keyboard_set_external_handover(bool active);
+bool cp0_keyboard_take_discarded_shift(void);
+void cp0_keyboard_discard_pending_events(void);
+```
+
+- `cp0_keyboard_set_external_handover(true)` 在页面交给外部程序时调用：复位 ESC 看门狗状态，并抑制接管期间及接管前已按住 ESC 的重复/松开事件继续更新它；`false` 恢复页面后，新按下的 ESC 仍照常更新。显式启动外部应用时保持 `false`，自动化注入的 ESC 状态继续生效。
+- `cp0_keyboard_take_discarded_shift()` 读取并清除“暂停或清队列时丢弃了 Shift 按下/松开”的标志；返回 `true` 时调用方应清除终端的粘滞 Shift 状态。
+- `cp0_keyboard_discard_pending_events()` 丢弃平台窗口层排队的键盘/文本事件但保留窗口关闭/退出事件；SDL 后端同时清除 LVGL 键盘输入设备的按下状态，避免恢复后的第一次按键被当成持续按住。
+
 ### 网络和 Wi-Fi
 
 ```c

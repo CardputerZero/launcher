@@ -74,6 +74,20 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 `cp0_external_keyboard_config_enabled` reads the `external_keyboard` configuration key and returns `1` only for the exact value `"1"`; a missing key, invalid value, or configuration read failure returns `0` (off). When the configuration service is initialized, it returns the configured value. When no configuration service is initialized, a device build falls back to the desktop user's `~/.config/cardputerzero/config.json` and refreshes that cached file value about once per second, while an SDL build returns the default off value. The SDL keyboard backend does not consume this switch, so host keyboard input is unaffected.
 
+### Keyboard input
+
+`include/keyboard_input.h` provides the queue hooks shared by pause, resume and page takeovers:
+
+```c
+void cp0_keyboard_set_external_handover(bool active);
+bool cp0_keyboard_take_discarded_shift(void);
+void cp0_keyboard_discard_pending_events(void);
+```
+
+- `cp0_keyboard_set_external_handover(true)` is called when an external program takes the page: it resets the ESC watchdog state and suppresses ESC updates from repeats/release of a key held across the takeover; after `false` a fresh ESC press updates it normally again. An explicit external-app launch leaves it `false` so automation-injected ESC state still works.
+- `cp0_keyboard_take_discarded_shift()` returns and clears the note that a Shift press/release was discarded while paused or cleared; when it returns `true` the caller should clear its sticky Shift state.
+- `cp0_keyboard_discard_pending_events()` drops queued window-layer keyboard/text events while keeping window/quit events; the SDL backend also resets the LVGL keypad device state so the first fresh key after resume is not treated as a held repeat when its earlier release was dropped.
+
 ### Network and Wi-Fi
 
 ```c

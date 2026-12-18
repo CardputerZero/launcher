@@ -74,6 +74,20 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 `cp0_external_keyboard_config_enabled` は設定キー `external_keyboard` を読み、値が完全に `"1"` の場合だけ `1` を返します。キーがない場合、値が不正な場合、読み取りに失敗した場合は `0`（無効）を返します。設定サービスが初期化されている場合はその設定値を返します。初期化されていない場合、デバイスビルドはデスクトップユーザーの `~/.config/cardputerzero/config.json` にフォールバックし、そのキャッシュ値を約 1 秒ごとに更新します。SDL ビルドは既定の無効値を返します。SDL キーボード backend はこのスイッチを使わないため、ホストキーボードの入力には影響しません。
 
+### キーボード入力
+
+`include/keyboard_input.h` は一時停止・復帰・ページ引き継ぎで共有するキュー API を提供します：
+
+```c
+void cp0_keyboard_set_external_handover(bool active);
+bool cp0_keyboard_take_discarded_shift(void);
+void cp0_keyboard_discard_pending_events(void);
+```
+
+- `cp0_keyboard_set_external_handover(true)` は外部プログラムへページを引き渡すときに呼びます。ESC ウォッチドッグ状態をリセットし、引き継ぎ中および引き継ぎ前から押され続けている ESC のリピート・解放による更新を抑止します。`false` に戻した後も、新しく押した ESC は通常どおり更新されます。外部アプリを明示的に起動する経路では `false` のままにし、自動入力の ESC 状態更新を維持します。
+- `cp0_keyboard_take_discarded_shift()` は一時停止・キュー消去で Shift の押下/解放を破棄した記録を読み取ってクリアします。`true` を返した場合、呼び出し側は固定 Shift 状態を消してください。
+- `cp0_keyboard_discard_pending_events()` はウィンドウ層に残ったキーボード/テキストイベントを破棄し、ウィンドウ終了・終了イベントは残します。SDL バックエンドでは LVGL キーパッド入力デバイスの押下状態もリセットし、解放が失われた後の最初の新しいキーが連打として扱われないようにします。
+
 ### ネットワークと Wi-Fi
 
 `cp0_network_list`、`cp0_wifi_status_read`、`cp0_wifi_scan`、`cp0_wifi_connect`、`cp0_wifi_connect_hidden`、`cp0_wifi_profile_forget`、`cp0_wifi_profile_exists`、`cp0_wifi_disconnect_active`、`cp0_wifi_radio_enabled`、`cp0_wifi_radio_set_enabled` を提供します。scan は AP 数、または `CP0_WIFI_ERROR_INVALID=-1`、`RADIO_OFF=-2`、`AUTH=-3`、`NOT_FOUND=-4`、`IP_CONFIG=-5`、`SERVICE=-6`、`TIMEOUT=-7` を返します。`signal` は通常 RSSI dBm ですが、旧 backend は 0..100 の場合があります。
