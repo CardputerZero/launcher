@@ -104,6 +104,10 @@ enum scenario_id {
     SC_INIT_INPUT_ENV,
     SC_BUILTIN_RETRY_LOG_ONCE,
     SC_EXPLICIT_REMOVED_MISSING,
+    SC_EXPLICIT_MISSING_I2C,
+    SC_RETRY_LOG_CYCLE,
+    SC_RETRY_LOG_CYCLE_UDEV,
+    SC_OPEN_ERROR_REASON,
 };
 
 static int fake;
@@ -123,6 +127,8 @@ static const char *event4_device_syspath = SPI_DEVICE_SYSPATH;
 static const char *event5_device_syspath = USB5_DEVICE_SYSPATH;
 static bool event3_is_external;
 static bool event4_is_external;
+static bool fail_event3_add;
+static bool fail_event3_open;
 static bool fail_event3_not_keyboard;
 static bool scan_entry_available;
 
@@ -156,7 +162,6 @@ static uint32_t current_key_code;
 static enum libinput_key_state current_key_state;
 
 static bool fail_first_add;
-static bool fail_event3_add;
 static int first_fail_added_after_usb = -1;
 static int first_fail_attempts_after_usb = -1;
 static bool reject_candidate_at_probe;
@@ -315,6 +320,11 @@ struct libinput_device *libinput_path_add_device(struct libinput *libinput, cons
     (void)libinput;
     ++attempts;
     if (mock_access(path, F_OK) != 0) return NULL;
+    if (fail_event3_open && strcmp(path, "/dev/input/event3") == 0) {
+        (void)open_restricted("/definitely/missing/keyboard-node",
+                              O_RDONLY | O_NONBLOCK, NULL);
+        return NULL;
+    }
     if (fail_event3_add && strcmp(path, "/dev/input/event3") == 0) return NULL;
     if (fail_first_add && attempts == 1) {
         fail_first_add = false;
@@ -848,6 +858,7 @@ static int mock_poll(struct pollfd *fds, nfds_t nfds, int timeout)
             fds[0].revents = POLLIN;
             return 1;
         }
+        if (now_ms >= 200) record_monitor_before_shutdown();
         if (now_ms >= 300) atomic_store(&keyboard_shutdown_requested, true);
         break;
     case SC_EXPLICIT_CUSTOM_REPLUG:
@@ -883,19 +894,26 @@ static int mock_poll(struct pollfd *fds, nfds_t nfds, int timeout)
         break;
     case SC_CUSTOM_BYPATH_REPLUG:
         if (polls == 1) {
+            active_custom = false;
+            event4_present = false;
             event4_device_syspath = CUSTOM_REPLUG_DEVICE_SYSPATH;
             pending_li_event = LI_EVENT_REMOVE;
             fds[0].revents = POLLIN;
             return 1;
         }
-        if (polls == 4) {
+        if (polls == 5) {
+            active_custom = true;
+            event4_present = true;
+            event4_device_syspath = CUSTOM_REPLUG_DEVICE_SYSPATH;
+        }
+        if (polls == 22) {
             current_key_code = KEY_F;
             current_key_state = LIBINPUT_KEY_STATE_PRESSED;
             pending_li_event = LI_EVENT_KEY;
             fds[0].revents = POLLIN;
             return 1;
         }
-        if (now_ms >= 600) atomic_store(&keyboard_shutdown_requested, true);
+        if (now_ms >= 2400) atomic_store(&keyboard_shutdown_requested, true);
         break;
     case SC_INVALID_NODE_PATH:
         if (now_ms >= 2300) atomic_store(&keyboard_shutdown_requested, true);
@@ -916,6 +934,58 @@ static int mock_poll(struct pollfd *fds, nfds_t nfds, int timeout)
             fds[0].revents = POLLIN;
             return 1;
         }
+        if (now_ms >= 4500) atomic_store(&keyboard_shutdown_requested, true);
+        break;
+    case SC_EXPLICIT_MISSING_I2C:
+        if (polls == 2) {
+            event5_present = true;
+            event5_device_syspath = I2C_DEVICE_SYSPATH;
+        }
+        if (polls == 22) {
+            current_key_code = KEY_F;
+            current_key_state = LIBINPUT_KEY_STATE_PRESSED;
+            pending_li_event = LI_EVENT_KEY;
+            fds[0].revents = POLLIN;
+            return 1;
+        }
+        if (now_ms >= 2400) atomic_store(&keyboard_shutdown_requested, true);
+        break;
+    case SC_RETRY_LOG_CYCLE:
+        if (polls == 2) {
+            event3_present = true;
+            event3_device_syspath = I2C_DEVICE_SYSPATH;
+        }
+        if (polls == 22) {
+            event3_present = false;
+            event3_device_syspath = I2C_DEVICE_SYSPATH;
+            pending_li_event = LI_EVENT_REMOVE;
+            fds[0].revents = POLLIN;
+            return 1;
+        }
+        if (now_ms >= 2400) atomic_store(&keyboard_shutdown_requested, true);
+        break;
+    case SC_RETRY_LOG_CYCLE_UDEV:
+        if (polls == 2) {
+            active_i2c = true;
+            event3_present = true;
+            event3_device_syspath = I2C_DEVICE_SYSPATH;
+            send_udev_event("event3", "/dev/input/event3", I2C_EVENT_SYSPATH, 0);
+            if (nfds == 3) {
+                fds[2].revents = POLLIN;
+                return 1;
+            }
+        }
+        if (polls == 22) {
+            active_i2c = false;
+            event3_present = false;
+            event3_device_syspath = I2C_DEVICE_SYSPATH;
+            pending_li_event = LI_EVENT_REMOVE;
+            fds[0].revents = POLLIN;
+            return 1;
+        }
+        if (now_ms >= 2400) atomic_store(&keyboard_shutdown_requested, true);
+        break;
+    case SC_OPEN_ERROR_REASON:
         if (now_ms >= 300) atomic_store(&keyboard_shutdown_requested, true);
         break;
     }
@@ -951,6 +1021,10 @@ static const struct {
     {"init_input_env", SC_INIT_INPUT_ENV},
     {"builtin_retry_log_once", SC_BUILTIN_RETRY_LOG_ONCE},
     {"explicit_removed_missing", SC_EXPLICIT_REMOVED_MISSING},
+    {"explicit_missing_i2c", SC_EXPLICIT_MISSING_I2C},
+    {"retry_log_cycle", SC_RETRY_LOG_CYCLE},
+    {"retry_log_cycle_udev", SC_RETRY_LOG_CYCLE_UDEV},
+    {"open_error_reason", SC_OPEN_ERROR_REASON},
 };
 
 static bool select_scenario(const char *name)
@@ -1081,6 +1155,16 @@ static void test_init_input_env(void)
     assert(mock_thread_arg == NULL);
     assert(getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == NULL);
     assert(getenv("LV_LINUX_KEYBOARD_DEVICE") == NULL);
+
+    setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "", 1);
+    setenv("LV_LINUX_KEYBOARD_DEVICE", "", 1);
+    keyboard_thread_lifecycle = (cp0_keyboard_thread_lifecycle_t){0};
+    mock_thread_creates = 0;
+    init_input();
+    assert(mock_thread_creates == 1);
+    assert(mock_thread_arg == NULL);
+    assert(getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == NULL);
+    assert(getenv("LV_LINUX_KEYBOARD_DEVICE") == NULL);
 }
 
 int main(int argc, char **argv)
@@ -1188,6 +1272,13 @@ int main(int argc, char **argv)
     } else if (scenario == SC_CUSTOM_BYPATH_LATE || scenario == SC_CUSTOM_BYPATH_REPLUG) {
         active_custom = scenario == SC_CUSTOM_BYPATH_REPLUG;
         event4_present = active_custom;
+        event3_present = true;
+        active_i2c = true;
+        scan_entry_available = true;
+        udev_sysname = "event3";
+        udev_devnode = "/dev/input/event3";
+        udev_syspath = I2C_EVENT_SYSPATH;
+        udev_keyboard_property = 0;
         event4_device_syspath = CUSTOM_DEVICE_SYSPATH;
         setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", CUSTOM_BYPATH_PATH, 1);
         const char *resolved = cp0_keyboard_device_resolve();
@@ -1226,12 +1317,51 @@ int main(int argc, char **argv)
         const char *resolved = cp0_keyboard_device_resolve();
         assert(resolved != NULL && strcmp(resolved, "/dev/input/event3") == 0);
         arg = strdup(resolved);
+    } else if (scenario == SC_EXPLICIT_MISSING_I2C) {
+        event5_present = false;
+        event5_device_syspath = I2C_DEVICE_SYSPATH;
+        event3_present = true;
+        active_i2c = true;
+        scan_entry_available = true;
+        udev_sysname = "event3";
+        udev_devnode = "/dev/input/event3";
+        udev_syspath = I2C_EVENT_SYSPATH;
+        udev_keyboard_property = 0;
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/input/event5", 1);
+        const char *resolved = cp0_keyboard_device_resolve();
+        assert(resolved != NULL && strcmp(resolved, "/dev/input/event5") == 0);
+        arg = strdup(resolved);
+    } else if (scenario == SC_RETRY_LOG_CYCLE) {
+        event3_present = false;
+        event3_device_syspath = I2C_DEVICE_SYSPATH;
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/input/event3", 1);
+        const char *resolved = cp0_keyboard_device_resolve();
+        assert(resolved != NULL && strcmp(resolved, "/dev/input/event3") == 0);
+        arg = strdup(resolved);
+    } else if (scenario == SC_RETRY_LOG_CYCLE_UDEV) {
+        event3_present = false;
+        event3_device_syspath = I2C_DEVICE_SYSPATH;
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", I2C_KEYBOARD_PATH, 1);
+        const char *resolved = cp0_keyboard_device_resolve();
+        assert(resolved != NULL && strcmp(resolved, I2C_KEYBOARD_PATH) == 0);
+        arg = strdup(resolved);
+    } else if (scenario == SC_OPEN_ERROR_REASON) {
+        event3_present = true;
+        fail_event3_open = true;
+        event3_device_syspath = I2C_DEVICE_SYSPATH;
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/input/event3", 1);
+        const char *resolved = cp0_keyboard_device_resolve();
+        assert(resolved != NULL && strcmp(resolved, "/dev/input/event3") == 0);
+        arg = strdup(resolved);
     }
 
     int log_pipe[2] = {-1, -1};
     int saved_stdout = -1;
     const bool capture_stdout =
-        scenario == SC_BUILTIN_RETRY_LOG_ONCE || scenario == SC_EXPLICIT_REMOVED_MISSING;
+        scenario == SC_BUILTIN_RETRY_LOG_ONCE || scenario == SC_EXPLICIT_REMOVED_MISSING ||
+        scenario == SC_EXPLICIT_PASSIVE || scenario == SC_SPI_SCAN_ONLY ||
+        scenario == SC_RETRY_LOG_CYCLE || scenario == SC_RETRY_LOG_CYCLE_UDEV ||
+        scenario == SC_OPEN_ERROR_REASON;
     if (capture_stdout) {
         assert(pipe(log_pipe) == 0);
         saved_stdout = dup(STDOUT_FILENO);
@@ -1256,18 +1386,38 @@ int main(int argc, char **argv)
         close(log_pipe[0]);
         log_text[used] = '\0';
         int failed_lines = 0;
+        int mismatch_lines = 0;
         const char *cursor = log_text;
         while ((cursor = strstr(cursor, "failed to add")) != NULL) {
             ++failed_lines;
             cursor += strlen("failed to add");
         }
+        cursor = log_text;
+        while ((cursor = strstr(cursor, "does not match")) != NULL) {
+            ++mismatch_lines;
+            cursor += strlen("does not match");
+        }
         if (scenario == SC_BUILTIN_RETRY_LOG_ONCE) {
             assert(failed_lines == 1);
             assert(attempts >= 2);
-        } else {
+        } else if (scenario == SC_EXPLICIT_REMOVED_MISSING) {
             assert(failed_lines == 1);
-            assert(strstr(log_text, "does not match") == NULL);
+            assert(mismatch_lines == 0);
+            assert(strstr(log_text, "device node does not exist") != NULL);
             assert(attempts == 1);
+        } else if (scenario == SC_EXPLICIT_PASSIVE) {
+            assert(failed_lines == 0);
+            assert(mismatch_lines == 1);
+        } else if (scenario == SC_SPI_SCAN_ONLY) {
+            assert(strstr(log_text, "built-in: event4") != NULL);
+        } else if (scenario == SC_RETRY_LOG_CYCLE) {
+            assert(failed_lines == 2);
+        } else if (scenario == SC_RETRY_LOG_CYCLE_UDEV) {
+            assert(failed_lines == 2);
+        } else if (scenario == SC_OPEN_ERROR_REASON) {
+            assert(failed_lines == 1);
+            assert(strstr(log_text, "device node does not exist") != NULL);
+            assert(strstr(log_text, "root permissions") == NULL);
         }
     }
 
@@ -1396,6 +1546,7 @@ int main(int argc, char **argv)
         assert(attempts == 1);
         assert(added == 1);
         assert(external_added == 0);
+        assert(monitor_active_before_shutdown == 0);
         struct key_item *item = cp0_keyboard_queue_pop();
         assert(item != NULL);
         assert(item->key_code == KEY_F);
@@ -1417,6 +1568,8 @@ int main(int argc, char **argv)
     } else if (scenario == SC_CUSTOM_BYPATH_LATE) {
         assert(attempts == 1);
         assert(added == 1);
+        assert(added_path_count == 1);
+        assert(strstr(added_paths[0], "event4") != NULL);
         assert(add_time_ms == 2000);
         assert(external_added == 0);
         struct key_item *item = cp0_keyboard_queue_pop();
@@ -1429,6 +1582,9 @@ int main(int argc, char **argv)
     } else if (scenario == SC_CUSTOM_BYPATH_REPLUG) {
         assert(attempts == 2);
         assert(added == 2);
+        assert(added_path_count == 2);
+        assert(strstr(added_paths[0], "event4") != NULL);
+        assert(strstr(added_paths[1], "event4") != NULL);
         assert(external_added == 0);
         struct key_item *item = cp0_keyboard_queue_pop();
         assert(item != NULL);
@@ -1457,6 +1613,32 @@ int main(int argc, char **argv)
         assert(attempts == 1);
         assert(added == 1);
         assert(external_added == 0);
+    } else if (scenario == SC_EXPLICIT_MISSING_I2C) {
+        assert(attempts == 1);
+        assert(added == 1);
+        assert(added_path_count == 1);
+        assert(strstr(added_paths[0], "event5") != NULL);
+        assert(add_time_ms == 2000);
+        struct key_item *item = cp0_keyboard_queue_pop();
+        assert(item != NULL);
+        assert(item->key_code == KEY_F);
+        assert(item->builtin);
+        assert(item->semantic_key == KEY_UP);
+        free(item);
+        assert(cp0_keyboard_queue_pop() == NULL);
+    } else if (scenario == SC_RETRY_LOG_CYCLE) {
+        assert(attempts == 1);
+        assert(added == 1);
+        assert(external_added == 0);
+    } else if (scenario == SC_RETRY_LOG_CYCLE_UDEV) {
+        assert(attempts == 1);
+        assert(added == 1);
+        assert(external_added == 0);
+    } else if (scenario == SC_OPEN_ERROR_REASON) {
+        assert(attempts >= 1);
+        assert(added == 0);
+        assert(external_added == 0);
+        assert(cp0_keyboard_queue_pop() == NULL);
     }
     return 0;
 }

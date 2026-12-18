@@ -230,6 +230,7 @@ struct kbd_ctx {
     char                    builtin_failed_add_path[128];
     struct builtin_error_log *error_log;
     int                     last_open_errno;
+    bool                    explicit_override;
     bool                    builtin_identity_established;
     bool                    external_enabled;
     bool                    rescan_pending;
@@ -437,6 +438,13 @@ static bool device_path_is_default_candidate(const char *path)
     return false;
 }
 
+static bool env_has_explicit_keyboard_device(void)
+{
+    const char *app = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+    const char *lv = getenv("LV_LINUX_KEYBOARD_DEVICE");
+    return (app && app[0] != '\0') || (lv && lv[0] != '\0');
+}
+
 static bool builtin_syspath_matches_any_candidate(const char *syspath,
                                                   char *matched_marker,
                                                   size_t matched_marker_size)
@@ -467,7 +475,7 @@ static bool kbd_udev_is_builtin_candidate(const struct kbd_ctx *kc,
     if (cp0_keyboard_udev_is_builtin(sysname, syspath, kc->builtin_sysname,
                                      kc->builtin_syspath_marker))
         return true;
-    if (!kc->builtin_identity_established &&
+    if (!kc->explicit_override && !kc->builtin_identity_established &&
         builtin_syspath_matches_any_candidate(syspath, matched_marker,
                                               matched_marker_size))
         return true;
@@ -484,6 +492,8 @@ static bool device_node_is_character_device(const char *path)
     return true;
 #endif
 }
+
+static const char *builtin_add_failure_reason(int open_errno);
 
 static bool device_name_contains_tca8418(struct libinput_device *dev)
 {
@@ -994,8 +1004,15 @@ static enum kbd_add_result kbd_add_device_path_impl(struct kbd_ctx *kc, const ch
         kbd_forget_device(kc, kc->devices[existing].dev);
     }
 
-    if (access(devnode, F_OK) != 0) return KBD_ADD_FAILED;
-    if (!device_node_is_character_device(devnode)) return KBD_ADD_FAILED;
+    errno = 0;
+    if (access(devnode, F_OK) != 0) {
+        kc->last_open_errno = errno != 0 ? errno : ENOENT;
+        return KBD_ADD_FAILED;
+    }
+    if (!device_node_is_character_device(devnode)) {
+        kc->last_open_errno = ENODEV;
+        return KBD_ADD_FAILED;
+    }
 
     last_restricted_open_errno = 0;
     struct libinput_device *dev = libinput_path_add_device(kc->li, devnode);
@@ -1076,10 +1093,13 @@ static void handle_kbd_add_result(struct kbd_ctx *kc, enum kbd_add_result result
                          sizeof(kc->builtin_failed_add_path), "%s", devnode);
         }
         if (log_retry) {
+            const char *reason = builtin_add_failure_reason(kc->last_open_errno);
             if (kc->hotplug_retry_attempts <= CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
-                SLOGW("[KBD] failed to add %s; retrying in %u ms", devnode, delay_ms);
+                SLOGW("[KBD] failed to add %s: %s; retrying in %u ms",
+                      devnode, reason, delay_ms);
             else
-                SLOGW("[KBD] failed to add %s; retrying slowly in %u ms", devnode, delay_ms);
+                SLOGW("[KBD] failed to add %s: %s; retrying slowly in %u ms",
+                      devnode, reason, delay_ms);
         }
         schedule_hotplug_rescan(kc, delay_ms);
         fflush(stdout);
@@ -1426,6 +1446,14 @@ static bool builtin_failure_rejects_candidate(enum kbd_add_result result)
     return result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED;
 }
 
+static const char *builtin_add_failure_reason(int open_errno)
+{
+    if (open_errno == ENOENT) return "device node does not exist";
+    if (open_errno == ENODEV) return "not a character device";
+    if (open_errno != 0) return strerror(open_errno);
+    return "root permissions may be required";
+}
+
 static bool report_builtin_identity_mismatch(struct builtin_error_log *log, const char *path)
 {
     if (!builtin_error_log_should_report(log, path)) return false;
@@ -1441,10 +1469,8 @@ static bool report_builtin_add_failure(struct builtin_error_log *log, const char
         SLOGW("[KBD] %s is not a keyboard device", path);
     } else if (result == KBD_ADD_TABLE_FULL) {
         SLOGW("[KBD] failed to add %s: keyboard table full", path);
-    } else if (open_errno != 0) {
-        SLOGW("[KBD] failed to add %s: %s", path, strerror(open_errno));
     } else {
-        SLOGW("[KBD] failed to add %s (root permissions may be required)", path);
+        SLOGW("[KBD] failed to add %s: %s", path, builtin_add_failure_reason(open_errno));
     }
     return true;
 }
@@ -1478,6 +1504,7 @@ void *keyboard_read_thread(void *argv) {
     struct kbd_ctx kc = {0};
     kc.repeat_fd = -1;
     kc.external_enabled = cp0_external_keyboard_config_enabled() != 0;
+    kc.explicit_override = env_has_explicit_keyboard_device();
     bool builtin_added = false;
     struct builtin_error_log error_log = {0};
     kc.error_log = &error_log;

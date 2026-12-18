@@ -66,7 +66,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` は `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`、`share/images/`、`share/audio/`、フォントなどの論理名を解決します。返される C 文字列はスレッドローカルキャッシュに属するため、長く保持する場合はコピーしてください。watcher handle はモジュール所有の非ゼロ値で、対応する start/poll/stop の組だけで使用します。
+`cp0_file_path_c` は `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`、`share/images/`、`share/audio/`、フォントなどの論理名を解決します。返される C 文字列はスレッドローカルキャッシュに属するため、長く保持する場合はコピーしてください。`keyboard_device` は呼び出しごとに再解決され、返却ポインタは同じスレッドの次の検索で上書きされます。保持する必要がある場合は `std::string` へコピーしてください。watcher handle はモジュール所有の非ゼロ値で、対応する start/poll/stop の組だけで使用します。
 
 `cp0_external_keyboard_config_enabled` は設定キー `external_keyboard` を読み、値が完全に `"1"` の場合だけ `1` を返します。キーがない場合、値が不正な場合、読み取りに失敗した場合は `0`（無効）を返します。設定サービスが初期化されている場合はその設定値を返します。初期化されていない場合、デバイスビルドはデスクトップユーザーの `~/.config/cardputerzero/config.json` にフォールバックし、そのキャッシュ値を約 1 秒ごとに更新します。SDL ビルドは既定の無効値を返します。SDL キーボード backend はこのスイッチを使わないため、ホストキーボードの入力には影響しません。
 

@@ -502,7 +502,8 @@ if [ "$(uname -s)" = "Linux" ]; then
         spi_scan_only explicit_custom_replug custom_bypath_late \
         custom_bypath_replug invalid_node_path not_keyboard_fallback \
         init_input_env builtin_retry_log_once \
-        explicit_removed_missing; do
+        explicit_removed_missing explicit_missing_i2c retry_log_cycle \
+        retry_log_cycle_udev open_error_reason; do
         "$binary" "$scenario" >/dev/null
     done
 
