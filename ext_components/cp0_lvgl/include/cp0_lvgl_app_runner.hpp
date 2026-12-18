@@ -8,6 +8,7 @@
 
 #include "ui_app_page.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <utility>

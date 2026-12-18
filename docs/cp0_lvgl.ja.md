@@ -84,7 +84,7 @@ bool cp0_keyboard_take_discarded_shift(void);
 void cp0_keyboard_discard_pending_events(void);
 ```
 
-- `cp0_keyboard_set_external_handover(true)` は外部プログラムへページを引き渡すときに呼びます。ESC ウォッチドッグ状態をリセットし、引き継ぎ中および引き継ぎ前から押され続けている ESC のリピート・解放による更新を抑止します。`false` に戻した後も、新しく押した ESC は通常どおり更新されます。外部アプリを明示的に起動する経路では `false` のままにし、自動入力の ESC 状態更新を維持します。
+- `cp0_keyboard_set_external_handover(true)` は外部プログラムへページを引き渡すときに呼びます。ESC ウォッチドッグ状態をリセットし、引き継ぎ中および引き継ぎ前から押され続けている ESC のリピート・解放による更新を抑止します。`false` に戻しても runner がまだ `LVGL_RUN_FLAGE=1` を復元していない復帰直後の窓ではキーを抑止し続け、復帰後に新しく押した ESC は通常どおり更新されます。外部アプリを明示的に起動する経路では `false` のままにし、自動入力の ESC 状態更新を維持します。
 - `cp0_keyboard_take_discarded_shift()` は一時停止・キュー消去で Shift の押下/解放を破棄した記録を読み取ってクリアします。`true` を返した場合、呼び出し側は固定 Shift 状態を消してください。
 - `cp0_keyboard_discard_pending_events()` はウィンドウ層に残ったキーボード/テキストイベントを破棄し、ウィンドウ終了・終了イベントは残します。SDL バックエンドでは LVGL キーパッド入力デバイスの押下状態もリセットし、解放が失われた後の最初の新しいキーが連打として扱われないようにします。
 

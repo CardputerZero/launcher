@@ -52,6 +52,7 @@ static int brightness_config_raw = 128;
 static int backlight_suspends;
 static int backlight_restores;
 static bool fail_backlight_write;
+static bool fail_backlight_read;
 static std::string screensaver_timeout = "0";
 static std::string panel_sleep_time = "30";
 /* Power staging stubs for the deep-sleep stage and the page UI lock hand-over.
@@ -755,6 +756,65 @@ static void test_external_handover_working_backlight()
     assert(s_handover.backlight_raw == 128);
     ui_screensaver_external_handover_end();
     assert(backlight_raw == 128);
+}
+
+/* Restoring the hand-over snapshot must not depend on reading the hardware
+ * backlight: a failed read still restores the captured value, both awake and
+ * while keeping deep sleep blanked. */
+static void test_external_handover_backlight_read_failure()
+{
+    set_battery(80);
+    advance(3000);
+    assert(!visible());
+    reset_power_stage();
+    reset_backlight_counters(128);
+    screensaver_timeout = "0";
+    panel_sleep_time = "30";
+    assert(!ui_screensaver_is_active() && !s_model.active());
+
+    ui_screensaver_external_handover_begin();
+    assert(s_handover.active && s_handover.backlight_raw == 128);
+    backlight_raw = 200;
+    const int restores_before = backlight_restores;
+    fail_backlight_read = true;
+    ui_screensaver_external_handover_end();
+    fail_backlight_read = false;
+    assert(!s_handover.active && !s_deep_asleep && !lvgl_idle);
+    assert(backlight_raw == 128 && backlight_restores == restores_before + 1);
+
+    panel_sleep_time = "10";
+    reset_power_stage();
+    reset_backlight_counters(128);
+    enter_lockscreen();
+    hold_screen(10000);
+    ::timer_cb(s_timer);
+    assert(s_deep_asleep && lvgl_idle && panel_blanked == 1 && cpufreq_powersave == 1);
+    assert(backlight_raw == 0 && status_pause == 1 && status_led_suspended == 1);
+
+    const int suspends_before = backlight_suspends;
+    const int restores_before_deep = backlight_restores;
+    ui_screensaver_external_handover_begin();
+    assert(s_handover.active && s_handover.deep_asleep && s_handover.backlight_raw == 128);
+    panel_blanked = 0;
+    cpufreq_powersave = 0;
+    status_led_hw_off = 0;
+    backlight_raw = 200;
+    fail_backlight_read = true;
+    ui_screensaver_external_handover_end();
+    fail_backlight_read = false;
+    assert(!s_handover.active && s_deep_asleep && lvgl_idle);
+    assert(panel_blanked == 1 && cpufreq_powersave == 1);
+    assert(backlight_raw == 0 && backlight_suspends == suspends_before + 1);
+    assert(backlight_restores == restores_before_deep);
+    assert(status_pause == 1 && status_led_suspended == 1 && status_led_hw_off == 1);
+
+    key(KEY_ESC, KBD_KEY_PRESSED, true);
+    assert(!s_deep_asleep && !lvgl_idle && panel_blanked == 0);
+    assert(backlight_raw == 128 && status_pause == 0 && !status_led_suspended && !status_led_hw_off);
+    key(KEY_ESC, KBD_KEY_RELEASED, true);
+    unlock_screensaver_from_pending_unlock();
+    assert(!ui_screensaver_is_active() && backlight_raw == 128);
+    panel_sleep_time = "30";
 }
 
 
@@ -1620,7 +1680,11 @@ int main()
         if (command == "BacklightMax") {
             if (reply) reply(0, std::to_string(backlight_maximum));
         } else if (command == "BacklightRead") {
-            if (reply) reply(0, std::to_string(backlight_raw));
+            if (fail_backlight_read) {
+                if (reply) reply(-1, "backlight read failed");
+            } else if (reply) {
+                reply(0, std::to_string(backlight_raw));
+            }
         } else if (command == "BacklightWrite") {
             if (fail_backlight_write) {
                 if (reply) reply(-1, "backlight write failed");
@@ -1748,6 +1812,7 @@ int main()
     test_screensaver_black_is_independent_of_backlight();
     test_external_handover_awake_unlocked();
     test_external_handover_working_backlight();
+    test_external_handover_backlight_read_failure();
     test_external_handover_drops_stale_key_release();
     test_explicit_external_app_injected_escape_state();
     test_external_handover_cancels_pending_hold();

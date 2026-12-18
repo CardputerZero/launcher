@@ -327,6 +327,45 @@ int main(void)
     cp0_keyboard_queue_clear();
     assert(!cp0_keyboard_take_discarded_shift());
 
+    /* Handover end can run before the runner restores LVGL_RUN_FLAGE=1.
+     * Keys in that window must stay swallowed and must not arm ESC state. */
+    cp0_esc_state_reset();
+    LVGL_RUN_FLAGE = 0;
+    cp0_keyboard_set_external_handover(true);
+    cp0_keyboard_set_external_handover(false);
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    LVGL_RUN_FLAGE = 1;
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_esc_state_read() == 0);
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC && item->key_state == KBD_KEY_PRESSED);
+    free(item);
+    assert(cp0_esc_state_read() == KBD_KEY_PRESSED);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC && item->key_state == KBD_KEY_RELEASED);
+    free(item);
+    assert(cp0_esc_state_read() == KBD_KEY_RELEASED);
+    cp0_keyboard_queue_clear();
+
+    struct key_item held_shift_press = source;
+    held_shift_press.key_code = KEY_LEFTSHIFT;
+    held_shift_press.key_state = KBD_KEY_PRESSED;
+    LVGL_RUN_FLAGE = 1;
+    assert(cp0_keyboard_queue_push(&held_shift_press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_LEFTSHIFT && item->key_state == KBD_KEY_PRESSED);
+    free(item);
+    LVGL_RUN_FLAGE = 0;
+    cp0_keyboard_queue_clear();
+    assert(cp0_keyboard_take_discarded_shift());
+    assert(!cp0_keyboard_take_discarded_shift());
+    LVGL_RUN_FLAGE = 1;
+
     struct key_item shift_press = source;
     shift_press.key_code = KEY_LEFTSHIFT;
     shift_press.key_state = KBD_KEY_PRESSED;

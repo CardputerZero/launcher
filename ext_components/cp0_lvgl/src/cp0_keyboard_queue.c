@@ -24,6 +24,7 @@ static keyboard_tracked_state_t tracked_keys[2];
 static bool lost_shift_release;
 static bool external_handover_active;
 static bool handover_esc_stale;
+static bool handover_resume_pending;
 
 static void initialize_queue(void)
 {
@@ -97,9 +98,11 @@ int cp0_keyboard_queue_push(const struct key_item *item)
     bool drop = false;
     bool wake = false;
     pthread_mutex_lock(&keyboard_mutex);
+    if (LVGL_RUN_FLAGE) handover_resume_pending = false;
+    const bool handover_suppress = external_handover_active || handover_resume_pending;
     const int state = copy->key_state;
     const unsigned char builtin = copy->builtin ? 1 : 0;
-    if (copy->key_code == KEY_ESC && external_handover_active)
+    if (copy->key_code == KEY_ESC && handover_suppress)
         handover_esc_stale = true;
     if (!LVGL_RUN_FLAGE) {
         track_discarded_item(copy);
@@ -130,7 +133,7 @@ int cp0_keyboard_queue_push(const struct key_item *item)
         }
     }
     if (copy->key_code == KEY_ESC) {
-        if (external_handover_active) {
+        if (handover_suppress) {
             cp0_esc_state_reset();
             if (state == KBD_KEY_RELEASED) handover_esc_stale = false;
         } else if (drop && state != KBD_KEY_PRESSED && handover_esc_stale) {
@@ -181,7 +184,8 @@ void cp0_keyboard_queue_clear(void)
             if (!tracked_keys[builtin].held[code]) continue;
             tracked_keys[builtin].discard_release[code] = 1;
             if (is_shift_code(code)) lost_shift_release = true;
-            if (code == KEY_ESC && external_handover_active) handover_esc_stale = true;
+            if (code == KEY_ESC && (external_handover_active || handover_resume_pending))
+                handover_esc_stale = true;
         }
     }
     pthread_mutex_unlock(&keyboard_mutex);
@@ -219,8 +223,10 @@ void cp0_keyboard_set_external_handover(bool active)
 {
     cp0_keyboard_queue_init();
     pthread_mutex_lock(&keyboard_mutex);
+    const bool was_active = external_handover_active;
     external_handover_active = active;
     if (active) {
+        handover_resume_pending = false;
         cp0_esc_state_reset();
         handover_esc_stale = false;
         for (unsigned char builtin = 0; builtin < 2; ++builtin) {
@@ -228,6 +234,10 @@ void cp0_keyboard_set_external_handover(bool active)
             tracked_keys[builtin].discard_release[KEY_ESC] = 1;
             handover_esc_stale = true;
         }
+    } else if (!LVGL_RUN_FLAGE) {
+        if (was_active) handover_resume_pending = true;
+    } else {
+        handover_resume_pending = false;
     }
     pthread_mutex_unlock(&keyboard_mutex);
 }

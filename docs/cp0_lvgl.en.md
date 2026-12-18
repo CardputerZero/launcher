@@ -84,7 +84,7 @@ bool cp0_keyboard_take_discarded_shift(void);
 void cp0_keyboard_discard_pending_events(void);
 ```
 
-- `cp0_keyboard_set_external_handover(true)` is called when an external program takes the page: it resets the ESC watchdog state and suppresses ESC updates from repeats/release of a key held across the takeover; after `false` a fresh ESC press updates it normally again. An explicit external-app launch leaves it `false` so automation-injected ESC state still works.
+- `cp0_keyboard_set_external_handover(true)` is called when an external program takes the page: it resets the ESC watchdog state and suppresses ESC updates from repeats/release of a key held across the takeover; after `false`, if the runner has not yet restored `LVGL_RUN_FLAGE=1`, keys in that restore window remain suppressed, and once resumed a fresh ESC press updates it normally again. An explicit external-app launch leaves it `false` so automation-injected ESC state still works.
 - `cp0_keyboard_take_discarded_shift()` returns and clears the note that a Shift press/release was discarded while paused or cleared; when it returns `true` the caller should clear its sticky Shift state.
 - `cp0_keyboard_discard_pending_events()` drops queued window-layer keyboard/text events while keeping window/quit events; the SDL backend also resets the LVGL keypad device state so the first fresh key after resume is not treated as a held repeat when its earlier release was dropped.
 
