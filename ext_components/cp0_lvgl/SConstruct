@@ -35,7 +35,7 @@ if "CONFIG_CP0_LVGL_COMPONENT_ENABLED" in os.environ or "CONFIG_SIGSLOT_COMPONEN
     SRCS = []
     INCLUDE = [ADir('include')]
     PRIVATE_INCLUDE = []
-    REQUIREMENTS = ['lvgl_component', 'eventpp']
+    REQUIREMENTS = ['lvgl_component', 'eventpp', 'anyany']
     STATIC_LIB = []
     DYNAMIC_LIB = []
     DEFINITIONS = []

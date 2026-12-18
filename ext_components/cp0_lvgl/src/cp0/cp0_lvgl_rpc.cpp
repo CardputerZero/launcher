@@ -6,6 +6,7 @@
 
 #include "cp0_lvgl.h"
 #include "cp0_lvgl_app.h"
+#include "../cp0_cpos_config.h"
 #include "../cp0_init_once.hpp"
 #include "../cp0_rpc_runtime_contract.hpp"
 
@@ -68,7 +69,9 @@ void secure_clear(std::string &value)
 
 bool capture_ppm(std::vector<uint8_t> &out, std::string &error)
 {
-    const char *device = env_or_default("APPLAUNCH_LINUX_FBDEV_DEVICE", "/dev/fb0");
+    const char *device = env_or_default("APPLAUNCH_LINUX_FBDEV_DEVICE", nullptr);
+    if (device == nullptr || device[0] == '\0') device = cp0_cpos_framebuffer_device();
+    if (device == nullptr) device = "";
     int fd = open(device, O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
         error = std::string("open framebuffer: ") + std::strerror(errno);

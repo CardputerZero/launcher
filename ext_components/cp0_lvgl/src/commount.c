@@ -7,16 +7,11 @@
 #include "hal_lvgl_bsp.h"
 #include "commount.h"
 #include "cp0_lvgl_app.h"
+#include "cp0_cpos_config.h"
 #include "lvgl/lvgl.h"
 #include <stdlib.h>
 
 uint32_t lv_c_event[(2*CP0_C_EVENT_END)] = {0};
-
-static const char *getenv_default(const char *name, const char *dflt)
-{
-    const char *value = getenv(name);
-    return value ? value : dflt;
-}
 
 void init_lvgl_env()
 {
@@ -25,13 +20,20 @@ void init_lvgl_env()
     setenv("PULSE_SERVER", "unix:/run/user/1000/pulse/native", 1);
 
 #if LV_USE_EVDEV
-    const char *default_keyboard_device = cp0_file_path("keyboard_device");
-    const char *keyboard_device = getenv_default("LV_LINUX_KEYBOARD_DEVICE", default_keyboard_device);
-    setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    /* Environment overrides win over cpos.conf, which wins over compiled
+     * defaults; the getters fold all layers so the exported child-process
+     * values are final. */
+    const char *keyboard_device = cp0_cpos_keyboard_device();
+    if (keyboard_device != NULL && keyboard_device[0] != '\0') {
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+        setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    }
 
-    const char *default_keyboard_map = cp0_file_path("keyboard_map");
-    const char *keyboard_map = getenv_default("LV_LINUX_KEYBOARD_MAP", default_keyboard_map);
-    setenv("APPLAUNCH_LINUX_KEYBOARD_MAP", keyboard_map, 1);
+    const char *keyboard_map = cp0_cpos_keyboard_map();
+    if (keyboard_map != NULL && keyboard_map[0] != '\0') {
+        setenv("APPLAUNCH_LINUX_KEYBOARD_MAP", keyboard_map, 1);
+        setenv("LV_LINUX_KEYBOARD_MAP", keyboard_map, 1);
+    }
 #endif
 }
 

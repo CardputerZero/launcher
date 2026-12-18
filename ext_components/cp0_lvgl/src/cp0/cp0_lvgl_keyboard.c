@@ -37,6 +37,7 @@
 #include "cp0_keyboard_device_policy.h"
 #include "cp0_keyboard_hotplug_policy.h"
 #include "cp0_keyboard_lvgl_input.h"
+#include "../cp0_cpos_config.h"
 #include "../cp0_keyboard_thread_lifecycle.h"
 #include "../cp0_keyboard_queue.h"
 #include "cp0_esc_state.h"
@@ -137,12 +138,6 @@ void kbd_dump_keymap_table(void)
 #else
 void kbd_dump_keymap_table(void) {}
 #endif
-
-static const char *getenv_default(const char *name, const char *dflt)
-{
-    const char *value = getenv(name);
-    return (value && value[0] != '\0') ? value : dflt;
-}
 
 /* ============================================================
  *  Parameters
@@ -1203,7 +1198,9 @@ static void disable_external_keyboard(void *context)
 void *keyboard_read_thread(void *argv) {
     char *device_path_arg = argv ? (char *)argv : NULL;
     const char *device_path = device_path_arg ? device_path_arg
-        : "/dev/input/by-path/platform-3f804000.i2c-event";
+        : cp0_cpos_keyboard_device();
+    if (device_path == NULL)
+        device_path = "";
     struct udev *udev = NULL;
     struct udev_monitor *mon = NULL;
     int mon_fd = -1;
@@ -1445,10 +1442,9 @@ void init_input(void)
     if (LV_EVENT_KEYBOARD == 0)
         LV_EVENT_KEYBOARD = lv_event_register_id();
 
-    const char *default_keyboard_device = cp0_file_path("keyboard_device");
-    const char *keyboard_device = getenv_default("LV_LINUX_KEYBOARD_DEVICE", default_keyboard_device);
-    if (keyboard_device == NULL || keyboard_device[0] == '\0')
-        keyboard_device = "/dev/input/by-path/platform-3f804000.i2c-event";
+    const char *keyboard_device = cp0_cpos_keyboard_device();
+    if (keyboard_device == NULL)
+        keyboard_device = "";
     setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
     setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
 

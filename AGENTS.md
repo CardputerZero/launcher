@@ -492,6 +492,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | File | Content |
 | --- | --- |
 | `docs/cp0_lvgl.md` / `.en.md` / `.ja.md` | ★ Complete `cp0_signal_*` usage, arguments, return formats, threading rules (required reading before touching the platform layer) |
+| `docs/cpos-config.md` | Board hardware config (`/usr/share/APPLaunch/etc/cpos.conf`): flat dotted keys and defaults for input, framebuffer, backlight, ExtPort 5V; lazy-loaded once, never written back |
 | `docs/current-implementation-and-components.md` | Implementation snapshot + component/dependency inventory |
 | `docs/OPEN_SOURCE_COMPONENTS.md` + repo-root `LICENSES/` | Third-party components and license registration |
 | `docs/automation-rpc.md` | Local automation RPC (key injection, screenshots) |
@@ -513,6 +514,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | Change the carousel / home UI | `docs/.../03-ui-framework-and-home-carousel.md` | `main/ui/ui_launch_page*.cpp`, `animation/` |
 | Change the settings page | §5.3 of this file, "Settings menu structure" | `main/ui/settings/` |
 | Change keys/input | `docs/.../07-input-system-and-key-mapping.md` | `main/ui/ui_launch_page_input.cpp`, `model/global_hint_policy.cpp` |
+| Change board hardware defaults / `cpos.conf` (keyboard, framebuffer, backlight, ExtPort 5V) | `docs/cpos-config.md` | `ext_components/cp0_lvgl/include/cp0_cpos_defaults.h`, `src/cp0_cpos_config.*`, `src/cp0/cp0_lvgl_settings.cpp` |
 | Change platform capabilities (audio/network/process/config…) | `ext_components/cp0_lvgl/AGENTS.md` + `docs/cp0_lvgl.md` | `ext_components/cp0_lvgl/`, syncing the trilingual docs + contracts + tests |
 | Change the camera | `docs/current-implementation-and-components.md` | `projects/CameraApp/` (note `main_CameraApp/` is a submodule) |
 | Change the emulator | `projects/CardputerZero-Emulator/` | CMake, not SCons |
@@ -547,7 +549,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 
 ### How `ext_components` is consumed
 
-- Among `ext_components`, APPLaunch **depends directly only on `cp0_lvgl`**. The base `REQUIREMENTS` list in `main/SConstruct` is `cp0_lvgl`, `eventpp`, `utilities`, `lvgl_component`, `freetype`, `pthread` — the latter five are SDK or system libraries, not `ext_components`. `Miniaudio` is pulled in transitively by `cp0_lvgl` via `CONFIG_CP0_LVGL_INIT_AUDIO`.
+- Among `ext_components`, APPLaunch **depends directly only on `cp0_lvgl`**. The base `REQUIREMENTS` list in `main/SConstruct` is `cp0_lvgl`, `eventpp`, `anyany`, `utilities`, `lvgl_component`, `freetype`, `pthread` — the latter six are SDK or system libraries, not `ext_components`. `cp0_lvgl` requires `ANYANY_ENABLED` and selects `ANYANY_SRC_ENABLED` for its runtime KV database (`src/cp0_cpos_kv.{h,cpp}`), so consumers link `anyany`. `Miniaudio` is pulled in transitively by `cp0_lvgl` via `CONFIG_CP0_LVGL_INIT_AUDIO`.
 - `SmoothUI` / `Spdlog` are used only by Keyboard-Guide; `bluectl` / `nmtui` are currently **enabled by no project** (do not treat them as default dependencies); `Sigslot` is never `#include`d and serves only as an OR-gate in cp0_lvgl; `eventpp` is an SDK component and a global dependency.
 - The cache of upstream-fetched components **does not validate versions**; after changing a pin you must delete `SDK/github_source/<repo>`.
 
