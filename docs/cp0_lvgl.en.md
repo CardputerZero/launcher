@@ -31,6 +31,7 @@ Prefer the C wrappers in `cp0_lvgl_app.h` when one exists; they validate argumen
 
 ```cpp
 struct Cp0LvglRunOptions {
+    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
     std::function<void()> after_lvgl_init;
     std::function<void()> after_resource_init;
     std::function<bool()> setup;
@@ -48,6 +49,8 @@ The runner supports one successful run per process. Its order is `lv_init`, `aft
 Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own. `update_gate` is a neutral, generic per-update gate called on the LVGL thread at the top of each loop iteration: when it returns false the runner sets `LVGL_RUN_FLAGE = 0`, clears pending input and sleeps until the next wake (on the device with `wake_on_keyboard_input` it sleeps until a keyboard wake or `cp0_lvgl_wake()`, otherwise it retries after 200 ms; the SDL backend retries after 100 ms). When the gate reopens the runner sets `LVGL_RUN_FLAGE = 1` and requests a full repaint. The runner re-checks the gate after input dispatch and before `lv_timer_handler()`, because an input callback may block and change the gate state. `before_sleep` is called on the LVGL thread right before the runner blocks waiting for the next event (after each update and before idle/paused waits), so a gate owner can release its drawing resource. Consumers that do not need these hooks leave them empty; only APPLaunch uses them to implement its own page UI lock, and other programs built on `cp0_lvgl` must not use them to lock the screen. Exceptions thrown by either hook are caught and logged (`update_gate` is treated as true).
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
+
+`on_battery_sample` runs after each battery sample with the cached snapshot: the fresh sample after a successful read, or the cache result (possibly `valid == 0`) after a failed read. On the device it runs on the BQ27220 worker thread every 3 s. On SDL it runs on the LVGL thread from the 100 ms battery timer, so it does not run while SDL deep sleep or an external app has disabled LVGL timers. Do not touch LVGL objects, block for long, or keep the `info` reference inside the callback; exceptions from it are swallowed. On exit the runner clears the callback and waits for an in-flight callback before calling `teardown`.
 
 ## Public C ABI
 

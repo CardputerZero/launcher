@@ -37,6 +37,13 @@ LauncherToast &launcher_toast()
 
 static cp0_battery_info_t battery{};
 static int shutdown_calls;
+static int reboot_calls;
+static int backlight_write_calls;
+static int last_backlight_write = -1;
+static int panel_blank_calls;
+static std::string guard_marker_line;
+static std::string guard_boot_config_line;
+static std::vector<int> power_events;
 static int custom_events;
 static int global_events;
 static int previous_filter_calls;
@@ -81,6 +88,42 @@ static int sound_plays(const char *asset)
 
 extern "C" cp0_battery_info_t cp0_battery_read() { ++battery_reads; return battery; }
 extern "C" void cp0_system_shutdown() { ++shutdown_calls; }
+extern "C" void cp0_system_reboot()
+{
+    ++reboot_calls;
+    power_events.push_back(3);
+}
+extern "C" int cp0_backlight_write(int val)
+{
+    ++backlight_write_calls;
+    last_backlight_write = val;
+    power_events.push_back(1);
+    return val;
+}
+extern "C" int cp0_panel_fb_blank(int blank)
+{
+    (void)blank;
+    ++panel_blank_calls;
+    power_events.push_back(2);
+    return 0;
+}
+void cp0_lvgl_set_idle(bool) {}
+extern "C" void cp0_status_pause_set(int) {}
+extern "C" int cp0_status_led_suspend() { return 0; }
+extern "C" void cp0_status_led_restore() {}
+extern "C" int cp0_cpufreq_powersave_set(int) { return 0; }
+extern "C" int cp0_file_read_first_line(const char *path, char *out, int out_size)
+{
+    assert(path);
+    if (out && out_size > 0) out[0] = '\0';
+    const std::string *line = nullptr;
+    if (std::strcmp(path, "/etc/cardputerzero-guard") == 0) line = &guard_marker_line;
+    else if (std::strcmp(path, "/boot/firmware/config.txt") == 0) line = &guard_boot_config_line;
+    else assert(false);
+    if (line->empty()) return -1;
+    std::strncpy(out, line->c_str(), static_cast<size_t>(out_size - 1));
+    return 0;
+}
 
 static void set_battery(int soc, bool charging = false, bool valid = true)
 {
@@ -742,10 +785,194 @@ static void test_wallpaper_override()
     wallpaper_exists_path.clear();
 }
 
+static void test_guard_marker_reboots_instead_of_shutdown()
+{
+    using namespace launcher_battery_ui;
+    shutdown_warning();
+    guard_marker_line = "1";
+    guard_boot_config_line = "kernel=cardputerzero-guard.img";
+    set_battery(3);
+    init_warning();
+    assert(visible());
+
+    const int shutdown_before = shutdown_calls;
+    const int reboot_before = reboot_calls;
+    const int backlight_before = backlight_write_calls;
+    const int panel_blank_before = panel_blank_calls;
+
+    power_events.clear();
+    advance(15000);
+    assert(shutdown_calls == shutdown_before);
+    assert(reboot_calls == reboot_before + 1);
+    assert(backlight_write_calls == backlight_before + 1);
+    assert(last_backlight_write == 0);
+    assert(panel_blank_calls == panel_blank_before + 1);
+    assert(power_events.size() == 3);
+    assert(power_events[0] == 1 && power_events[1] == 2 && power_events[2] == 3);
+
+    advance(3000);
+    assert(shutdown_calls == shutdown_before);
+    assert(reboot_calls == reboot_before + 1);
+    assert(backlight_write_calls == backlight_before + 1);
+    assert(panel_blank_calls == panel_blank_before + 1);
+
+    shutdown_warning();
+    guard_marker_line = "1";
+    guard_boot_config_line = "splash_screen=CardputerZero_splash_custom.bin";
+    set_battery(3);
+    init_warning();
+    advance(15000);
+    assert(reboot_calls == reboot_before + 1);
+    assert(shutdown_calls == shutdown_before + 1);
+
+    shutdown_warning();
+    guard_marker_line = "0";
+    guard_boot_config_line = "kernel=cardputerzero-guard.img";
+    set_battery(3);
+    init_warning();
+    advance(15000);
+    assert(reboot_calls == reboot_before + 1);
+    assert(shutdown_calls == shutdown_before + 2);
+
+    shutdown_warning();
+    guard_marker_line = "1";
+    guard_boot_config_line.clear();
+    set_battery(3);
+    init_warning();
+    advance(15000);
+    assert(reboot_calls == reboot_before + 1);
+    assert(shutdown_calls == shutdown_before + 3);
+
+    shutdown_warning();
+    guard_marker_line.clear();
+    guard_boot_config_line.clear();
+    set_battery(3);
+    init_warning();
+    advance(15000);
+    assert(reboot_calls == reboot_before + 1);
+    assert(shutdown_calls == shutdown_before + 4);
+    shutdown_warning();
+}
+
+static void test_background_battery_sample()
+{
+    using namespace launcher_battery_ui;
+    shutdown_warning();
+    guard_marker_line = "1";
+    guard_boot_config_line = "kernel=cardputerzero-guard.img";
+    set_battery(30);
+    init_warning();
+    assert(!visible());
+
+    const int shutdown_before = shutdown_calls;
+    const int reboot_before = reboot_calls;
+    const int backlight_before = backlight_write_calls;
+    const int panel_blank_before = panel_blank_calls;
+    power_events.clear();
+
+    set_battery(3);
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(!visible());
+    for (int second = 1; second < 15; ++second) {
+        lv_tick_inc(1000);
+        background_battery_sample(battery);
+        assert(shutdown_calls == shutdown_before);
+        assert(reboot_calls == reboot_before);
+    }
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(shutdown_calls == shutdown_before);
+    assert(reboot_calls == reboot_before + 1);
+    assert(backlight_write_calls == backlight_before + 1 && last_backlight_write == 0);
+    assert(panel_blank_calls == panel_blank_before + 1);
+    assert(power_events.size() == 3);
+    assert(power_events[0] == 1 && power_events[1] == 2 && power_events[2] == 3);
+
+    lv_tick_inc(3000);
+    background_battery_sample(battery);
+    assert(reboot_calls == reboot_before + 1);
+
+    shutdown_warning();
+    background_battery_sample(battery);
+    assert(reboot_calls == reboot_before + 1);
+
+    guard_marker_line.clear();
+    guard_boot_config_line.clear();
+    set_battery(3);
+    init_warning();
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    lv_tick_inc(15000);
+    background_battery_sample(battery);
+    assert(shutdown_calls == shutdown_before + 1);
+    assert(reboot_calls == reboot_before + 1);
+
+    shutdown_warning();
+    set_battery(3);
+    init_warning();
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    set_battery(3, true);
+    lv_tick_inc(3000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::None);
+    lv_tick_inc(15000);
+    background_battery_sample(battery);
+    assert(shutdown_calls == shutdown_before + 1);
+    assert(reboot_calls == reboot_before + 1);
+
+    shutdown_warning();
+    set_battery(3);
+    init_warning();
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    set_battery(3, false, false);
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::Undefined);
+    set_battery(3);
+    lv_tick_inc(1000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(flow.seconds_until_shutdown(lv_tick_get()) == 15);
+    shutdown_warning();
+}
+
+static void test_background_battery_sample_while_locked()
+{
+    using namespace launcher_battery_ui;
+    shutdown_warning();
+    set_battery(30);
+    init_warning();
+    assert(!visible());
+    enter_lockscreen();
+    assert(ui_screensaver_is_active());
+
+    const int shutdown_before = shutdown_calls;
+    set_battery(3);
+    lv_tick_inc(3000);
+    background_battery_sample(battery);
+    lv_tick_inc(6000);
+    background_battery_sample(battery);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(!visible());
+    assert(shutdown_calls == shutdown_before);
+
+    unlock_screensaver();
+    assert(visible());
+    assert(flow.seconds_until_shutdown(lv_tick_get()) == 9);
+    assert(std::strcmp(lv_label_get_text(countdown_label), "Power off in 9s") == 0);
+    shutdown_warning();
+}
+
 int main()
 {
     using namespace launcher_battery_ui;
     lv_init();
+    battery_clock_ms = []() -> uint32_t { return lv_tick_get(); };
     auto *display = lv_display_create(320, 170);
     assert(display);
     LV_EVENT_KEYBOARD = lv_event_register_id();
@@ -910,6 +1137,7 @@ int main()
     lv_obj_delete(message_label);
     advance(250);
     assert(message_label && visible());
+    test_guard_marker_reboots_instead_of_shutdown();
     test_hold_gesture_enters_lock();
     test_screensaver_panel();
     test_unlock_restarts_idle_timeout();
@@ -920,6 +1148,8 @@ int main()
     test_screensaver_battery_interaction();
     test_low_battery_sounds_respect_lockscreen();
     test_low_battery_sounds_rearm_while_locked();
+    test_background_battery_sample();
+    test_background_battery_sample_while_locked();
     ui_screensaver_deinit();
     test_wallpaper_override();
     cp0_keyboard_set_key_filter(nullptr);

@@ -10,6 +10,7 @@
 #include "ui/launcher_media_controls.h"
 #include "ui/ui.h"
 #include "ui/ui_screensaver.h"
+#include "ui/ui_low_battery.h"
 
 #include <cstdlib>
 #include <string>
@@ -25,6 +26,9 @@ int main(void)
 {
     Cp0LvglRunOptions options;
     options.wake_on_keyboard_input = true;
+    options.on_battery_sample = [](const cp0_battery_info_t &info) {
+        launcher_battery_ui::background_battery_sample(info);
+    };
     options.after_resource_init = []() {
         cp0_signal_settings_api({"GpioSet", "BACKLIGHT", "0"}, [](int code, std::string data) {
             if (code == 0)

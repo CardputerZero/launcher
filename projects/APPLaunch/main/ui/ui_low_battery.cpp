@@ -12,9 +12,15 @@
 #include "input_keys.h"
 #include "hal_lvgl_bsp.h"
 #include "lvgl/lvgl.h"
+#include "sample_log.h"
 
+#include <atomic>
+#include <cstring>
+#include <exception>
+#include <mutex>
 #include <set>
 #include <string>
+#include <time.h>
 
 namespace launcher_battery_ui {
 namespace {
@@ -23,8 +29,34 @@ constexpr int kScreenWidth = 320;
 constexpr int kScreenHeight = 240;
 constexpr uint32_t kFlashMs = 500;
 constexpr uint32_t kBatteryRefreshMs = 3000;
+// Boot guard contract: pi-gen writes this marker and config.txt's first line;
+// both must match for the counted-down shutdown to reboot into guard waiting.
+constexpr const char *kGuardMarkerPath = "/etc/cardputerzero-guard";
+constexpr const char *kGuardBootConfigPath = "/boot/firmware/config.txt";
+constexpr const char *kGuardKernelLine = "kernel=cardputerzero-guard.img";
+
+uint32_t monotonic_battery_time_ms()
+{
+#if defined(HAL_PLATFORM_SDL)
+    return lv_tick_get();
+#else
+    struct timespec now{};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    return static_cast<uint32_t>(static_cast<uint64_t>(now.tv_sec) * 1000u +
+                                 static_cast<uint64_t>(now.tv_nsec) / 1000000u);
+#endif
+}
+
+uint32_t (*battery_clock_ms)() = monotonic_battery_time_ms;
+
+uint32_t battery_now_ms()
+{
+    return battery_clock_ms();
+}
 
 LowBatteryFlow flow;
+std::mutex flow_mutex;
+std::atomic<bool> background_monitor_active{false};
 LowBatteryWarning rendered_warning = LowBatteryWarning::None;
 lv_obj_t *overlay = nullptr;
 lv_obj_t *tint = nullptr;
@@ -85,14 +117,22 @@ int reminder_key_filter(const struct key_item *item) noexcept
             if (item->key_state != KBD_KEY_PRESSED) return 1;
             swallowed_keys.erase(held);
         }
-        if (flow.warning() == LowBatteryWarning::Reminder && overlay &&
+        bool reminder_open = false;
+        {
+            std::lock_guard<std::mutex> lock(flow_mutex);
+            reminder_open = flow.warning() == LowBatteryWarning::Reminder;
+        }
+        if (reminder_open && overlay &&
             !lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN)) {
             if (item->key_state != KBD_KEY_RELEASED)
                 swallowed_keys.insert(item->key_code);
             if (item->key_state == KBD_KEY_PRESSED &&
                 (item->key_code == KEY_ENTER || item->key_code == KEY_KPENTER)) {
-                flow.dismiss_reminder();
-                render(lv_tick_get());
+                {
+                    std::lock_guard<std::mutex> lock(flow_mutex);
+                    flow.dismiss_reminder();
+                }
+                render(battery_now_ms());
             }
             return 1;
         }
@@ -247,7 +287,12 @@ void create_overlay()
 
 void render(uint32_t now, bool force)
 {
-    const LowBatteryWarning warning = flow.warning();
+    LowBatteryFlow snapshot;
+    {
+        std::lock_guard<std::mutex> lock(flow_mutex);
+        snapshot = flow;
+    }
+    const LowBatteryWarning warning = snapshot.warning();
     if (ui_screensaver_is_active()) {
         /* Recovery has no deferred cue to protect, so re-arm right away even
          * though the render is postponed; a phase entered while locked keeps its
@@ -307,12 +352,12 @@ void render(uint32_t now, bool force)
         lv_label_set_text(message_label, reminder ? "Connect a charger. Press Enter to close."
                                                  : "Shut down now or connect a charger.");
     }
-    const uint32_t seconds = flow.seconds_until_shutdown(now);
+    const uint32_t seconds = snapshot.seconds_until_shutdown(now);
     if (force || warning_changed || seconds != rendered_seconds) {
         const std::string text = warning == LowBatteryWarning::ShutdownCountdown
             ? "Power off in " + std::to_string(seconds) + "s"
             : warning == LowBatteryWarning::Reminder
-            ? "Battery: " + std::to_string(flow.reminder_soc()) + "%"
+            ? "Battery: " + std::to_string(snapshot.reminder_soc()) + "%"
             : "Battery below 5%";
         lv_label_set_text(countdown_label, text.c_str());
         rendered_warning = warning;
@@ -320,28 +365,72 @@ void render(uint32_t now, bool force)
     }
 }
 
+bool guard_reboot_available()
+{
+    char marker[8] = {};
+    if (cp0_file_read_first_line(kGuardMarkerPath, marker, sizeof(marker)) != 0)
+        return false;
+    if (std::strcmp(marker, "1") != 0)
+        return false;
+    char boot_config[64] = {};
+    if (cp0_file_read_first_line(kGuardBootConfigPath, boot_config, sizeof(boot_config)) != 0)
+        return false;
+    return std::strcmp(boot_config, kGuardKernelLine) == 0;
+}
+
+void trigger_shutdown() noexcept
+{
+    try {
+        if (guard_reboot_available()) {
+            const int backlight = cp0_backlight_write(0);
+            if (backlight < 0)
+                SLOGW("[BAT] failed to turn off backlight: %d", backlight);
+            if (cp0_panel_fb_blank(1) != 0)
+                SLOGW("[BAT] failed to blank panel");
+            cp0_system_reboot();
+        } else {
+            SLOGI("[BAT] boot guard unavailable; shutting down");
+            cp0_system_shutdown();
+        }
+    } catch (const std::exception &error) {
+        SLOGE("[BAT] shutdown failed: %s", error.what());
+    } catch (...) {
+        SLOGE("[BAT] shutdown failed: unknown exception");
+    }
+}
+
 void timer_cb(lv_timer_t *timer) noexcept
 {
     try {
     if (timer != warning_timer) return;
-    const uint32_t now = lv_tick_get();
-    // Recheck the latest snapshot before committing an expired countdown.
-    const bool refresh_due = flow.shutdown_due(now) ||
-        static_cast<uint32_t>(now - battery_refresh_tick) >= kBatteryRefreshMs;
-    if (refresh_due) {
-        battery_refresh_tick = now;
-        const cp0_battery_info_t info = cp0_battery_read();
-        flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
+    const uint32_t now = battery_now_ms();
+    bool refresh_due = false;
+    bool due = false;
+    {
+        std::lock_guard<std::mutex> lock(flow_mutex);
+        refresh_due = flow.shutdown_due(now) ||
+            static_cast<uint32_t>(now - battery_refresh_tick) >= kBatteryRefreshMs;
+        if (refresh_due) {
+            battery_refresh_tick = now;
+            const cp0_battery_info_t info = cp0_battery_read();
+            flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
+        }
+        due = flow.take_shutdown_due(now);
     }
-    if (flow.take_shutdown_due(now)) {
-        cp0_system_shutdown();
+    if (due) {
+        trigger_shutdown();
         return;
     }
     render(now, refresh_due);
+    LowBatteryWarning warning_now = LowBatteryWarning::None;
+    {
+        std::lock_guard<std::mutex> lock(flow_mutex);
+        warning_now = flow.warning();
+    }
     if (overlay && tint && !lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN) &&
-        (flow.warning() == LowBatteryWarning::Low ||
-         flow.warning() == LowBatteryWarning::ShutdownCountdown) &&
-        lv_tick_elaps(flash_tick) >= kFlashMs) {
+        (warning_now == LowBatteryWarning::Low ||
+         warning_now == LowBatteryWarning::ShutdownCountdown) &&
+        static_cast<uint32_t>(now - flash_tick) >= kFlashMs) {
         flash_tick = now;
         const lv_opa_t opacity = lv_obj_get_style_bg_opa(tint, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(tint, opacity == LV_OPA_20 ? LV_OPA_50 : LV_OPA_20, 0);
@@ -354,6 +443,22 @@ void timer_cb(lv_timer_t *timer) noexcept
 
 } // namespace
 
+void background_battery_sample(const cp0_battery_info_t &info) noexcept
+{
+    if (!background_monitor_active.load(std::memory_order_acquire)) return;
+    try {
+        const uint32_t now = battery_now_ms();
+        bool due = false;
+        {
+            std::lock_guard<std::mutex> lock(flow_mutex);
+            flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
+            due = flow.take_shutdown_due(now);
+        }
+        if (due) trigger_shutdown();
+    } catch (...) {
+    }
+}
+
 void init_warning()
 {
     try {
@@ -361,14 +466,19 @@ void init_warning()
         return;
     reminder_sound_played = false;
     critical_sound_played = false;
-    flow.reset();
-    battery_refresh_tick = lv_tick_get();
+    {
+        std::lock_guard<std::mutex> lock(flow_mutex);
+        flow.reset();
+    }
+    battery_refresh_tick = battery_now_ms();
     warning_timer = lv_timer_create(timer_cb, 250, nullptr);
     if (!warning_timer) return;
     previous_key_filter = cp0_keyboard_get_key_filter();
     cp0_keyboard_set_key_filter(reminder_key_filter);
+    background_monitor_active.store(true, std::memory_order_release);
     update_warning(cp0_battery_read());
     } catch (...) {
+        background_monitor_active.store(false, std::memory_order_release);
         restore_key_filter();
         if (warning_timer) {
             lv_timer_delete(warning_timer);
@@ -376,15 +486,21 @@ void init_warning()
         }
         if (overlay)
             lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-        flow.reset();
+        {
+            std::lock_guard<std::mutex> lock(flow_mutex);
+            flow.reset();
+        }
     }
 }
 
 void update_warning(const cp0_battery_info_t &info)
 {
     try {
-    const uint32_t now = lv_tick_get();
-    flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
+    const uint32_t now = battery_now_ms();
+    {
+        std::lock_guard<std::mutex> lock(flow_mutex);
+        flow.update(info.valid != 0, info.soc, (info.flags & 1) != 0, now);
+    }
     render(now, true);
     } catch (...) {
         if (overlay)
@@ -396,7 +512,7 @@ void refresh_visibility() noexcept
 {
     try {
         if (warning_timer)
-            render(lv_tick_get(), true);
+            render(battery_now_ms(), true);
     } catch (...) {
         if (overlay)
             lv_obj_add_flag(overlay, LV_OBJ_FLAG_HIDDEN);
@@ -405,6 +521,7 @@ void refresh_visibility() noexcept
 
 void shutdown_warning()
 {
+    background_monitor_active.store(false, std::memory_order_release);
     restore_key_filter();
     if (warning_timer) {
         lv_timer_delete(warning_timer);
@@ -417,7 +534,10 @@ void shutdown_warning()
     panel = nullptr;
     countdown_label = nullptr;
     message_label = nullptr;
-    flow.reset();
+    {
+        std::lock_guard<std::mutex> lock(flow_mutex);
+        flow.reset();
+    }
     reminder_sound_played = false;
     critical_sound_played = false;
     rendered_warning = LowBatteryWarning::None;

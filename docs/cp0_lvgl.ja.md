@@ -31,6 +31,7 @@ cp0_signal_wifi_api({"Status"}, [](int code, std::string payload) {
 
 ```cpp
 struct Cp0LvglRunOptions {
+    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
     std::function<void()> after_lvgl_init;
     std::function<void()> after_resource_init;
     std::function<bool()> setup;
@@ -48,6 +49,8 @@ runner は 1 プロセスにつき成功する実行を 1 回だけ許可しま�
 フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります（デバイスでは `wake_on_keyboard_input` があればキーボードまたは `cp0_lvgl_wake()` まで無期限に待ち、なければ 200 ms 後に再試行。SDL バックエンドは 100 ms 後に再試行）。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を要求します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
+
+`on_battery_sample` はバッテリーをサンプリングするたびに、キャッシュされた snapshot を引数として呼ばれます。読み取り成功時は新しいサンプル、失敗時はキャッシュの結果（`valid == 0` の場合あり）です。デバイスでは BQ27220 のバックグラウンドスレッドが 3 秒ごとに呼び、SDL では LVGL スレッドの 100 ms バッテリータイマーから呼びます。そのため SDL でディープスリープや外部アプリが LVGL タイマーを止めている間は呼ばれません。コールバック内で LVGL オブジェクトを触ったり、長くブロックしたり、`info` の参照を保持したりしないでください。例外は内部で破棄されます。終了時は runner がコールバックを解除し、実行中のコールバックを待ってから `teardown` を呼びます。
 
 ## 公開 C ABI
 

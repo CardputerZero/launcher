@@ -35,6 +35,7 @@ cp0_signal_wifi_api({"Status"}, [](int code, std::string payload) {
 
 ```cpp
 struct Cp0LvglRunOptions {
+    std::function<void(const cp0_battery_info_t &info)> on_battery_sample;
     std::function<void()> after_lvgl_init;
     std::function<void()> after_resource_init;
     std::function<bool()> setup;
@@ -62,6 +63,8 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 - `cp0_lvgl_start_app<PageT>(args...)`：构造、加载并返回 `std::unique_ptr<PageT>`。
 
 页面对象必须在 LVGL 线程创建和销毁。页面析构前不要手动删除其 root screen；基类负责 LVGL 对象生命周期。顶部栏固定高度为 `AppPageRoot::kTopBarHeightPx`（20 px）。
+
+`on_battery_sample` 在每次电池采样后调用，参数是缓存快照：读取成功时是新样本，读取失败时是缓存结果（可能 `valid == 0`）。设备端在 BQ27220 后台采样线程每 3 秒调用；SDL 端在 LVGL 线程的 100 ms 电池定时器里调用，因此 SDL 上锁屏深睡或外部应用前台停掉 LVGL 定时器时不会回调。回调里不要操作 LVGL 对象、长时间阻塞或保存 `info` 引用；回调抛出的异常会被吞掉。退出时 runner 先清除回调并等待正在执行的回调结束，再调用 `teardown`。
 
 ## 3. C ABI 公共接口
 

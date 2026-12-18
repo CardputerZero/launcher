@@ -12,7 +12,7 @@
 #   * install a systemd drop-in so the gadget shows a friendly name
 #     ("CardputerZero" / serial "CardputerZero-xxxx"),
 #   * make sure the USB controller is in peripheral mode (editing config.txt and
-#     asking for a reboot when necessary),
+#     tryboot.txt when present, and asking for a reboot when necessary),
 #   * enable and start adbd.service.
 #
 # Exit codes:
@@ -38,6 +38,20 @@ DROPIN="$DROPIN_DIR/cardputer.conf"
 
 CONFIG_TXT=/boot/firmware/config.txt
 [ -f "$CONFIG_TXT" ] || CONFIG_TXT=/boot/config.txt
+TRYBOOT_TXT=/boot/firmware/tryboot.txt
+[ -f "$TRYBOOT_TXT" ] || TRYBOOT_TXT=/boot/tryboot.txt
+
+write_config_files() {
+    # Run the same edit on config.txt and, on boot-guard images, tryboot.txt
+    # (the Linux boot configuration selected by the one-shot tryboot flag).
+    rc=0
+    for cfg in "$CONFIG_TXT" "$TRYBOOT_TXT"; do
+        [ -f "$cfg" ] || continue
+        [ -w "$cfg" ] || die "cannot write $cfg"
+        "$@" "$cfg" || rc=1
+    done
+    return "$rc"
+}
 
 log() { echo "[cardputer-adb] $*"; }
 die() { echo "[cardputer-adb] ERROR: $*" >&2; exit 1; }
@@ -202,19 +216,25 @@ EOF
 
 # Make sure the dwc2 USB controller runs in peripheral mode. Returns 10 when a
 # reboot is required for the change to take effect.
+peripheral_config_edit() {
+    cfg=$1
+    if grep -qE '^[[:space:]]*otg_mode=1' "$cfg"; then
+        sed -i 's/^[[:space:]]*otg_mode=1.*/# otg_mode=1  # disabled by cardputer-adb/' "$cfg"
+    fi
+    if grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=host' "$cfg"; then
+        sed -i 's/^[[:space:]]*dtoverlay=dwc2,dr_mode=host/# &/' "$cfg"
+    fi
+    if ! grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral' "$cfg"; then
+        printf '\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n' >> "$cfg"
+    fi
+}
+
 ensure_peripheral() {
     peripheral_ready && return 0
     [ -w "$CONFIG_TXT" ] || die "cannot write $CONFIG_TXT"
+    [ -f "$TRYBOOT_TXT" ] && [ ! -w "$TRYBOOT_TXT" ] && die "cannot write $TRYBOOT_TXT"
 
-    if grep -qE '^[[:space:]]*otg_mode=1' "$CONFIG_TXT"; then
-        sed -i 's/^[[:space:]]*otg_mode=1.*/# otg_mode=1  # disabled by cardputer-adb/' "$CONFIG_TXT"
-    fi
-    if grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=host' "$CONFIG_TXT"; then
-        sed -i 's/^[[:space:]]*dtoverlay=dwc2,dr_mode=host/# &/' "$CONFIG_TXT"
-    fi
-    if ! grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral' "$CONFIG_TXT"; then
-        printf '\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n' >> "$CONFIG_TXT"
-    fi
+    write_config_files peripheral_config_edit || die "failed to update USB mode in boot config"
     return 10
 }
 
@@ -222,19 +242,24 @@ ensure_peripheral() {
 # (keyboard, mouse, etc.) work again. This is the mirror of ensure_peripheral and,
 # like it, only takes effect after a reboot. Returns 10 when a reboot is required
 # (i.e. the controller is still in peripheral mode right now).
+host_config_edit() {
+    cfg=$1
+    # Drop the peripheral overlay we appended on enable.
+    if grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral' "$cfg"; then
+        sed -i '/^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral/d' "$cfg"
+    fi
+    # Restore otg_mode / host overlay that enable may have commented out.
+    if grep -qE '^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb' "$cfg"; then
+        sed -i 's/^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb.*/otg_mode=1/' "$cfg"
+    fi
+    if grep -qE '^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host' "$cfg"; then
+        sed -i 's/^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2,dr_mode=host/' "$cfg"
+    fi
+}
+
 ensure_host() {
-    if [ -w "$CONFIG_TXT" ]; then
-        # Drop the peripheral overlay we appended on enable.
-        if grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral' "$CONFIG_TXT"; then
-            sed -i '/^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral/d' "$CONFIG_TXT"
-        fi
-        # Restore otg_mode / host overlay that enable may have commented out.
-        if grep -qE '^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb' "$CONFIG_TXT"; then
-            sed -i 's/^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb.*/otg_mode=1/' "$CONFIG_TXT"
-        fi
-        if grep -qE '^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host' "$CONFIG_TXT"; then
-            sed -i 's/^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2,dr_mode=host/' "$CONFIG_TXT"
-        fi
+    if [ -w "$CONFIG_TXT" ] || [ -f "$TRYBOOT_TXT" ]; then
+        write_config_files host_config_edit || die "failed to restore USB host mode in boot config"
     fi
     # A reboot is needed while the controller is still in peripheral mode.
     peripheral_ready && return 10

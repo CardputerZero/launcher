@@ -311,6 +311,11 @@ fi
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/include" -I"$root/src" \
+    "$root/tests/test_battery_sample_listener.cpp" -o "$binary"
+"$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/src" \
     "$root/src/cp0_battery_lifecycle.cpp" \
     "$root/tests/test_battery_lifecycle.cpp" -o "$binary"
