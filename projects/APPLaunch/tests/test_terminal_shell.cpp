@@ -119,6 +119,11 @@ RunResult run_shell(const std::string &passwd_path, const std::string &home,
     assert(pid >= 0);
     if (pid == 0) {
         close(pipe_fds[0]);
+        const int null_fd = open("/dev/null", O_RDONLY);
+        if (null_fd >= 0) {
+            dup2(null_fd, STDIN_FILENO);
+            if (null_fd != STDIN_FILENO) close(null_fd);
+        }
         dup2(pipe_fds[1], STDOUT_FILENO);
         dup2(pipe_fds[1], STDERR_FILENO);
         if (pipe_fds[1] != STDOUT_FILENO && pipe_fds[1] != STDERR_FILENO)
@@ -196,7 +201,7 @@ int main()
                0644);
     assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", zsh, home);
 
-    assert_runs(run_shell(missing_passwd, home, bin, true, zsh), zsh, "-i", zsh, home);
+    assert_runs(run_shell(missing_passwd, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
     assert_runs(run_shell(missing_passwd, home, bin, false, ""), bash, "-i", "/bin/bash", home);
 
     std::string shell_with_spaces = root + "/term shell";
@@ -206,7 +211,7 @@ int main()
                 shell_with_spaces, home);
 
     write_other_passwd(other_passwd);
-    assert_runs(run_shell(other_passwd, home, bin, true, zsh), zsh, "-i", zsh, home);
+    assert_runs(run_shell(other_passwd, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
     write_file(other_passwd, "", 0644);
     const RunResult no_shell =
         run_shell(other_passwd, home, bin, false, "");
@@ -242,6 +247,12 @@ int main()
     }
     write_passwd(passwd_path, home, nologin);
     assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
+    write_passwd(passwd_path, home, "");
+    assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
+    write_file(home + "/local-shell", shell_script(), 0755);
+    write_passwd(passwd_path, home, "./local-shell");
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", "/bin/bash", home);
+    assert(std::filesystem::remove(home + "/local-shell"));
 
     const std::string broken = root + "/broken";
     write_file(broken, "#!/no/such/interpreter\n", 0755);

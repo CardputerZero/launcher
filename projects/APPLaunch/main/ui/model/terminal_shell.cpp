@@ -20,7 +20,6 @@ if [ -r "$passwd_file" ]; then
         fi
     done < "$passwd_file"
 fi
-[ -n "$shell" ] || shell=${SHELL:-}
 case "$shell" in
     /*) ;;
     *) shell= ;;

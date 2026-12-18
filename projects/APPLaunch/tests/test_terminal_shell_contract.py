@@ -26,6 +26,8 @@ assert "shopt -s execfail" in MODEL
 assert 'export SHELL="$shell"' in MODEL
 assert "export SHELL=/bin/bash" in MODEL
 assert "exec bash --rcfile ~/.bashrc -i" in MODEL
+assert "exec bash -i" in MODEL
+assert "SHELL:-" not in MODEL
 
 
 if __name__ == "__main__":
