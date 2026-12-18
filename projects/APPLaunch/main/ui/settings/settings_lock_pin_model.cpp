@@ -99,6 +99,8 @@ void LockPinSettingsModel::finish_load(bool succeeded, const std::string &record
         record_.clear();
         invalid_record_ = true;
         step_ = Step::Menu;
+        status_ = "Invalid PIN setting; turned off";
+        status_error_ = true;
         return;
     }
     enabled_ = true;
@@ -111,6 +113,7 @@ bool LockPinSettingsModel::select_set()
     if (step_ != Step::Menu || enabled_) return false;
     clear_input_state();
     clear_status();
+    invalid_record_ = false;
     purpose_ = Purpose::Enable;
     step_ = Step::EnterNew;
     return true;

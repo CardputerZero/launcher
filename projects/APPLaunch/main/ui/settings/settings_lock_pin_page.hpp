@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "cp0_enum_cast.h"
 #include "hal_lvgl_bsp.h"
 
 #include <cstdint>
@@ -23,13 +24,7 @@ public:
     enum class LayoutMetric : int {
         ScreenW = 320,
         ScreenH = 150,
-        MenuRows = 2,
     };
-
-    static constexpr int metric(LayoutMetric value)
-    {
-        return static_cast<int>(value);
-    }
 
     static constexpr int kMenuRows = 2;
 

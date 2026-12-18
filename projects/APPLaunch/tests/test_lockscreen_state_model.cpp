@@ -202,6 +202,14 @@ void test_pin_entry()
     assert(decision.consumed && decision.unlock);
     model.reset(316100);
 
+    model.reset(316200);
+    press(model, KEY_1, 316200);
+    decision = press(model, KEY_0, 316201);
+    assert(decision.consumed && decision.show_panel && !decision.blocked);
+    assert(model.pin_digits_entered() == 1);
+    press(model, KEY_ESC, 316202);
+    assert(model.state() == LockscreenState::Locked);
+
     // Invalid or empty records disable the PIN and restore the legacy flow.
     model.set_pin_record("");
     assert(!model.pin_required());
