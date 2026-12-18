@@ -12,7 +12,7 @@ the screen token instead of a raw shell redirection:
 
   ui_lock.py run -- ./my_fullscreen_app        hold the token while the command runs
   ui_lock.py hold [--seconds N]                hold the token until a signal/timeout
-  ui_lock.py status                            probe the token without taking it
+  ui_lock.py status                            briefly probe the token (may pause/resume once)
   ui_lock.py path                              print the resolved lock file path
 
 A raw `exec 9>>lock; flock 9` sequence has two problems this wrapper avoids:
@@ -566,7 +566,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "(exit 0 unlocked, 1 held, 2 error)"
         ),
         description=(
-            "Probe the token nonblocking. Prints `unlocked PATH` and exits 0 when free; "
+            "Briefly probe the token (takes and releases flock; may trigger one launcher pause/resume, "
+            "do not poll tightly). Prints `unlocked PATH` and exits 0 when free; "
             "prints `locked PATH holder pid=PID|unknown` and exits 1 when held; exits 2 on error."
         ),
     )

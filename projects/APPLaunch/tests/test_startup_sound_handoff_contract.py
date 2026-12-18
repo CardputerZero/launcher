@@ -11,7 +11,6 @@ result to shared atomic state; the LVGL-thread retry timer consumes it.
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 STARTUP = (ROOT / "main/ui/ui_launch_page_startup.cpp").read_text(encoding="utf-8")
 HEADER = (ROOT / "main/ui/ui_launch_page.h").read_text(encoding="utf-8")
@@ -62,17 +61,13 @@ def test_shared_state_publishes_and_consumes_result_safely():
     ):
         assert token in state, token
 
-    publish = normalized(
-        function_body(HEADER, "void publish_result(int code) noexcept")
-    )
+    publish = normalized(function_body(HEADER, "void publish_result(int code) noexcept"))
     assert "alive.load(" in publish
     assert "pending.load(" in publish
     assert "result_code_.store(code" in publish
     assert "result_ready_.store(true" in publish
 
-    consume = normalized(
-        function_body(HEADER, "bool consume_result(int &code) noexcept")
-    )
+    consume = normalized(function_body(HEADER, "bool consume_result(int &code) noexcept"))
     assert "result_ready_.exchange(false" in consume
     assert "result_code_.load(" in consume
 

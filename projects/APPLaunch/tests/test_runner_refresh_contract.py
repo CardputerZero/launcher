@@ -16,11 +16,8 @@ lock held.
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[3]
-RUNNER = (ROOT / "ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp").read_text(
-    encoding="utf-8"
-)
+RUNNER = (ROOT / "ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp").read_text(encoding="utf-8")
 
 
 def strip_comments(text: str) -> str:
@@ -39,7 +36,7 @@ def braced_body(text: str, marker: str) -> str:
         elif char == "}":
             depth -= 1
             if depth == 0:
-                return text[start:index + 1]
+                return text[start : index + 1]
     raise AssertionError(f"unterminated block: {marker}")
 
 
