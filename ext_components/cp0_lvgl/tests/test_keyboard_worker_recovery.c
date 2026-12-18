@@ -1454,7 +1454,8 @@ int main(int argc, char **argv)
         scenario == SC_EXPLICIT_PASSIVE || scenario == SC_SPI_SCAN_ONLY ||
         scenario == SC_RETRY_LOG_CYCLE || scenario == SC_RETRY_LOG_CYCLE_UDEV ||
         scenario == SC_OPEN_ERROR_REASON || scenario == SC_UDEV_FAIL_LATE ||
-        scenario == SC_REJECTED_RESCAN || scenario == SC_NON_EVDEV_CHAR_PATH;
+        scenario == SC_REJECTED_RESCAN || scenario == SC_NON_EVDEV_CHAR_PATH ||
+        scenario == SC_EXPLICIT_MISSING_HIJACK;
     if (capture_stdout) {
         assert(pipe(log_pipe) == 0);
         saved_stdout = dup(STDOUT_FILENO);
@@ -1517,6 +1518,10 @@ int main(int argc, char **argv)
             assert(failed_lines == 1);
             assert(strstr(log_text, "Inappropriate ioctl for device") != NULL);
             assert(strstr(log_text, "root permissions") == NULL);
+        } else if (scenario == SC_EXPLICIT_MISSING_HIJACK) {
+            assert(failed_lines == 1);
+            assert(mismatch_lines == 1);
+            assert(strstr(log_text, "device node does not exist") != NULL);
         }
     }
 

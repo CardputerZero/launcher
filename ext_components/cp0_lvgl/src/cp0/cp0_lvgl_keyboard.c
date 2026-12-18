@@ -1526,7 +1526,9 @@ static const char *builtin_add_failure_reason(int open_errno)
 
 static bool report_builtin_identity_mismatch(struct builtin_error_log *log, const char *path)
 {
-    if (!builtin_error_log_should_report(log, path)) return false;
+    char key[PATH_MAX + 16];
+    snprintf(key, sizeof(key), "mismatch:%s", path);
+    if (!builtin_error_log_should_report(log, key)) return false;
     SLOGW("[KBD] %s does not match the known built-in keyboard hardware; skipping built-in add", path);
     return true;
 }
