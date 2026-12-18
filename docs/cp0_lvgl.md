@@ -42,6 +42,7 @@ struct Cp0LvglRunOptions {
     std::function<void()> teardown;
     std::function<bool()> update_gate;
     std::function<void()> before_sleep;
+    bool wake_on_keyboard_input = false;
     std::function<std::uint32_t()> pause_retry_ms;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
@@ -52,7 +53,7 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 #### 帧钩子（update_gate / before_sleep）
 
-`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，除非 `pause_retry_ms` 返回正数的有界重试间隔（例如门控的唤醒等待线程创建失败时），否则 200 ms 后重试；SDL 端 100 ms 后重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并设置待整屏重绘标志。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁（包括其阻塞 `flock` 的 C2 唤醒等待线程；该线程通过 `main.cpp` 注入的回调调用 `cp0_lvgl_wake()`，`cp0_lvgl_wake()` 只 post semaphore），其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
+`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，除非 `pause_retry_ms` 返回正数的有界重试间隔（例如门控的唤醒等待线程创建失败时），否则 200 ms 后重试；SDL 端 100 ms 后重试。`wake_on_keyboard_input` 关闭时不会使用 `pause_retry_ms`，设备端固定 200 ms 后重试；开启时正常阻塞等待键盘或 `cp0_lvgl_wake()`，只有 `pause_retry_ms` 返回正数（例如等待线程创建失败或锁文件持续打不开时返回 1000 ms）才改为定时重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并设置待整屏重绘标志。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁（包括其阻塞 `flock` 的 C2 唤醒等待线程；该线程通过 `main.cpp` 注入的回调调用 `cp0_lvgl_wake()`，`cp0_lvgl_wake()` 只 post semaphore），其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
 
 runner 刷新（C4）：首帧是 runner 唯一一次同步 `lv_refr_now()`（且仅在 runner 非 idle 时执行）。暂停后恢复、idle 等待和 `LV_NO_TIMER_READY` 都只设置 `pending_full_repaint`；下一活跃轮次调用 `request_full_repaint()`，即 `lv_obj_invalidate(lv_screen_active())` 加 `lv_timer_ready(lv_display_get_refr_timer())`，使整屏重绘在 `lv_timer_handler()` 内、LVGL timer 启用时执行。不要在 runner 循环中于 idle 或 timer 禁用时同步渲染。（该契约由 `projects/APPLaunch/tests/test_runner_refresh_contract.py` 固定。）
 

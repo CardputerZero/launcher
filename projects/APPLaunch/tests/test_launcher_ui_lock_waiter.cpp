@@ -23,6 +23,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -47,13 +48,50 @@ using launcher_ui_lock::ScreenToken;
 
 static std::atomic<bool> fail_next_waiter_thread{false};
 
+#if defined(__linux__)
+static std::atomic<bool> fail_waiter_open{false};
+static std::atomic<int> waiter_open_attempts{0};
+static thread_local bool t_waiter_thread = false;
+
+static bool lock_path_for_test(const char *path)
+{
+    return path != nullptr && std::strstr(path, "screen.lock") != nullptr;
+}
+
+extern "C" int __real_open(const char *path, int flags, ...);
+extern "C" int __wrap_open(const char *path, int flags, ...)
+{
+    mode_t mode = 0;
+    bool has_mode = (flags & O_CREAT) != 0;
+    if (has_mode) {
+        va_list args;
+        va_start(args, flags);
+        mode = static_cast<mode_t>(va_arg(args, int));
+        va_end(args);
+    }
+    if (t_waiter_thread && fail_waiter_open.load(std::memory_order_acquire) &&
+        lock_path_for_test(path)) {
+        waiter_open_attempts.fetch_add(1, std::memory_order_relaxed);
+        errno = EACCES;
+        return -1;
+    }
+    if (has_mode) return __real_open(path, flags, mode);
+    return __real_open(path, flags);
+}
+#endif
+
 namespace launcher_ui_lock {
 namespace detail {
 bool start_detached_thread(std::function<void()> entry)
 {
     if (fail_next_waiter_thread.exchange(false, std::memory_order_acq_rel)) return false;
     try {
-        std::thread(std::move(entry)).detach();
+        std::thread([entry = std::move(entry)]() {
+#if defined(__linux__)
+            t_waiter_thread = true;
+#endif
+            entry();
+        }).detach();
         return true;
     } catch (...) {
         return false;
@@ -65,6 +103,57 @@ bool start_detached_thread(std::function<void()> entry)
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+class CapturedStdout
+{
+public:
+    CapturedStdout()
+    {
+        std::fflush(stdout);
+        char pattern[] = "/tmp/applaunch-ui-lock-waiter-stdout.XXXXXX";
+        const int file_fd = mkstemp(pattern);
+        assert(file_fd >= 0);
+        path_ = pattern;
+        saved_fd_ = dup(STDOUT_FILENO);
+        assert(saved_fd_ >= 0);
+        assert(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
+        assert(close(file_fd) == 0);
+    }
+
+    ~CapturedStdout() { restore(); }
+
+    CapturedStdout(const CapturedStdout &) = delete;
+    CapturedStdout &operator=(const CapturedStdout &) = delete;
+
+    std::string finish()
+    {
+        restore();
+        std::string text;
+        std::FILE *input = std::fopen(path_.c_str(), "rb");
+        if (input != nullptr) {
+            char buffer[256];
+            while (const std::size_t count = std::fread(buffer, 1, sizeof(buffer), input))
+                text.append(buffer, count);
+            std::fclose(input);
+        }
+        assert(unlink(path_.c_str()) == 0);
+        path_.clear();
+        return text;
+    }
+
+private:
+    void restore()
+    {
+        if (saved_fd_ < 0) return;
+        std::fflush(stdout);
+        assert(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
+        assert(close(saved_fd_) == 0);
+        saved_fd_ = -1;
+    }
+
+    std::string path_;
+    int saved_fd_ = -1;
+};
 
 struct LatencyLog {
     std::vector<double> ms;
@@ -1250,6 +1339,66 @@ void test_waiter_start_failure_recovers()
     std::printf("  waiter thread start failure -> bounded retry flag cleared on release\n");
 }
 
+void test_waiter_open_failure_backoff()
+{
+#if !defined(__linux__)
+    return;
+#else
+    TempDir td;
+    Holder holder(td.path);
+    assert(holder.acquire_nowait());
+    std::atomic<int> wakes{0};
+    PageUiLock lock(td.path, [](bool) {}, [&] {
+        wakes.fetch_add(1, std::memory_order_relaxed);
+    });
+    fail_waiter_open.store(true, std::memory_order_release);
+    waiter_open_attempts.store(0, std::memory_order_release);
+
+    std::string text;
+    {
+        CapturedStdout capture;
+        assert(!lock.begin_frame());
+        assert(wait_until([&] { return lock.waiter_retry_required(); }, 1000));
+        assert(wait_until([&] { return wakes.load(std::memory_order_relaxed) == 1; }, 1000));
+        assert(wait_until([&] { return waiter_open_attempts.load(std::memory_order_relaxed) >= 1; }, 500));
+        const int attempts_after_first = waiter_open_attempts.load(std::memory_order_relaxed);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        assert(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_first);
+        assert(!lock.begin_frame());
+        assert(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_first);
+        assert(wakes.load(std::memory_order_relaxed) == 1);
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+        assert(!lock.begin_frame());
+        assert(wait_until(
+            [&] { return waiter_open_attempts.load(std::memory_order_relaxed) > attempts_after_first; },
+            500));
+        const int attempts_after_second = waiter_open_attempts.load(std::memory_order_relaxed);
+        assert(wakes.load(std::memory_order_relaxed) == 1);
+        assert(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_second);
+
+        fail_waiter_open.store(false, std::memory_order_release);
+        holder.release();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+        assert(lock.begin_frame());
+        assert(lock.owns());
+        assert(!lock.waiter_retry_required());
+        lock.end_frame();
+        lock.shutdown();
+        text = capture.finish();
+    }
+    std::size_t occurrences = 0;
+    std::size_t pos = 0;
+    const std::string needle = "[UI_LOCK] wake waiter cannot watch";
+    while ((pos = text.find(needle, pos)) != std::string::npos) {
+        ++occurrences;
+        pos += needle.size();
+    }
+    assert(occurrences == 1);
+    std::printf("  waiter open failure -> one wake/log, retry interval honored\n");
+#endif
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -1258,6 +1407,7 @@ int main(int argc, char **argv)
 
     LatencyLog latencies;
     test_waiter_start_failure_recovers();
+    test_waiter_open_failure_backoff();
     test_no_wake_callback(argv[0]);
     test_observed_busy_release_wakes(latencies);
     test_set_wake_callback_enables_waiter();

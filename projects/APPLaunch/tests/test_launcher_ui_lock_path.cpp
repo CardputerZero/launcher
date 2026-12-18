@@ -98,32 +98,32 @@ void set_env(const char *name, const std::string &value)
     assert(setenv(name, value.c_str(), 1) == 0);
 }
 
-// Redirects the process stderr fd to a temporary file and returns its text.
-// The lock module writes diagnostics with fprintf(stderr, ...).
-class CapturedStderr
+// Redirects the process stdout fd to a temporary file and returns its text.
+// The lock module writes SLOG* diagnostics to stdout.
+class CapturedLog
 {
 public:
-    CapturedStderr()
+    CapturedLog()
     {
-        std::fflush(stderr);
-        char pattern[] = "/tmp/applaunch-ui-lock-stderr.XXXXXX";
+        std::fflush(stdout);
+        char pattern[] = "/tmp/applaunch-ui-lock-stdout.XXXXXX";
         const int file_fd = mkstemp(pattern);
         assert(file_fd >= 0);
         path_ = pattern;
-        saved_fd_ = dup(STDERR_FILENO);
+        saved_fd_ = dup(STDOUT_FILENO);
         assert(saved_fd_ >= 0);
-        assert(dup2(file_fd, STDERR_FILENO) == STDERR_FILENO);
+        assert(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
         assert(close(file_fd) == 0);
     }
 
-    ~CapturedStderr()
+    ~CapturedLog()
     {
         restore();
         if (!path_.empty()) unlink(path_.c_str());
     }
 
-    CapturedStderr(const CapturedStderr &) = delete;
-    CapturedStderr &operator=(const CapturedStderr &) = delete;
+    CapturedLog(const CapturedLog &) = delete;
+    CapturedLog &operator=(const CapturedLog &) = delete;
 
     std::string finish()
     {
@@ -140,8 +140,8 @@ private:
     void restore()
     {
         if (saved_fd_ < 0) return;
-        std::fflush(stderr);
-        assert(dup2(saved_fd_, STDERR_FILENO) == STDERR_FILENO);
+        std::fflush(stdout);
+        assert(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
         assert(close(saved_fd_) == 0);
         saved_fd_ = -1;
     }
@@ -243,7 +243,7 @@ void test_legacy_fallback_warning()
     const std::string legacy = std::string("/tmp/") + kLockName;
     std::string text;
     {
-        CapturedStderr capture;
+        CapturedLog capture;
         // The fallback warning is one-time per process, even across calls.
         assert(launcher_ui_lock::default_lock_path() == legacy);
         assert(launcher_ui_lock::default_lock_path() == legacy);
@@ -261,7 +261,7 @@ void test_screen_token_unavailable_recovery(const std::string &dir)
     ScreenToken token(path);
     std::string text;
     {
-        CapturedStderr capture;
+        CapturedLog capture;
         assert(token.try_acquire() == Acquire::unavailable);
         assert(!token.owns());
         assert(token.unavailable());

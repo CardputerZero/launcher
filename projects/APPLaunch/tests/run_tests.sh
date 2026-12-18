@@ -312,25 +312,31 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
 # the shared launcher_ui_lock.cpp links pthread symbols, so compile with -pthread).
 # C6/C9 path-resolution and diagnostics coverage is in test_launcher_ui_lock_path.cpp.
 ui_lock_wrap_flags=""
+ui_lock_open_wrap_flags=""
 if [ "$(uname -s)" = Linux ]; then
     ui_lock_wrap_flags="-DLOCK_TEST_WRAP_FLOCK=1 -Wl,--wrap=flock"
+    ui_lock_open_wrap_flags="-Wl,--wrap=open"
 fi
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread $ui_lock_wrap_flags \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     "$test_root/test_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_ui_lock"
 "$build_dir/test_ui_lock"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     "$test_root/test_launcher_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_launcher_ui_lock"
 "$build_dir/test_launcher_ui_lock"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread $ui_lock_open_wrap_flags \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     "$test_root/test_launcher_ui_lock_waiter.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_launcher_ui_lock_waiter"
 "$build_dir/test_launcher_ui_lock_waiter"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     "$test_root/test_launcher_ui_lock_path.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_launcher_ui_lock_path"

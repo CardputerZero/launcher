@@ -5,6 +5,7 @@
  */
 
 #include "launcher_ui_lock.hpp"
+#include "sample_log.h"
 
 #include <chrono>
 #include <cerrno>
@@ -69,8 +70,9 @@ std::int64_t elapsed_ms_since(std::chrono::steady_clock::time_point start)
 
 void log_pause_resumed(std::int64_t elapsed_ms)
 {
-    std::fprintf(stderr, "[UI_LOCK] page UI lock released, UI resumed after %lld ms\n",
-                 static_cast<long long>(elapsed_ms));
+    SLOGI("[UI_LOCK] page UI lock released, UI resumed after %lld ms",
+          static_cast<long long>(elapsed_ms));
+    std::fflush(stdout);
 }
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -153,10 +155,10 @@ std::string default_lock_path()
     const std::string legacy = join_lock_path("/tmp");
     static std::atomic<bool> warned_fallback{false};
     if (!warned_fallback.exchange(true)) {
-        std::fprintf(stderr,
-                     "[UI_LOCK] page UI lock runtime dir unavailable (XDG_RUNTIME_DIR=%s, %s not usable); "
-                     "falling back to legacy lock path %s\n",
-                     (xdg != nullptr && xdg[0] != '\0') ? xdg : "<unset>", run_user_dir.c_str(), legacy.c_str());
+        SLOGW("[UI_LOCK] page UI lock runtime dir unavailable (XDG_RUNTIME_DIR=%s, %s not usable); "
+              "falling back to legacy lock path %s",
+              (xdg != nullptr && xdg[0] != '\0') ? xdg : "<unset>", run_user_dir.c_str(), legacy.c_str());
+        std::fflush(stdout);
     }
     return legacy;
 #endif
@@ -241,6 +243,8 @@ struct WaiterControl {
     bool shutdown = false;
     bool worker_started = false;
     bool retry_required = false;
+    bool open_retry_required = false;
+    std::chrono::steady_clock::time_point next_open_attempt{};
 
     // Persistent worker: watches one target at a time; queued targets are only
     // added while the worker is idle.
@@ -258,6 +262,7 @@ struct WaiterControl {
 namespace {
 
 constexpr std::size_t kMaxHelperWaiters = 4;
+constexpr auto kOpenRetryInterval = std::chrono::milliseconds(1000);
 
 // Must be called with ctl.mu held.
 void erase_helper(WaiterControl &ctl, const Target &target)
@@ -279,20 +284,30 @@ void invoke_wake_locked(WaiterControl &ctl)
     try {
         ctl.wake();
     } catch (...) {
-        std::fprintf(stderr, "[UI_LOCK] page UI lock wake callback threw an exception\n");
+        SLOGW("[UI_LOCK] page UI lock wake callback threw an exception");
+        std::fflush(stdout);
     }
 }
 
-// Must be called with ctl.mu held. Waking the runner on a waiter error makes
-// the gate re-probe (and degrade to unavailable if the path is really gone)
-// instead of sleeping forever; the runner's next probe/disarm stops retries.
+// Must be called with ctl.mu held. Persistent open failures are retried at
+// kOpenRetryInterval by the runner's bounded wait; only the first failure
+// wakes the runner and logs, so a missing or unreadable path cannot spin.
 void log_waiter_error_and_wake_locked(WaiterControl &ctl, int error)
 {
     if (ctl.shutdown || !ctl.waiter_paused) return;
-    std::fprintf(stderr,
-                 "[UI_LOCK] wake waiter cannot watch the page UI lock file (errno=%d); waking UI to re-check\n",
-                 error);
+    ctl.next_open_attempt = std::chrono::steady_clock::now() + kOpenRetryInterval;
+    if (ctl.open_retry_required) return;
+    ctl.open_retry_required = true;
+    SLOGW("[UI_LOCK] wake waiter cannot watch the page UI lock file (errno=%d); waking UI to re-check",
+          error);
+    std::fflush(stdout);
     invoke_wake_locked(ctl);
+}
+
+void note_waiter_open_success_locked(WaiterControl &ctl)
+{
+    ctl.open_retry_required = false;
+    ctl.next_open_attempt = {};
 }
 
 // Blocks on a separate OFD until the lock is free, then unlocks it again.
@@ -347,9 +362,13 @@ void worker_main(std::shared_ptr<WaiterControl> ctl)
             // Record the inode actually opened so later busy probes can dedupe
             // against this target even if the path was replaced before open().
             std::lock_guard<std::mutex> lk(ctl->mu);
+            note_waiter_open_success_locked(*ctl);
             ctl->in_flight_target.dev = static_cast<std::uint64_t>(info.st_dev);
             ctl->in_flight_target.ino = static_cast<std::uint64_t>(info.st_ino);
             ctl->in_flight_target.known = true;
+        } else {
+            std::lock_guard<std::mutex> lk(ctl->mu);
+            note_waiter_open_success_locked(*ctl);
         }
         int error = 0;
         const int result = waiter_acquire_and_unlock(*ctl, fd, error);
@@ -390,6 +409,10 @@ void helper_main(std::shared_ptr<WaiterControl> ctl, Target target)
         erase_helper(*ctl, target);
         log_waiter_error_and_wake_locked(*ctl, error);
         return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(ctl->mu);
+        note_waiter_open_success_locked(*ctl);
     }
     int error = 0;
     const int result = waiter_acquire_and_unlock(*ctl, fd, error);
@@ -473,7 +496,8 @@ Acquire ScreenToken::try_acquire()
                 owns_ = true;
                 if (warned_unavailable_) {
                     warned_unavailable_ = false;
-                    std::fprintf(stderr, "[UI_LOCK] page UI lock available again (%s)\n", path_.c_str());
+                    SLOGI("[UI_LOCK] page UI lock available again (%s)", path_.c_str());
+                    std::fflush(stdout);
                 }
                 return Acquire::acquired;
             }
@@ -497,8 +521,9 @@ Acquire ScreenToken::try_acquire()
     if (last_error == 0) last_error = ENOENT;
     if (!warned_unavailable_) {
         warned_unavailable_ = true;
-        std::fprintf(stderr, "[UI_LOCK] cannot take %s: %s; drawing without the page UI lock\n",
-                     path_.c_str(), std::strerror(last_error));
+        SLOGW("[UI_LOCK] cannot take %s: %s; drawing without the page UI lock",
+              path_.c_str(), std::strerror(last_error));
+        std::fflush(stdout);
     }
     return Acquire::unavailable;
 #endif
@@ -579,7 +604,8 @@ void PageUiLock::notify(bool locked)
     try {
         callback_(locked);
     } catch (...) {
-        std::fprintf(stderr, "[UI_LOCK] page UI lock callback threw an exception\n");
+        SLOGW("[UI_LOCK] page UI lock callback threw an exception");
+        std::fflush(stdout);
     }
 }
 
@@ -600,9 +626,14 @@ void PageUiLock::arm_waiter_if_needed()
         // thread-free behavior (tests, demo, emulator).
         control->waiter_paused = false;
         control->retry_required = false;
+        control->open_retry_required = false;
+        control->next_open_attempt = {};
         return;
     }
     control->waiter_paused = true;
+    if (control->open_retry_required &&
+        std::chrono::steady_clock::now() < control->next_open_attempt)
+        return;
 
     // Already covered by the worker (in flight or queued) or a helper?
     if (control->in_flight && detail::same_target(control->in_flight_target, target)) {
@@ -636,8 +667,10 @@ void PageUiLock::arm_waiter_if_needed()
             if (!started) {
                 control->worker_started = false;
                 control->pending.pop_back();
-                if (!control->retry_required)
-                    std::fprintf(stderr, "[UI_LOCK] cannot start the page UI lock wake waiter thread\n");
+                if (!control->retry_required) {
+                    SLOGW("[UI_LOCK] cannot start the page UI lock wake waiter thread");
+                    std::fflush(stdout);
+                }
                 control->retry_required = true;
                 return;
             }
@@ -653,7 +686,8 @@ void PageUiLock::arm_waiter_if_needed()
     if (control->helpers.size() >= detail::kMaxHelperWaiters) {
         if (!control->helper_cap_logged) {
             control->helper_cap_logged = true;
-            std::fprintf(stderr, "[UI_LOCK] page UI lock wake helper limit reached; keeping existing watchers\n");
+            SLOGW("[UI_LOCK] page UI lock wake helper limit reached; keeping existing watchers");
+            std::fflush(stdout);
         }
         control->retry_required = false;
         return;
@@ -670,8 +704,10 @@ void PageUiLock::arm_waiter_if_needed()
         control->retry_required = false;
     } else {
         control->helpers.pop_back();
-        if (!control->retry_required)
-            std::fprintf(stderr, "[UI_LOCK] cannot start the page UI lock wake helper thread\n");
+        if (!control->retry_required) {
+            SLOGW("[UI_LOCK] cannot start the page UI lock wake helper thread");
+            std::fflush(stdout);
+        }
         control->retry_required = true;
     }
 #else
@@ -683,7 +719,7 @@ bool PageUiLock::waiter_retry_required() const
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     if (!waiters_) return false;
     std::lock_guard<std::mutex> lk(waiters_->mu);
-    return waiters_->retry_required && !waiters_->shutdown;
+    return (waiters_->retry_required || waiters_->open_retry_required) && !waiters_->shutdown;
 #else
     return false;
 #endif
@@ -695,7 +731,11 @@ void PageUiLock::disarm_waiters(bool clear_retry)
     if (!waiters_) return;
     std::lock_guard<std::mutex> lk(waiters_->mu);
     waiters_->waiter_paused = false;
-    if (clear_retry) waiters_->retry_required = false;
+    if (clear_retry) {
+        waiters_->retry_required = false;
+        waiters_->open_retry_required = false;
+        waiters_->next_open_attempt = {};
+    }
     // Unstarted requests are cancelled: they were armed for a pause that is
     // already over. Waiters already blocked in flock() cannot be interrupted;
     // they see waiter_paused == false after acquiring and release silently.
@@ -713,6 +753,8 @@ void PageUiLock::shutdown_waiters()
     std::lock_guard<std::mutex> lk(waiters_->mu);
     waiters_->waiter_paused = false;
     waiters_->retry_required = false;
+    waiters_->open_retry_required = false;
+    waiters_->next_open_attempt = {};
     waiters_->shutdown = true;
     waiters_->pending.clear();
     // Clearing the callback under the mutex guarantees it cannot run after
@@ -753,13 +795,13 @@ bool PageUiLock::begin_frame()
         arm_waiter_if_needed();
         if (first_pause) {
             if (holder_pid_ >= 0) {
-                std::fprintf(stderr,
-                             "[UI_LOCK] page UI lock held by another program (%s, holder pid=%lld), UI paused\n",
-                             path().c_str(), static_cast<long long>(holder_pid_));
+                SLOGI("[UI_LOCK] page UI lock held by another program (%s, holder pid=%lld), UI paused",
+                      path().c_str(), static_cast<long long>(holder_pid_));
+                std::fflush(stdout);
             } else {
-                std::fprintf(stderr,
-                             "[UI_LOCK] page UI lock held by another program (%s, holder pid=unknown), UI paused\n",
-                             path().c_str());
+                SLOGI("[UI_LOCK] page UI lock held by another program (%s, holder pid=unknown), UI paused",
+                      path().c_str());
+                std::fflush(stdout);
             }
             notify(true);
         }
@@ -799,7 +841,8 @@ void PageUiLock::yield_for_external_app()
     // has no token and must not start owning one after the child exits.
     yielded_ = yielded_ || token_.owns() || paused_;
     if (token_.owns()) {
-        std::fprintf(stderr, "[UI_LOCK] page UI lock yielded for external app (%s)\n", path().c_str());
+        SLOGI("[UI_LOCK] page UI lock yielded for external app (%s)", path().c_str());
+        std::fflush(stdout);
     }
     // The ExecBlocking window belongs to the external app: re-anchor the pause
     // timer so a later resume reports time since the hand-off rather than

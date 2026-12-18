@@ -611,6 +611,8 @@ static void cp0_sdl_keyboard_delete_cb(lv_event_t *event)
 void lv_sdl_keyboard_handler(SDL_Event *event)
 {
     if (event == NULL) return;
+    if (cp0_sdl_keyboard_event_discarded(&cp0_sdl_keyboard_discard_state, event))
+        return;
     uint32_t win_id = UINT32_MAX;
     switch (event->type) {
     case SDL_KEYDOWN:

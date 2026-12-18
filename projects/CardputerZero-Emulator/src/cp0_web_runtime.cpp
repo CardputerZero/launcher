@@ -117,6 +117,7 @@ namespace {
 
 std::atomic<int> keyboard_input_context{KBD_INPUT_CONTEXT_NAVIGATION};
 cp0_keyboard_key_filter_t keyboard_key_filter = nullptr;
+std::atomic<bool> web_external_handover{false};
 
 struct WebKeyboard {
     key_item current{};
@@ -358,7 +359,12 @@ void enqueue_key(const key_item *event)
     elm->flage = 0;
     elm->builtin = true;
 
-    if (elm->key_code == KEY_ESC) cp0_esc_state_write(elm->key_state);
+    if (elm->key_code == KEY_ESC) {
+        if (web_external_handover.load(std::memory_order_acquire))
+            cp0_esc_state_reset();
+        else
+            cp0_esc_state_write(elm->key_state);
+    }
 
     if (LVGL_RUN_FLAGE) {
         pthread_mutex_lock(&keyboard_mutex);
@@ -517,6 +523,13 @@ __attribute__((weak)) void ui_global_hint_on_key(const key_item *) {}
 
 void keyboard_pause(void) {}
 void keyboard_resume(void) {}
+void cp0_keyboard_set_external_handover(bool active)
+{
+    web_external_handover.store(active, std::memory_order_release);
+    if (active) cp0_esc_state_reset();
+}
+bool cp0_keyboard_take_discarded_shift(void) { return false; }
+void cp0_keyboard_discard_pending_events(void) {}
 void *keyboard_read_thread(void *) { return nullptr; }
 void kbd_dump_keymap_table(void) {}
 

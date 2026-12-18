@@ -22,6 +22,7 @@ typedef struct {
 
 static keyboard_tracked_state_t tracked_keys[2];
 static bool lost_shift_release;
+static bool external_handover_active;
 
 static void initialize_queue(void)
 {
@@ -59,7 +60,6 @@ static bool is_shift_code(uint32_t code)
 static void note_discarded_key(uint32_t code)
 {
     if (is_shift_code(code)) lost_shift_release = true;
-    if (code == KEY_ESC) cp0_esc_state_reset();
 }
 
 static void track_discarded_item(const struct key_item *item)
@@ -126,7 +126,12 @@ int cp0_keyboard_queue_push(const struct key_item *item)
             STAILQ_INSERT_TAIL(&keyboard_queue, copy, entries);
         }
     }
-    if (!drop && copy->key_code == KEY_ESC) cp0_esc_state_write(copy->key_state);
+    if (copy->key_code == KEY_ESC) {
+        if (external_handover_active)
+            cp0_esc_state_reset();
+        else
+            cp0_esc_state_write(copy->key_state);
+    }
     void (*notify)(void) = wake ? wake_callback : NULL;
     pthread_mutex_unlock(&keyboard_mutex);
     if (drop) free(copy);
@@ -168,7 +173,6 @@ void cp0_keyboard_queue_clear(void)
             if (!tracked_keys[builtin].held[code]) continue;
             tracked_keys[builtin].discard_release[code] = 1;
             if (is_shift_code(code)) lost_shift_release = true;
-            if (code == KEY_ESC) cp0_esc_state_reset();
         }
     }
     pthread_mutex_unlock(&keyboard_mutex);
@@ -194,12 +198,20 @@ void cp0_keyboard_queue_discard_external(void)
         if (!tracked_keys[0].held[code]) continue;
         tracked_keys[0].discard_release[code] = 1;
         if (is_shift_code(code)) lost_shift_release = true;
-        if (code == KEY_ESC && !tracked_keys[1].held[KEY_ESC]) cp0_esc_state_reset();
     }
     if (STAILQ_EMPTY(&kept))
         STAILQ_INIT(&keyboard_queue);
     else
         keyboard_queue = kept;
+    pthread_mutex_unlock(&keyboard_mutex);
+}
+
+void cp0_keyboard_set_external_handover(bool active)
+{
+    cp0_keyboard_queue_init();
+    pthread_mutex_lock(&keyboard_mutex);
+    external_handover_active = active;
+    if (active) cp0_esc_state_reset();
     pthread_mutex_unlock(&keyboard_mutex);
 }
 

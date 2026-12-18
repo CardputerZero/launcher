@@ -808,6 +808,7 @@ extern "C" void ui_screensaver_init(void)
 extern "C" void ui_screensaver_deinit(void)
 {
     s_handover = ExternalHandoverSnapshot{};
+    cp0_keyboard_set_external_handover(false);
     clear_handover_swallowed_keys();
     if (s_timer) {
         lv_timer_delete(s_timer);
@@ -912,6 +913,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
     try {
     if (s_handover.active)
         return;
+    cp0_keyboard_set_external_handover(true);
     clear_handover_swallowed_keys();
 
     /* A pending TAB long-press must not resume after the takeover: its release
@@ -938,6 +940,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
     } catch (...) {
         SLOGW("[UI_LOCK] failed to snapshot launcher state for hand-over");
         s_handover = ExternalHandoverSnapshot{};
+        cp0_keyboard_set_external_handover(false);
     }
 }
 
@@ -1043,9 +1046,11 @@ extern "C" void ui_screensaver_external_handover_end(void)
     if (s_timer)
         lv_timer_resume(s_timer);
     update_timer_period();
+    cp0_keyboard_set_external_handover(false);
     } catch (...) {
         SLOGW("[UI_LOCK] failed to restore launcher state after hand-over");
         s_handover = ExternalHandoverSnapshot{};
+        cp0_keyboard_set_external_handover(false);
         if (s_timer)
             lv_timer_resume(s_timer);
     }

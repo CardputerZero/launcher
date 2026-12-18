@@ -246,6 +246,8 @@ for forbidden in (
 
 # Begin snapshots the lock state, foreground flag, deep-sleep stage, backlight,
 # status pause and black-panel timer, and freezes the screensaver timer.
+assert "cp0_keyboard_set_external_handover(true);" in handover_begin_code
+assert "cp0_keyboard_set_external_handover(false);" in handover_end_code
 for token in (
     "s_model.active()",
     "s_lock.state()",

@@ -670,6 +670,9 @@ static void test_external_handover_drops_stale_key_release()
     ui_screensaver_external_handover_begin();
     assert(s_handover.active);
     LVGL_RUN_FLAGE = 0;
+    cp0_esc_state_write(KBD_KEY_PRESSED);
+    key(KEY_ESC, KBD_KEY_PRESSED, true);
+    assert(cp0_esc_state_read() == 0);
     key(KEY_ENTER, KBD_KEY_PRESSED, true);
     assert(!cp0_keyboard_queue_has_data());
     LVGL_RUN_FLAGE = 1;
@@ -707,6 +710,30 @@ static void test_external_handover_drops_stale_key_release()
         key(code, KBD_KEY_RELEASED, true, false);
         key(code, KBD_KEY_RELEASED, true, true);
     }
+}
+
+/* An explicit external app launch (Launch::launch_Exec) also sets
+ * LVGL_RUN_FLAGE = 0, but automation-injected ESC must still arm the exit
+ * state; only the page-takeover hand-over suppresses it. */
+static void test_explicit_external_app_injected_escape_state()
+{
+    LVGL_RUN_FLAGE = 0;
+    cp0_esc_state_reset();
+    key_item press{};
+    press.key_code = KEY_ESC;
+    press.key_state = KBD_KEY_PRESSED;
+    press.builtin = true;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_PRESSED);
+    assert(!cp0_keyboard_queue_has_data());
+    key_item release = press;
+    release.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_RELEASED);
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_queue_clear();
+    assert(!s_handover.active);
+    assert(!cp0_keyboard_queue_has_data());
 }
 
 /* The hand-over snapshot must not mistake an external program's backlight
@@ -1653,6 +1680,7 @@ int main()
     test_external_handover_awake_unlocked();
     test_external_handover_working_backlight();
     test_external_handover_drops_stale_key_release();
+    test_explicit_external_app_injected_escape_state();
     test_external_handover_cancels_pending_hold();
     test_external_handover_lock_states();
     test_external_handover_deep_sleep();

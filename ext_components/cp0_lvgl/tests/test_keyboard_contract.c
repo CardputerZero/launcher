@@ -274,12 +274,33 @@ int main(void)
     free(item);
     cp0_keyboard_queue_clear();
 
-    /* Keys dropped while paused must not update the global ESC watchdog state;
-     * clearing a held Shift or dropping its release must notify the terminal. */
+    /* An explicitly launched external app pauses LVGL with flag 0 but still
+     * needs injected ESC state (automation exit); page takeover handover
+     * suppresses it and resets the watchdog state on entry. */
     cp0_esc_state_reset();
     LVGL_RUN_FLAGE = 0;
     assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_PRESSED);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_RELEASED);
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_queue_clear();
+
+    cp0_esc_state_write(KBD_KEY_PRESSED);
+    cp0_keyboard_set_external_handover(true);
     assert(cp0_esc_state_read() == 0);
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == 0);
+    cp0_keyboard_set_external_handover(false);
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_queue_clear();
+
+    /* clearing a held Shift or dropping its release must notify the terminal. */
+    cp0_esc_state_reset();
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_PRESSED);
     LVGL_RUN_FLAGE = 1;
     cp0_keyboard_queue_clear();
     assert(!cp0_keyboard_take_discarded_shift());

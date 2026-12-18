@@ -97,6 +97,10 @@ runner_header = read(RUNNER_FILES[1])
 assert "update_gate" in runner_header
 assert "before_sleep" in runner_header
 assert "pause_retry_ms" in runner_header
+assert (
+    runner_header.index("bool wake_on_keyboard_input = false;")
+    < runner_header.index("std::function<std::uint32_t()> pause_retry_ms;")
+)
 runner_source = read(RUNNER_FILES[0])
 assert runner_source.count("cp0_keyboard_discard_pending_events();") >= 2
 # Comments must say the shared component implements no screen ownership/UI lock.
@@ -210,6 +214,8 @@ assert "kMaxHelperWaiters" in lock_cpp
 # C9: diagnostics report holder pid (best effort from Linux /proc/locks),
 # pause duration on release/reclaim, and one-time recovery from unavailable,
 # plus a small non-POSIX status snapshot for tests/diagnostics.
+assert '#include "sample_log.h"' in lock_cpp
+assert "fprintf" not in lock_cpp
 for token in (
     "[UI_LOCK] page UI lock held by another program",
     "holder pid=",

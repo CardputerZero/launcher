@@ -92,31 +92,31 @@ void release_holder(pid_t child)
     assert(WIFSIGNALED(status));
 }
 
-// Redirects the process stderr fd to a temporary file and returns its text.
-class CapturedStderr
+// Redirects the process stdout fd to a temporary file and returns its text.
+class CapturedLog
 {
 public:
-    CapturedStderr()
+    CapturedLog()
     {
-        std::fflush(stderr);
-        char pattern[] = "/tmp/applaunch-page-ui-lock-stderr.XXXXXX";
+        std::fflush(stdout);
+        char pattern[] = "/tmp/applaunch-page-ui-lock-stdout.XXXXXX";
         const int file_fd = mkstemp(pattern);
         assert(file_fd >= 0);
         path_ = pattern;
-        saved_fd_ = dup(STDERR_FILENO);
+        saved_fd_ = dup(STDOUT_FILENO);
         assert(saved_fd_ >= 0);
-        assert(dup2(file_fd, STDERR_FILENO) == STDERR_FILENO);
+        assert(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
         assert(close(file_fd) == 0);
     }
 
-    ~CapturedStderr()
+    ~CapturedLog()
     {
         restore();
         if (!path_.empty()) unlink(path_.c_str());
     }
 
-    CapturedStderr(const CapturedStderr &) = delete;
-    CapturedStderr &operator=(const CapturedStderr &) = delete;
+    CapturedLog(const CapturedLog &) = delete;
+    CapturedLog &operator=(const CapturedLog &) = delete;
 
     std::string finish()
     {
@@ -133,8 +133,8 @@ private:
     void restore()
     {
         if (saved_fd_ < 0) return;
-        std::fflush(stderr);
-        assert(dup2(saved_fd_, STDERR_FILENO) == STDERR_FILENO);
+        std::fflush(stdout);
+        assert(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
         assert(close(saved_fd_) == 0);
         saved_fd_ = -1;
     }
@@ -320,7 +320,7 @@ void test_busy_status_and_pause_duration_logs(const std::string &path)
 
     std::string text;
     {
-        CapturedStderr capture;
+        CapturedLog capture;
         assert(!lock.begin_frame());
         const PageUiLock::Status busy_status = lock.status();
         assert(!busy_status.owns);
@@ -411,7 +411,7 @@ void test_reclaim_logs_pause_duration_after_yield(const std::string &path)
 
     std::string text;
     {
-        CapturedStderr capture;
+        CapturedLog capture;
         assert(lock.reclaim_after_external_app());
         text = capture.finish();
     }
