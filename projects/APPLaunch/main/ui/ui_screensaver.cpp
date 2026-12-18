@@ -703,11 +703,10 @@ void enter_lockscreen()
 std::string pin_entry_hint()
 {
     if (s_lock.pin_error()) return "Wrong PIN";
-    std::string hint = "PIN: ";
+    std::string hint = "Enter PIN: ";
     const std::size_t entered = std::min<std::size_t>(s_lock.pin_digits_entered(), lockscreen_pin::kPinLength);
     for (std::size_t index = 0; index < lockscreen_pin::kPinLength; ++index)
         hint.push_back(index < entered ? '*' : '_');
-    hint += "  BS=Del ESC";
     return hint;
 }
 
