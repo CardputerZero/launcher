@@ -188,7 +188,8 @@ int main()
 
     const unsigned long current_uid = static_cast<unsigned long>(geteuid());
     write_file(passwd_path,
-               "root:x:0:0:root:/root:/bin/bash\n" +
+               "other:x:" + std::to_string(current_uid + 1) +
+                   ":1000:other:/tmp:/bin/bash\n" +
                    passwd_entry(home, zsh, current_uid),
                0644);
     assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", home);
