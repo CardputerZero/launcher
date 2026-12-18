@@ -138,7 +138,7 @@ extern "C" const char *cp0_file_path_c(const char *file)
 }
 ```
 
-そのため、返される `const char *` は同じスレッド内では安定しており、LVGL の style API や image API に直接渡せます。スレッドをまたいでポインタを保存する場合は、代わりに `std::string` として保存してください。
+`keyboard_device` を除き、返される `const char *` は同じスレッド内では安定しており、LVGL の style API や image API に直接渡せます。`keyboard_device` は呼び出しごとにスレッドローカル文字列を最新の解決結果で書き換えるため、返却ポインタは同じスレッドで次に検索するまで有効です。保持する必要がある場合はすぐに `std::string` へコピーしてください。スレッドをまたいでポインタを保存する場合も `std::string` として保存してください。
 
 ## 4. 画像、音声、フォントの使用例
 

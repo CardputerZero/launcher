@@ -70,6 +70,13 @@ void cp0_keyboard_device_reject_candidate(const char *path);
 /* Clear candidates recorded by cp0_keyboard_device_reject_candidate(). */
 void cp0_keyboard_device_clear_rejected_candidates(void);
 
+/* Clear only the rejected candidate matching `path` directly or by resolving
+ * candidate symlinks to the same device node. */
+void cp0_keyboard_device_clear_rejected_for_path(const char *path);
+
+/* Clear the rejected candidate whose path contains `hardware_marker`. */
+void cp0_keyboard_device_clear_rejected_for_marker(const char *hardware_marker);
+
 /* Like cp0_keyboard_device_resolve(), but returns a candidate name when no node
  * exists so callers that must name a concrete path keep their old error
  * behavior: the historical I2C candidate normally, or the first non-rejected

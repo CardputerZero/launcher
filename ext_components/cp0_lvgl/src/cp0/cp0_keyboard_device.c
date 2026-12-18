@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include "cp0_keyboard_device.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -72,6 +73,40 @@ void cp0_keyboard_device_reject_candidate(const char *path)
 void cp0_keyboard_device_clear_rejected_candidates(void)
 {
     atomic_store_explicit(&rejected_candidate_mask, 0u, memory_order_release);
+}
+
+static void clear_candidate_index(int index)
+{
+    if (index < 0 || index >= 32) return;
+    atomic_fetch_and_explicit(&rejected_candidate_mask, ~(1u << (unsigned)index),
+                              memory_order_release);
+}
+
+void cp0_keyboard_device_clear_rejected_for_path(const char *path)
+{
+    if (path == NULL || path[0] == '\0') return;
+    clear_candidate_index(candidate_index(path));
+    char resolved[PATH_MAX];
+    if (realpath(path, resolved) == NULL) return;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (candidates == NULL) return;
+    for (size_t i = 0; i < count; ++i) {
+        char target[PATH_MAX];
+        if (realpath(candidates[i], target) != NULL && strcmp(target, resolved) == 0)
+            clear_candidate_index((int)i);
+    }
+}
+
+void cp0_keyboard_device_clear_rejected_for_marker(const char *hardware_marker)
+{
+    if (hardware_marker == NULL || hardware_marker[0] == '\0') return;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (candidates == NULL) return;
+    for (size_t i = 0; i < count; ++i) {
+        if (strstr(candidates[i], hardware_marker) != NULL) clear_candidate_index((int)i);
+    }
 }
 
 static const char *resolve_candidates(const char *app_override,

@@ -769,7 +769,7 @@ static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
             cp0_esc_state_reset();
         if (was_builtin) {
             kc->fn_pressed = false;
-            if (kc->builtin_syspath_marker[0] != '\0') kc->builtin_sysname[0] = '\0';
+            kc->builtin_sysname[0] = '\0';
             if (kc->compose_state) xkb_compose_state_reset(kc->compose_state);
         }
         if (rescan) schedule_hotplug_rescan(kc, 0);
@@ -854,7 +854,10 @@ static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *p
              libinput_sysname && libinput_sysname[0] ? libinput_sysname : sysname);
     snprintf(slot->syspath, sizeof(slot->syspath), "%.511s", syspath);
     slot->builtin = builtin;
-    if (builtin) cp0_keyboard_device_clear_rejected_candidates();
+    if (builtin) {
+        cp0_keyboard_device_clear_rejected_for_path(path);
+        cp0_keyboard_device_clear_rejected_for_marker(kc->builtin_syspath_marker);
+    }
 
     SLOGI("[KBD] keyboard added: %s (%s)%s",
           libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
@@ -1199,7 +1202,7 @@ static void disable_external_keyboard(void *context)
 }
 
 struct builtin_error_log {
-    char paths[4][512];
+    char paths[4][PATH_MAX];
     size_t count;
 };
 
@@ -1237,6 +1240,22 @@ static bool report_builtin_add_failure(struct builtin_error_log *log, const char
         SLOGW("[KBD] failed to add %s (root permissions may be required)", path);
     }
     return true;
+}
+
+static void stop_monitor_if_builtin_ready(struct kbd_ctx *kc,
+                                          struct udev_monitor **mon,
+                                          int *mon_fd,
+                                          uint64_t *udev_retry_at_ms)
+{
+    if (!kc || !mon || !mon_fd || !udev_retry_at_ms) return;
+    if (kc->external_enabled || !kbd_has_builtin_device(kc)) return;
+    if (*mon) udev_monitor_unref(*mon);
+    *mon = NULL;
+    *mon_fd = -1;
+    *udev_retry_at_ms = 0;
+    kc->rescan_pending = false;
+    kc->rescan_on_remove = false;
+    kc->hotplug_retry_attempts = 0;
 }
 
 /* ============================================================
@@ -1311,15 +1330,8 @@ void *keyboard_read_thread(void *argv) {
             udev_retry_at_ms = monotonic_ms() + 5000u;
         }
         if (udev) kbd_scan_udev_keyboards(&kc, udev);
-        if (!builtin_added && kbd_has_builtin_device(&kc)) {
-            builtin_added = true;
-            if (!kc.external_enabled) {
-                if (mon) udev_monitor_unref(mon);
-                mon = NULL;
-                mon_fd = -1;
-                udev_retry_at_ms = 0;
-            }
-        }
+        if (!builtin_added && kbd_has_builtin_device(&kc)) builtin_added = true;
+        stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
     }
 
     /* ---------- 2. xkbcommon ---------- */
@@ -1354,6 +1366,13 @@ void *keyboard_read_thread(void *argv) {
     uint64_t next_builtin_probe_ms = 0;
     while (!fatal && !atomic_load_explicit(&keyboard_shutdown_requested,
                                            memory_order_acquire)) {
+        if (device_path != NULL && !kbd_has_builtin_device(&kc)) {
+            free(device_path_arg);
+            device_path_arg = NULL;
+            device_path = NULL;
+            builtin_added = false;
+            next_builtin_probe_ms = 0;
+        }
         uint64_t now = monotonic_ms();
         if (cp0_keyboard_config_check_due(now, next_config_check_ms)) {
             next_config_check_ms = cp0_keyboard_next_config_check_ms(now);
@@ -1383,7 +1402,8 @@ void *keyboard_read_thread(void *argv) {
                     resolve_builtin_syspath_marker(copy, kc.builtin_syspath_marker,
                                                    sizeof(kc.builtin_syspath_marker));
                     if (kbd_mark_tracked_builtin(&kc, copy)) {
-                        cp0_keyboard_device_clear_rejected_candidates();
+                        cp0_keyboard_device_clear_rejected_for_path(copy);
+                        cp0_keyboard_device_clear_rejected_for_marker(kc.builtin_syspath_marker);
                         device_path_arg = copy;
                         device_path = copy;
                         builtin_added = true;
@@ -1409,16 +1429,10 @@ void *keyboard_read_thread(void *argv) {
                             reportable = report_builtin_add_failure(&error_log, found, result);
                         }
                     }
-                    if (builtin_added && !kc.external_enabled) {
-                        if (mon) udev_monitor_unref(mon);
-                        mon = NULL;
-                        mon_fd = -1;
-                        udev_retry_at_ms = 0;
-                        kc.rescan_pending = false;
-                        kc.rescan_on_remove = false;
-                        kc.hotplug_retry_attempts = 0;
+                    if (kbd_has_builtin_device(&kc) || reportable) {
+                        stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
+                        fflush(stdout);
                     }
-                    if (builtin_added || reportable) fflush(stdout);
                 }
             }
         }
@@ -1435,6 +1449,7 @@ void *keyboard_read_thread(void *argv) {
                     break;
                 }
             }
+            stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
             if (cp0_keyboard_monitor_recovery_needed(
                     kc.external_enabled, kbd_has_builtin_device(&kc)) &&
                 mon_fd < 0 && udev_retry_at_ms == 0) {
@@ -1447,6 +1462,7 @@ void *keyboard_read_thread(void *argv) {
             if (start_udev_monitor(&udev, &mon, &mon_fd)) {
                 udev_retry_at_ms = 0;
                 if (udev) kbd_scan_udev_keyboards(&kc, udev);
+                stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
             } else {
                 udev_retry_at_ms = now + 5000u;
             }
@@ -1546,6 +1562,7 @@ void *keyboard_read_thread(void *argv) {
                 }
                 while (handle_udev_monitor_event(&kc, mon, device_path)) {
                 }
+                stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
                 if (!drain_libinput_events(&kc, !paused)) {
                     fatal = true;
                     break;

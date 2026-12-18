@@ -138,7 +138,7 @@ extern "C" const char *cp0_file_path_c(const char *file)
 }
 ```
 
-Therefore, the returned `const char *` is stable within the thread and can be passed directly to LVGL style or image APIs. If saving the pointer across threads, prefer saving a `std::string` instead.
+Except for `keyboard_device`, the returned `const char *` is stable within the thread and can be passed directly to LVGL style or image APIs. Each `keyboard_device` call rewrites a thread-local string with the latest resolution, so its pointer is valid only until the next same-thread lookup; copy it to a `std::string` if it must be kept. Saving pointers across threads should also use `std::string` instead.
 
 ## 4. Image, Audio, and Font Usage Examples
 

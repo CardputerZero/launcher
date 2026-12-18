@@ -162,6 +162,23 @@ int main(void)
     g_fake_i2c_exists = false;
     g_fake_spi_exists = true;
     assert(strcmp(cp0_keyboard_device_resolve(), SPI_KEYBOARD_DEVICE) == 0);
+
+    g_fake_i2c_exists = true;
+    g_fake_spi_exists = true;
+    cp0_keyboard_device_clear_rejected_candidates();
+    cp0_keyboard_device_reject_candidate(I2C_KEYBOARD_DEVICE);
+    assert(strcmp(cp0_keyboard_device_resolve(), SPI_KEYBOARD_DEVICE) == 0);
+    cp0_keyboard_device_clear_rejected_for_path(SPI_KEYBOARD_DEVICE);
+    assert(strcmp(cp0_keyboard_device_resolve(), SPI_KEYBOARD_DEVICE) == 0);
+    cp0_keyboard_device_clear_rejected_for_path(I2C_KEYBOARD_DEVICE);
+    assert(strcmp(cp0_keyboard_device_resolve(), I2C_KEYBOARD_DEVICE) == 0);
+
+    cp0_keyboard_device_reject_candidate(I2C_KEYBOARD_DEVICE);
+    cp0_keyboard_device_clear_rejected_for_marker("4a80000.spi");
+    assert(strcmp(cp0_keyboard_device_resolve(), SPI_KEYBOARD_DEVICE) == 0);
+    cp0_keyboard_device_clear_rejected_for_marker("3f804000.i2c");
+    assert(strcmp(cp0_keyboard_device_resolve(), I2C_KEYBOARD_DEVICE) == 0);
+
     g_fake_i2c_exists = false;
     g_fake_spi_exists = false;
     cp0_keyboard_device_clear_rejected_candidates();
