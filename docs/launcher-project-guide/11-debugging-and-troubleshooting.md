@@ -279,7 +279,7 @@ ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0
 sudo evtest <the node listed above>
 ```
 
-If no built-in node exists, external USB/Bluetooth keyboards still work through udev hotplug. To force a specific node, temporarily override it:
+If no built-in node exists, external USB/Bluetooth keyboards still work through udev hotplug when `external_keyboard` is enabled in Settings → Keyboard → External (off by default). To force a specific node, temporarily override it:
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch

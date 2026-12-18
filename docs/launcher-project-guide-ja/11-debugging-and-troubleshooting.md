@@ -279,7 +279,7 @@ ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0
 sudo evtest <上に表示されたノード>
 ```
 
-内蔵ノードが無くても、外付け USB / Bluetooth キーボードは udev のホットプラグで動作します。特定のノードを強制する場合は一時的に上書きします。
+内蔵ノードが無くても、Settings → Keyboard → External で `external_keyboard` を有効にすれば（既定は無効）、外付け USB / Bluetooth キーボードは udev のホットプラグで動作します。特定のノードを強制する場合は一時的に上書きします。
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch

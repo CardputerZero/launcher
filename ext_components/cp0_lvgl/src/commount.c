@@ -32,10 +32,13 @@ void init_lvgl_env()
     const char *keyboard_device = getenv_default(
         "APPLAUNCH_LINUX_KEYBOARD_DEVICE",
         getenv_default("LV_LINUX_KEYBOARD_DEVICE", NULL));
-    if (keyboard_device != NULL)
+    if (keyboard_device != NULL) {
         setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
-    else
+        setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    } else {
         unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+        unsetenv("LV_LINUX_KEYBOARD_DEVICE");
+    }
 
     const char *default_keyboard_map = cp0_file_path("keyboard_map");
     const char *keyboard_map = getenv_default("LV_LINUX_KEYBOARD_MAP", default_keyboard_map);

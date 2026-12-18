@@ -851,11 +851,7 @@ static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *p
     }
 
     struct libinput_device *dev = libinput_path_add_device(kc->li, devnode);
-    if (!dev) {
-        SLOGW("[KBD] failed to add input device %s", devnode);
-        fflush(stdout);
-        return KBD_ADD_FAILED;
-    }
+    if (!dev) return KBD_ADD_FAILED;
 
     if (!libinput_device_has_capability(dev, LIBINPUT_DEVICE_CAP_KEYBOARD)) {
         libinput_path_remove_device(dev);
