@@ -686,8 +686,11 @@ void UISettingTreePage::create_page_detail()
             mode_tree.append_child(dark_time, SettingEntry{"300S"});
         }
         {
-            mode_tree.append_child(
+            NodeIter lock_pin = mode_tree.append_child(
                 screen, SettingEntry{"Lock PIN", settings_lock_pin_page_factory, PageType::FullCustom});
+            lock_pin->icon_enabled = true;
+            lock_pin->Componens_api.append(settings_lock_pin_status_api);
+            lock_pin->status_read_policy = SettingStatusReadPolicy::Direct;
         }
     }
 

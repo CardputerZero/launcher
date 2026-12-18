@@ -41,6 +41,7 @@ assert "esc_hold_hint_controller().set_return_home_enabled(true)" in PAGE
 assert "restore_esc_home()" in PAGE
 assert "SetManyAndSave" in PAGE
 assert "lockscreen_pin::kConfigKey" in PAGE
+assert "void settings_lock_pin_status_api(int cmd, void *data)" in PAGE
 assert '{"Save"}' not in PAGE
 
 assert "lockscreen_pin::verify_pin" in MODEL
