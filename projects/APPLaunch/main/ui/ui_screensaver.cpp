@@ -954,7 +954,9 @@ extern "C" void ui_screensaver_external_handover_end(void)
     s_lock.shift_timestamps(elapsed);
     s_black_since = snapshot.black_since == 0 ? 0 : snapshot.black_since + elapsed;
 
-    const int current_backlight = launcher_media_controls::capture_backlight_raw();
+    int current_backlight = -1;
+    const bool current_backlight_known =
+        launcher_media_controls::try_capture_backlight_raw(&current_backlight);
     const bool screen_off_suspended = snapshot.screen_off_backlight_raw >= 0;
     /* The status pause and LED suspend always accompany the screen-off stage;
      * keep them restored even if the backlight write had failed at entry. */
@@ -971,7 +973,7 @@ extern "C" void ui_screensaver_external_handover_end(void)
                 SLOGW("[POWER] cpufreq powersave unavailable while restoring the hand-over snapshot");
         } catch (...) {
         }
-        if (current_backlight != 0)
+        if (!current_backlight_known || current_backlight != 0)
             launcher_media_controls::restore_backlight_raw(0);
         if (cp0_status_pause_get() == 0)
             cp0_status_pause_set(1);
@@ -992,7 +994,7 @@ extern "C" void ui_screensaver_external_handover_end(void)
         if (screen_off_suspended) {
             /* The lock screen was black (or its backlight was suspended): keep
              * the panel dark and the status/LED staging cold. */
-            if (current_backlight != 0)
+            if (!current_backlight_known || current_backlight != 0)
                 launcher_media_controls::restore_backlight_raw(0);
             if (cp0_status_pause_get() == 0)
                 cp0_status_pause_set(1);
@@ -1001,7 +1003,8 @@ extern "C" void ui_screensaver_external_handover_end(void)
         } else {
             /* Restore the exact pre-takeover hardware state, including a dark
              * raw value if the screen legitimately had no light. */
-            if (snapshot.backlight_raw >= 0 && current_backlight != snapshot.backlight_raw)
+            if (snapshot.backlight_raw >= 0 &&
+                (!current_backlight_known || current_backlight != snapshot.backlight_raw))
                 launcher_media_controls::restore_backlight_raw(snapshot.backlight_raw);
             if (status_suspended) {
                 if (cp0_status_pause_get() == 0)

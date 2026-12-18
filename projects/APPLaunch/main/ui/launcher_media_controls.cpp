@@ -238,7 +238,7 @@ int backlight_max()
     return maximum > 0 ? maximum : 100;
 }
 
-int read_backlight_raw(int maximum)
+int read_hardware_backlight_raw()
 {
     int raw = -1;
     cp0_signal_settings_api({"BacklightRead"}, [&](int code, std::string data) {
@@ -246,6 +246,12 @@ int read_backlight_raw(int maximum)
         if (code == 0 && LauncherMediaControlsModel::parse_int(data, parsed) && parsed >= 0)
             raw = parsed;
     });
+    return raw;
+}
+
+int read_backlight_raw(int maximum)
+{
+    int raw = read_hardware_backlight_raw();
     if (raw < 0) {
         const int fallback_index = setup_values::brightness_step_index(
             model.brightness_or(setup_values::kBrightnessMaxPercent));
@@ -406,6 +412,17 @@ int capture_backlight_raw()
     std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
     const int maximum = backlight_max();
     return read_backlight_raw(maximum);
+}
+
+bool try_capture_backlight_raw(int *raw)
+{
+    if (raw == nullptr) return false;
+    std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
+    (void)backlight_max();
+    const int value = read_hardware_backlight_raw();
+    if (value < 0) return false;
+    *raw = value;
+    return true;
 }
 
 int working_backlight_raw()

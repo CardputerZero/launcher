@@ -266,10 +266,11 @@ for token in (
     "s_model.shift_timestamps(elapsed)",
     "s_lock.shift_timestamps(elapsed)",
     "s_black_since",
-    "capture_backlight_raw()",
+    "try_capture_backlight_raw(&current_backlight)",
+    "!current_backlight_known || current_backlight != 0",
     "restore_backlight_raw(0)",
     "restore_backlight_raw(snapshot.backlight_raw)",
-    "current_backlight != snapshot.backlight_raw",
+    "!current_backlight_known || current_backlight != snapshot.backlight_raw",
     "cp0_panel_fb_blank(1)",
     "cp0_panel_fb_blank(0)",
     "cp0_cpufreq_powersave_set(1)",
@@ -335,9 +336,11 @@ assert "ui_screensaver_set_foreground(1);" in LAUNCH
 # Raw backlight capture/restore helpers for the hand-over; restore_backlight()
 # keeps its non-zero-only contract.
 assert "int capture_backlight_raw();" in CONTROLS_HEADER
+assert "bool try_capture_backlight_raw(int *raw);" in CONTROLS_HEADER
 assert "int working_backlight_raw();" in CONTROLS_HEADER
 assert "void restore_backlight_raw(int raw);" in CONTROLS_HEADER
 assert "int capture_backlight_raw()" in CONTROLS
+assert "bool try_capture_backlight_raw(int *raw)" in CONTROLS
 assert "int working_backlight_raw()" in CONTROLS
 assert "void restore_backlight_raw(int raw)" in CONTROLS
 assert "if (raw < 0) return;" in CONTROLS
