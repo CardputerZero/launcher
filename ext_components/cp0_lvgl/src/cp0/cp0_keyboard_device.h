@@ -49,9 +49,18 @@ const char *cp0_keyboard_device_resolve(void);
  * candidates. */
 const char *cp0_keyboard_device_resolve_excluding(const char *excluded);
 
+/* Record a built-in candidate that libinput rejected so process-wide resolvers
+ * skip it until cleared. Non-candidate paths are ignored; explicit environment
+ * overrides are never filtered. Safe to call from any thread. */
+void cp0_keyboard_device_reject_candidate(const char *path);
+
+/* Clear candidates recorded by cp0_keyboard_device_reject_candidate(). */
+void cp0_keyboard_device_clear_rejected_candidates(void);
+
 /* Like cp0_keyboard_device_resolve(), but returns the historical I2C candidate
  * when neither node exists so callers that must name a concrete path keep
- * their old error behavior. */
+ * their old error behavior. Rejected candidates are skipped while another
+ * candidate remains. */
 const char *cp0_keyboard_device_resolve_or_fallback(void);
 
 #ifdef __cplusplus

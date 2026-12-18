@@ -9,6 +9,8 @@
 #include "cp0_keyboard_device.h"
 
 #include <errno.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -73,17 +75,71 @@ const char *cp0_keyboard_device_resolve_from(const char *app_override,
     return cp0_keyboard_device_resolve_from_excluding(app_override, lv_override, NULL, probe);
 }
 
+static atomic_uint rejected_candidate_mask = 0;
+
+static int candidate_index(const char *path)
+{
+    if (path == NULL) return -1;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    for (size_t i = 0; i < count; ++i) {
+        if (strcmp(candidates[i], path) == 0) return (int)i;
+    }
+    return -1;
+}
+
+static bool candidate_is_rejected(size_t index)
+{
+    if (index >= 32u) return false;
+    return (atomic_load_explicit(&rejected_candidate_mask, memory_order_acquire) &
+            (1u << index)) != 0u;
+}
+
+void cp0_keyboard_device_reject_candidate(const char *path)
+{
+    const int index = candidate_index(path);
+    if (index < 0 || index >= 32) return;
+    atomic_fetch_or_explicit(&rejected_candidate_mask, 1u << (unsigned)index,
+                             memory_order_release);
+}
+
+void cp0_keyboard_device_clear_rejected_candidates(void)
+{
+    atomic_store_explicit(&rejected_candidate_mask, 0u, memory_order_release);
+}
+
+static const char *resolve_process_candidates(const char *app_override,
+                                              const char *lv_override,
+                                              const char *excluded,
+                                              int (*probe)(const char *path))
+{
+    const char *configured = non_empty(app_override);
+    if (configured == NULL) configured = non_empty(lv_override);
+    if (configured != NULL) return configured;
+
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (candidates == NULL || count == 0) return NULL;
+    if (probe == NULL) probe = device_exists_probe;
+    for (size_t i = 0; i < count; ++i) {
+        if (excluded != NULL && strcmp(candidates[i], excluded) == 0) continue;
+        if (candidate_is_rejected(i)) continue;
+        if (probe(candidates[i])) return candidates[i];
+    }
+    return NULL;
+}
+
 const char *cp0_keyboard_device_resolve(void)
 {
-    return cp0_keyboard_device_resolve_from(
+    return resolve_process_candidates(
         getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
         getenv("LV_LINUX_KEYBOARD_DEVICE"),
-        NULL);
+        NULL, NULL);
 }
 
 const char *cp0_keyboard_device_resolve_excluding(const char *excluded)
 {
-    return cp0_keyboard_device_resolve_from_excluding(
+    return resolve_process_candidates(
         getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
         getenv("LV_LINUX_KEYBOARD_DEVICE"),
         excluded, NULL);
@@ -96,5 +152,9 @@ const char *cp0_keyboard_device_resolve_or_fallback(void)
 
     size_t count = 0;
     const char *const *candidates = cp0_keyboard_device_candidates(&count);
-    return (candidates != NULL && count > 0) ? candidates[0] : "";
+    if (candidates == NULL || count == 0) return "";
+    for (size_t i = 0; i < count; ++i) {
+        if (!candidate_is_rejected(i)) return candidates[i];
+    }
+    return candidates[0];
 }

@@ -139,5 +139,13 @@ int main(void)
 
     assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
     assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
+
+    cp0_keyboard_device_clear_rejected_candidates();
+    cp0_keyboard_device_reject_candidate(I2C_KEYBOARD_DEVICE);
+    assert(strcmp(cp0_keyboard_device_resolve_or_fallback(), I2C_KEYBOARD_DEVICE) != 0);
+    cp0_keyboard_device_reject_candidate(OVERRIDE_KEYBOARD_DEVICE);
+    assert(cp0_keyboard_device_resolve() == NULL ||
+           strcmp(cp0_keyboard_device_resolve(), I2C_KEYBOARD_DEVICE) != 0);
+    cp0_keyboard_device_clear_rejected_candidates();
     return 0;
 }

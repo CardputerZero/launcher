@@ -66,7 +66,6 @@ static uint64_t monotonic_us(void);
 static pthread_t keyboard_read_thread_id;
 static cp0_keyboard_thread_lifecycle_t keyboard_thread_lifecycle = {0};
 static pthread_mutex_t keyboard_thread_mutex = PTHREAD_MUTEX_INITIALIZER;
-static bool keyboard_device_explicit_override = false;
 #ifdef __linux__
 void keyboard_pause(void) {
     atomic_store_explicit(&keyboard_paused_flag, true, memory_order_release);
@@ -1208,6 +1207,41 @@ static void disable_external_keyboard(void *context)
     SLOGI("[KBD] external keyboard disabled");
 }
 
+struct builtin_error_log {
+    char paths[4][128];
+    size_t count;
+};
+
+static void builtin_error_log_reset(struct builtin_error_log *log)
+{
+    if (log != NULL) log->count = 0;
+}
+
+static bool builtin_error_log_should_report(struct builtin_error_log *log, const char *path)
+{
+    if (log == NULL || path == NULL) return false;
+    for (size_t i = 0; i < log->count; ++i) {
+        if (strcmp(log->paths[i], path) == 0) return false;
+    }
+    if (log->count >= sizeof(log->paths) / sizeof(log->paths[0])) return false;
+    snprintf(log->paths[log->count], sizeof(log->paths[0]), "%s", path);
+    ++log->count;
+    return true;
+}
+
+static bool report_builtin_add_failure(struct builtin_error_log *log, const char *path,
+                                       enum kbd_add_result result)
+{
+    if (!builtin_error_log_should_report(log, path)) return false;
+    if (result == KBD_ADD_NOT_KEYBOARD)
+        fprintf(stderr, "%s is not a keyboard device\n", path);
+    else if (result == KBD_ADD_TABLE_FULL)
+        fprintf(stderr, "Failed to add device %s (keyboard table full)\n", path);
+    else
+        fprintf(stderr, "Failed to add device %s (root permissions may be required)\n", path);
+    return true;
+}
+
 /* ============================================================
  *  Thread main loop
  * ============================================================ */
@@ -1221,10 +1255,8 @@ void *keyboard_read_thread(void *argv) {
     struct kbd_ctx kc = {0};
     kc.repeat_fd = -1;
     kc.external_enabled = cp0_external_keyboard_config_enabled() != 0;
-    const bool explicit_override = keyboard_device_explicit_override;
     bool builtin_added = false;
-    char rejected_builtin_path[256] = "";
-    char last_builtin_error_path[128] = "";
+    struct builtin_error_log error_log = {0};
 
     if (device_path != NULL) {
         resolve_builtin_sysname(device_path, kc.builtin_sysname, sizeof(kc.builtin_sysname));
@@ -1251,22 +1283,12 @@ void *keyboard_read_thread(void *argv) {
         builtin_added = builtin_result == KBD_ADD_OK;
         if (!builtin_added) {
             const char *failed_path = device_path;
+            report_builtin_add_failure(&error_log, failed_path, builtin_result);
             if (builtin_result == KBD_ADD_NOT_KEYBOARD)
-                fprintf(stderr, "%s is not a keyboard device\n", failed_path);
-            else
-                fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
-                        failed_path);
-            snprintf(last_builtin_error_path, sizeof(last_builtin_error_path), "%s", failed_path);
-            if (!explicit_override) {
-                if (builtin_result == KBD_ADD_NOT_KEYBOARD)
-                    snprintf(rejected_builtin_path, sizeof(rejected_builtin_path), "%s",
-                             failed_path);
-                free(device_path_arg);
-                device_path_arg = NULL;
-                device_path = NULL;
-                unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-                unsetenv("LV_LINUX_KEYBOARD_DEVICE");
-            }
+                cp0_keyboard_device_reject_candidate(failed_path);
+            free(device_path_arg);
+            device_path_arg = NULL;
+            device_path = NULL;
             SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
                   kc.external_enabled ? "external hotplug" : "builtin recovery");
             fflush(stdout);
@@ -1327,16 +1349,9 @@ void *keyboard_read_thread(void *argv) {
         }
         if (device_path == NULL && now >= next_builtin_probe_ms) {
             next_builtin_probe_ms = now + CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS;
-            const char *found;
-            if (explicit_override) {
-                found = cp0_keyboard_device_resolve();
-            } else if (rejected_builtin_path[0]) {
-                found = cp0_keyboard_device_resolve_from_excluding(
-                    NULL, NULL, rejected_builtin_path, NULL);
-            } else {
-                found = cp0_keyboard_device_resolve_from_excluding(NULL, NULL, NULL, NULL);
-            }
-            if (found == NULL && rejected_builtin_path[0]) rejected_builtin_path[0] = '\0';
+            const char *found = cp0_keyboard_device_resolve();
+            bool reportable = false;
+            if (found == NULL) cp0_keyboard_device_clear_rejected_candidates();
             if (found != NULL) {
                 char *copy = strdup(found);
                 if (copy == NULL) {
@@ -1349,8 +1364,8 @@ void *keyboard_read_thread(void *argv) {
                         device_path_arg = copy;
                         device_path = copy;
                         builtin_added = true;
-                        rejected_builtin_path[0] = '\0';
-                        last_builtin_error_path[0] = '\0';
+                        builtin_error_log_reset(&error_log);
+                        reportable = true;
                         SLOGI("[KBD] keyboard device already active: %s", copy);
                     } else {
                         const enum kbd_add_result result =
@@ -1359,30 +1374,16 @@ void *keyboard_read_thread(void *argv) {
                             device_path_arg = copy;
                             device_path = copy;
                             builtin_added = true;
-                            rejected_builtin_path[0] = '\0';
-                            last_builtin_error_path[0] = '\0';
+                            builtin_error_log_reset(&error_log);
+                            reportable = true;
                             SLOGI("[KBD] keyboard device found after startup: %s", copy);
                         } else {
                             free(copy);
                             device_path_arg = NULL;
                             device_path = NULL;
-                            const bool report = strcmp(last_builtin_error_path, found) != 0;
-                            if (report)
-                                snprintf(last_builtin_error_path, sizeof(last_builtin_error_path),
-                                         "%s", found);
-                            if (result == KBD_ADD_NOT_KEYBOARD) {
-                                snprintf(rejected_builtin_path, sizeof(rejected_builtin_path),
-                                         "%s", found);
-                                if (report) fprintf(stderr, "%s is not a keyboard device\n", found);
-                            } else if (result == KBD_ADD_TABLE_FULL) {
-                                if (report)
-                                    fprintf(stderr, "Failed to add device %s (keyboard table full)\n",
-                                            found);
-                            } else if (report) {
-                                fprintf(stderr,
-                                        "Failed to add device %s (root permissions may be required)\n",
-                                        found);
-                            }
+                            if (result == KBD_ADD_NOT_KEYBOARD)
+                                cp0_keyboard_device_reject_candidate(found);
+                            reportable = report_builtin_add_failure(&error_log, found, result);
                         }
                     }
                     if (builtin_added && !kc.external_enabled) {
@@ -1394,7 +1395,7 @@ void *keyboard_read_thread(void *argv) {
                         kc.rescan_on_remove = false;
                         kc.hotplug_retry_attempts = 0;
                     }
-                    if (builtin_added || last_builtin_error_path[0] != '\0') fflush(stdout);
+                    if (builtin_added || reportable) fflush(stdout);
                 }
             }
         }
@@ -1561,9 +1562,13 @@ void init_input(void)
 
     const char *app_keyboard_override = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
     const char *lv_keyboard_override = getenv("LV_LINUX_KEYBOARD_DEVICE");
-    keyboard_device_explicit_override =
+    const bool explicit_override =
         (app_keyboard_override && app_keyboard_override[0] != '\0') ||
         (lv_keyboard_override && lv_keyboard_override[0] != '\0');
+    if (!explicit_override) {
+        unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+        unsetenv("LV_LINUX_KEYBOARD_DEVICE");
+    }
     const char *resolved_keyboard_device = cp0_keyboard_device_resolve();
     char *keyboard_device_arg = NULL;
     if (resolved_keyboard_device != NULL) {
@@ -1573,11 +1578,6 @@ void init_input(void)
             pthread_mutex_unlock(&keyboard_thread_mutex);
             return;
         }
-        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device_arg, 1);
-        setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device_arg, 1);
-    } else {
-        unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-        unsetenv("LV_LINUX_KEYBOARD_DEVICE");
     }
 
     cp0_keyboard_keymap_load();
