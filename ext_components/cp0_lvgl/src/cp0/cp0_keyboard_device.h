@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -76,6 +77,9 @@ void cp0_keyboard_device_clear_rejected_for_path(const char *path);
 
 /* Clear the rejected candidate whose path contains `hardware_marker`. */
 void cp0_keyboard_device_clear_rejected_for_marker(const char *hardware_marker);
+
+/* Whether `path` is one of the built-in candidates and currently rejected. */
+bool cp0_keyboard_device_candidate_is_rejected(const char *path);
 
 /* Like cp0_keyboard_device_resolve(), but returns a candidate name when no node
  * exists so callers that must name a concrete path keep their old error

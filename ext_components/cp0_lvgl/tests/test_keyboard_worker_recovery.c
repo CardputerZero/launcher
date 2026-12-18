@@ -108,6 +108,8 @@ enum scenario_id {
     SC_RETRY_LOG_CYCLE,
     SC_RETRY_LOG_CYCLE_UDEV,
     SC_OPEN_ERROR_REASON,
+    SC_UDEV_FAIL_LATE,
+    SC_REJECTED_RESCAN,
 };
 
 static int fake;
@@ -988,6 +990,26 @@ static int mock_poll(struct pollfd *fds, nfds_t nfds, int timeout)
     case SC_OPEN_ERROR_REASON:
         if (now_ms >= 300) atomic_store(&keyboard_shutdown_requested, true);
         break;
+    case SC_UDEV_FAIL_LATE:
+        if (polls == 2) {
+            active_i2c = true;
+            active_spi = true;
+            event3_present = true;
+            event4_present = true;
+            event3_device_syspath = I2C_DEVICE_SYSPATH;
+            event4_device_syspath = SPI_DEVICE_SYSPATH;
+            fail_event3_add = true;
+            send_udev_event("event3", "/dev/input/event3", I2C_EVENT_SYSPATH, 0);
+            if (nfds == 3) {
+                fds[2].revents = POLLIN;
+                return 1;
+            }
+        }
+        if (now_ms >= 2300) atomic_store(&keyboard_shutdown_requested, true);
+        break;
+    case SC_REJECTED_RESCAN:
+        if (now_ms >= 200) atomic_store(&keyboard_shutdown_requested, true);
+        break;
     }
     return 0;
 }
@@ -1025,6 +1047,8 @@ static const struct {
     {"retry_log_cycle", SC_RETRY_LOG_CYCLE},
     {"retry_log_cycle_udev", SC_RETRY_LOG_CYCLE_UDEV},
     {"open_error_reason", SC_OPEN_ERROR_REASON},
+    {"udev_fail_late", SC_UDEV_FAIL_LATE},
+    {"rejected_rescan", SC_REJECTED_RESCAN},
 };
 
 static bool select_scenario(const char *name)
@@ -1065,6 +1089,10 @@ static void test_spi_marker(void)
 
     assert(!device_node_is_character_device("/tmp"));
     assert(device_node_is_character_device("/dev/null"));
+    assert(!syspath_matches_marker("/sys/devices/platform/soc/3f804000.i2c/i2c-10",
+                                   "/sys/devices/platform/soc/3f804000.i2c/i2c-1"));
+    assert(strcmp(builtin_add_failure_reason(ENODEV), "not a character device") == 0);
+    assert(strcmp(builtin_add_failure_reason(EACCES), strerror(EACCES)) == 0);
 
     scenario = SC_FIRST_FAIL;
     event3_is_external = false;
@@ -1303,13 +1331,17 @@ int main(int argc, char **argv)
         arg = strdup(resolved);
     } else if (scenario == SC_BUILTIN_RETRY_LOG_ONCE) {
         event3_present = true;
+        event3_device_syspath = I2C_DEVICE_SYSPATH;
         fail_event3_add = true;
         scan_entry_available = true;
         udev_sysname = "event3";
         udev_devnode = "/dev/input/event3";
         udev_syspath = I2C_EVENT_SYSPATH;
         udev_keyboard_property = 0;
-        arg = NULL;
+        setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/input/event3", 1);
+        const char *resolved = cp0_keyboard_device_resolve();
+        assert(resolved != NULL && strcmp(resolved, "/dev/input/event3") == 0);
+        arg = strdup(resolved);
     } else if (scenario == SC_EXPLICIT_REMOVED_MISSING) {
         event3_present = true;
         event3_device_syspath = I2C_DEVICE_SYSPATH;
@@ -1353,6 +1385,24 @@ int main(int argc, char **argv)
         const char *resolved = cp0_keyboard_device_resolve();
         assert(resolved != NULL && strcmp(resolved, "/dev/input/event3") == 0);
         arg = strdup(resolved);
+    } else if (scenario == SC_UDEV_FAIL_LATE) {
+        arg = NULL;
+    } else if (scenario == SC_REJECTED_RESCAN) {
+        active_i2c = true;
+        active_spi = true;
+        event3_present = true;
+        event4_present = true;
+        event3_device_syspath = I2C_DEVICE_SYSPATH;
+        event4_device_syspath = SPI_DEVICE_SYSPATH;
+        fail_event3_add = true;
+        scan_entry_available = true;
+        udev_sysname = "event3";
+        udev_devnode = "/dev/input/event3";
+        udev_syspath = I2C_EVENT_SYSPATH;
+        udev_keyboard_property = 0;
+        const char *resolved = cp0_keyboard_device_resolve();
+        assert(resolved != NULL && strcmp(resolved, I2C_KEYBOARD_PATH) == 0);
+        arg = strdup(resolved);
     }
 
     int log_pipe[2] = {-1, -1};
@@ -1361,7 +1411,8 @@ int main(int argc, char **argv)
         scenario == SC_BUILTIN_RETRY_LOG_ONCE || scenario == SC_EXPLICIT_REMOVED_MISSING ||
         scenario == SC_EXPLICIT_PASSIVE || scenario == SC_SPI_SCAN_ONLY ||
         scenario == SC_RETRY_LOG_CYCLE || scenario == SC_RETRY_LOG_CYCLE_UDEV ||
-        scenario == SC_OPEN_ERROR_REASON;
+        scenario == SC_OPEN_ERROR_REASON || scenario == SC_UDEV_FAIL_LATE ||
+        scenario == SC_REJECTED_RESCAN;
     if (capture_stdout) {
         assert(pipe(log_pipe) == 0);
         saved_stdout = dup(STDOUT_FILENO);
@@ -1418,6 +1469,8 @@ int main(int argc, char **argv)
             assert(failed_lines == 1);
             assert(strstr(log_text, "device node does not exist") != NULL);
             assert(strstr(log_text, "root permissions") == NULL);
+        } else if (scenario == SC_UDEV_FAIL_LATE || scenario == SC_REJECTED_RESCAN) {
+            assert(failed_lines == 1);
         }
     }
 
@@ -1639,6 +1692,20 @@ int main(int argc, char **argv)
         assert(added == 0);
         assert(external_added == 0);
         assert(cp0_keyboard_queue_pop() == NULL);
+    } else if (scenario == SC_UDEV_FAIL_LATE) {
+        assert(attempts == 2);
+        assert(added == 1);
+        assert(added_path_count == 1);
+        assert(strstr(added_paths[0], "event4") != NULL);
+        assert(add_time_ms == 2000);
+        assert(external_added == 0);
+    } else if (scenario == SC_REJECTED_RESCAN) {
+        assert(attempts == 2);
+        assert(added == 1);
+        assert(added_path_count == 1);
+        assert(strstr(added_paths[0], "event4") != NULL);
+        assert(add_time_ms == 0);
+        assert(external_added == 0);
     }
     return 0;
 }

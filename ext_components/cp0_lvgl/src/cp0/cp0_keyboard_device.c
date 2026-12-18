@@ -82,6 +82,12 @@ static void clear_candidate_index(int index)
                               memory_order_release);
 }
 
+bool cp0_keyboard_device_candidate_is_rejected(const char *path)
+{
+    const int index = candidate_index(path);
+    return index >= 0 && candidate_is_rejected((size_t)index);
+}
+
 void cp0_keyboard_device_clear_rejected_for_path(const char *path)
 {
     if (path == NULL || path[0] == '\0') return;
