@@ -35,7 +35,15 @@ The legacy `ui_screensaver_*` API names now refer only to the lock screen.
 Settings -> Screen -> DarkTime controls its idle timeout (`0/10/30/60/120/180/300`
 seconds, default `30`); `0` disables automatic locking, not the manual TAB hold.
 Holding TAB for 3 seconds also locks. A fresh key press wakes the black screen,
-then TAB and ENTER unlock it. The wallpaper `lockscreen.png` and four lock
+then TAB and ENTER unlock it. Settings -> Screen -> Lock PIN adds an optional
+6-digit PIN, off by default. The PIN is stored as a salted SHA-256 record
+(`v1$<32 hex salt>$<64 hex sha256>`) under `lockscreen_pin` in the shared
+`~/.config/cardputerzero/config.json`; changing or turning it off requires the
+current PIN, and an enabled PIN locks the screen immediately on launcher startup.
+Invalid or unreadable PIN configuration is treated as off with a warning log
+(fail-open). This is an interface lock only: anyone with SSH or SD-card access
+can edit the configuration to bypass it, and there is no in-UI recovery flow
+(remove the key via SSH/SD or reflash). The wallpaper `lockscreen.png` and four lock
 sounds remain required assets; a per-user
 `~/.config/APPLaunch/config.json` with
 `{"lockscreen_wallpaper": "<path>"}` overrides the packaged wallpaper at startup

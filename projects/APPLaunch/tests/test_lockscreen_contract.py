@@ -55,11 +55,32 @@ assert "start_screen_off" not in SOURCE
 
 # While the screensaver is up the lock screen owns every key and decides when the
 # panel sleeps or unlocks.
-assert "s_lock.handle_key(item->key_code, pressed, released, now)" in SOURCE
+assert '#include "keyboard_text_input.hpp"' in SOURCE
+assert "s_lock.handle_key(item->key_code, pressed, released, now," in SOURCE
+assert "launcher_ui::text_input::key_text(item->key_code, item)" in SOURCE
 assert "s_lock.poll(now)" in SOURCE
 assert "decision.unlock" in SOURCE
 assert "show_lockscreen_panel()" in SOURCE
 assert "sleep_lockscreen()" in SOURCE
+
+# Optional 6-digit PIN: read from the shared config at every lock entry and at
+# startup so the saved setting takes effect without restarting.
+assert "#include \"model/lockscreen_pin.hpp\"" in SOURCE
+assert "lockscreen_pin::kConfigKey" in SOURCE
+assert '{"GetStr", lockscreen_pin::kConfigKey, ""}' in SOURCE
+assert "void load_pin_config()" in SOURCE
+assert "s_lock.set_pin_record(" in SOURCE
+assert "load_pin_config()" in SOURCE
+assert "if (s_lock.pin_required()) enter_lockscreen_loaded();" in SOURCE
+assert "lockscreen_pin::record_valid" in SOURCE
+assert "SLOGW(\"[LOCK] ignoring the invalid lockscreen PIN config\")" in SOURCE
+assert "Enter PIN: " in SOURCE
+assert "ESC=Back BKSP=Del" in SOURCE
+assert "Wrong PIN" in SOURCE
+assert "s_lock.pin_required()" in SOURCE
+assert "s_lock.pin_error()" in SOURCE
+assert "s_lock.pin_digits_entered()" in SOURCE
+assert "LockscreenState::PinEntry" in SOURCE
 
 # The long-press gesture stays observation-only while the screensaver is idle, and
 # a pending hold is polled faster than the idle check.

@@ -282,14 +282,35 @@ so the page retains the short-tap behavior. After 500 ms it shows the persistent
 `Hold TAB for 3s to lock` toast; at 3000 ms it enters the lock. Release, another
 key, or a lock transition clears the hold hint. Repeats must not restart the hold.
 
-`model/lockscreen_state_model.hpp` owns the three states: full-screen black,
-visible wallpaper waiting for TAB, and armed waiting for ENTER (or keypad ENTER).
-Only a fresh press changes state. Any fresh press wakes black to the wallpaper;
-TAB then arms and ENTER confirms. ESC from either visible state returns to black;
-another key in the armed state returns to waiting for TAB. Press/repeat activity
-resets the 10-second visible-state timeout; release does not. All lock-state
-events and the 350 ms exit animation consume keys. Low-battery UI remains hidden
-until `ui_screensaver_is_active()` becomes false, including that animation.
+`model/lockscreen_state_model.hpp` owns the four states: full-screen black,
+visible wallpaper waiting for TAB, armed waiting for ENTER (or keypad ENTER), and
+PIN entry. Only a fresh press changes state. Any fresh press wakes black to the
+wallpaper; TAB then arms and ENTER confirms. ESC from a visible state returns to
+black; another key in the armed state returns to waiting for TAB. Press/repeat
+activity resets the 10-second visible-state timeout; release does not. All
+lock-state events and the 350 ms exit animation consume keys. Low-battery UI
+remains hidden until `ui_screensaver_is_active()` becomes false, including that
+animation.
+
+`model/lockscreen_pin.{hpp,cpp}` owns the optional 6-digit PIN policy and the
+salted SHA-256 record format `v1$<32 hex salt>$<64 hex sha256>` stored under
+`lockscreen_pin` in `~/.config/cardputerzero/config.json`. The setting defaults
+to off; `ui_screensaver.cpp` reloads it when entering the lock and during
+`ui_screensaver_init()`, which immediately enters the lock when a valid PIN is
+configured. Empty or invalid records (or a failed read) mean off and are logged
+without printing the value. With a PIN enabled, the waking key is not part of the
+PIN; digits come from `text_input::key_text`, a complete six digits verifies
+automatically, a wrong PIN clears the draft and reports blocked/show-panel,
+BACKSPACE/DELETE removes a digit, ESC returns to black, TAB/ENTER cannot skip it,
+and the visible-state timeout clears the draft. `set_pin_record()` only accepts
+valid records; `reset()` clears the draft but keeps the configured PIN.
+`settings/settings_lock_pin_page.*` and `settings/settings_lock_pin_model.*`
+implement Settings -> Screen -> Lock PIN: set with a second confirmation, change
+or turn off after verifying the current PIN, and save through `SetManyAndSave`
+with asynchronous tasks and input-context restoration on every exit path.
+Recovery is outside the UI: remove/clear `lockscreen_pin` over SSH or the SD card
+and restart, or reflash. This is an interface lock only, not protection for
+user data or against someone with root/SD access.
 
 The lock is an `lv_layer_top()` overlay, not a page. Paint the black state over
 the whole display even on backends whose backlight write is a no-op. Backlight
