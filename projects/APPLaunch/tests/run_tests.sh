@@ -26,6 +26,7 @@ python3 "$test_root/test_home_icon_fallback_contract.py"
 python3 "$test_root/test_ip_panel_hostname_contract.py"
 python3 "$test_root/test_lodepng_override_contract.py"
 python3 "$test_root/test_external_keyboard_copy_contract.py"
+python3 "$test_root/test_lockscreen_pin_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
 build_dir="${TMPDIR:-/tmp}/applaunch-tests"
@@ -223,8 +224,21 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
     "$test_root/test_lockscreen_state_model.cpp" \
+    "$test_root/../main/ui/model/lockscreen_pin.cpp" \
     -o "$build_dir/test_lockscreen_state_model"
 "$build_dir/test_lockscreen_state_model"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_lockscreen_pin.cpp" \
+    "$test_root/../main/ui/model/lockscreen_pin.cpp" \
+    -o "$build_dir/test_lockscreen_pin"
+"$build_dir/test_lockscreen_pin"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$settings_ui_root" \
+    "$test_root/test_settings_lock_pin_model.cpp" \
+    "$settings_ui_root/settings_lock_pin_model.cpp" \
+    "$test_root/../main/ui/model/lockscreen_pin.cpp" \
+    -o "$build_dir/test_settings_lock_pin_model"
+"$build_dir/test_settings_lock_pin_model"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
     "$test_root/test_lockscreen_wallpaper.cpp" \
@@ -391,6 +405,25 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread -ffunction-sections "$gc_sec
     "$test_root/wifi_ui/test_wifi_ui.cpp" \
     "$@" -lm $sdl_libs -o "$wifi_build_dir/test_wifi_ui"
 "$wifi_build_dir/test_wifi_ui"
+
+lock_pin_build_dir="$build_dir/lock_pin_ui"
+mkdir -p "$lock_pin_build_dir"
+${CXX:-g++} -std=c++17 -fno-access-control -pthread -ffunction-sections "$gc_sections_flag" \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$repo_root/ext_components/cp0_lvgl/include" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    -I"$repo_root/SDK/github_source/eventpp/include" \
+    -I"$repo_root/SDK/components/utilities/include" \
+    $sdl_cflags \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_font_service.cpp" \
+    "$test_root/../main/ui/keyboard_text_input.cpp" \
+    "$test_root/../main/ui/model/lockscreen_pin.cpp" \
+    "$settings_ui_root/settings_lock_pin_model.cpp" \
+    "$settings_ui_root/settings_lock_pin_page.cpp" \
+    "$test_root/lock_pin_ui/test_lock_pin_ui.cpp" \
+    "$@" -lm $sdl_libs -o "$lock_pin_build_dir/test_lock_pin_ui"
+"$lock_pin_build_dir/test_lock_pin_ui"
 
 help_layout_dir="$build_dir/terminal_help_ui"
 mkdir -p "$help_layout_dir"

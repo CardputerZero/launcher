@@ -17,6 +17,7 @@
 #include "settings_confirmation_page.hpp"
 #include "settings_ethernet_controller.hpp"
 #include "settings_external_keyboard.hpp"
+#include "settings_lock_pin_page.hpp"
 #include "settings_menu_roller.hpp"
 #include "settings_rtc_page.hpp"
 #include "settings_screen_timeout_page.hpp"
@@ -683,6 +684,13 @@ void UISettingTreePage::create_page_detail()
             mode_tree.append_child(dark_time, SettingEntry{"120S"});
             mode_tree.append_child(dark_time, SettingEntry{"180S"});
             mode_tree.append_child(dark_time, SettingEntry{"300S"});
+        }
+        {
+            NodeIter lock_pin = mode_tree.append_child(
+                screen, SettingEntry{"Lock PIN", settings_lock_pin_page_factory, PageType::FullCustom});
+            lock_pin->icon_enabled = true;
+            lock_pin->Componens_api.append(settings_lock_pin_status_api);
+            lock_pin->status_read_policy = SettingStatusReadPolicy::Direct;
         }
     }
 

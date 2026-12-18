@@ -46,8 +46,8 @@ for asset in ("lock.mp3", "blocked.mp3", "select.mp3", "unlock.mp3"):
     assert path.is_file(), path
     assert path.read_bytes()[:3] == b"ID3", path
 
-# Both entry points (the idle timeout and the long-press gesture) share one path,
-# so the two can no longer drift apart.
+# Every entry point (idle timeout, long-press gesture, and startup PIN lock) shares
+# one path, so they cannot drift apart.
 assert "void enter_lockscreen()" in SOURCE
 assert SOURCE.count("enter_lockscreen();") >= 2
 assert "start_screensaver" not in SOURCE
@@ -55,11 +55,39 @@ assert "start_screen_off" not in SOURCE
 
 # While the screensaver is up the lock screen owns every key and decides when the
 # panel sleeps or unlocks.
-assert "s_lock.handle_key(item->key_code, pressed, released, now)" in SOURCE
+assert '#include "keyboard_text_input.hpp"' in SOURCE
+assert "s_lock.handle_key(item->key_code, pressed, released, now," in SOURCE
+assert "launcher_ui::text_input::key_text(item->key_code, item)" in SOURCE
 assert "s_lock.poll(now)" in SOURCE
 assert "decision.unlock" in SOURCE
 assert "show_lockscreen_panel()" in SOURCE
 assert "sleep_lockscreen()" in SOURCE
+
+# Optional 6-digit PIN: read from the shared config at every lock entry and at
+# startup so the saved setting takes effect without restarting.
+assert "#include \"model/lockscreen_pin.hpp\"" in SOURCE
+assert "lockscreen_pin::kConfigKey" in SOURCE
+assert '{"GetStr", lockscreen_pin::kConfigKey, ""}' in SOURCE
+assert "void load_pin_config()" in SOURCE
+assert "s_lock.set_pin_record(" in SOURCE
+assert "void enter_lockscreen()\n{\n    load_pin_config();\n    enter_lockscreen_loaded();\n}" in SOURCE
+assert "if (s_lock.pin_required()) enter_lockscreen_loaded();" in SOURCE
+INIT = SOURCE[
+    SOURCE.index('extern "C" void ui_screensaver_init'):
+    SOURCE.index('extern "C" void ui_screensaver_deinit')
+]
+assert "load_pin_config();\n    if (s_lock.pin_required()) enter_lockscreen_loaded();" in INIT
+assert "lockscreen_pin::record_valid" in SOURCE
+assert "SLOGW(\"[LOCK] ignoring the invalid lockscreen PIN config\")" in SOURCE
+assert 'std::string hint = "PIN: ";' in SOURCE
+assert "hint.push_back(index < entered ? '*' : '_');" in SOURCE
+assert 'if (s_lock.pin_error()) return "Wrong PIN";' in SOURCE
+assert "BS=Del" not in SOURCE
+assert "Wrong PIN" in SOURCE
+assert "s_lock.pin_required()" in SOURCE
+assert "s_lock.pin_error()" in SOURCE
+assert "s_lock.pin_digits_entered()" in SOURCE
+assert "LockscreenState::PinEntry" in SOURCE
 
 # The long-press gesture stays observation-only while the screensaver is idle, and
 # a pending hold is polled faster than the idle check.
