@@ -1229,6 +1229,11 @@ static bool builtin_error_log_should_report(struct builtin_error_log *log, const
     return true;
 }
 
+static bool builtin_failure_rejects_candidate(enum kbd_add_result result)
+{
+    return result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED;
+}
+
 static bool report_builtin_add_failure(struct builtin_error_log *log, const char *path,
                                        enum kbd_add_result result)
 {
@@ -1284,7 +1289,7 @@ void *keyboard_read_thread(void *argv) {
         if (!builtin_added) {
             const char *failed_path = device_path;
             report_builtin_add_failure(&error_log, failed_path, builtin_result);
-            if (builtin_result == KBD_ADD_NOT_KEYBOARD)
+            if (builtin_failure_rejects_candidate(builtin_result))
                 cp0_keyboard_device_reject_candidate(failed_path);
             free(device_path_arg);
             device_path_arg = NULL;
@@ -1381,7 +1386,7 @@ void *keyboard_read_thread(void *argv) {
                             free(copy);
                             device_path_arg = NULL;
                             device_path = NULL;
-                            if (result == KBD_ADD_NOT_KEYBOARD)
+                            if (builtin_failure_rejects_candidate(result))
                                 cp0_keyboard_device_reject_candidate(found);
                             reportable = report_builtin_add_failure(&error_log, found, result);
                         }
