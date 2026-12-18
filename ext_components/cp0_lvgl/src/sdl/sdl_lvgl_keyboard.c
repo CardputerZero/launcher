@@ -42,6 +42,8 @@ static void cp0_sdl_keyboard_delete_cb(lv_event_t *event);
 static cp0_keyboard_input_lifecycle_t keyboard_lifecycle;
 static pthread_mutex_t keyboard_init_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int mouse_initialized;
+static lv_indev_t *sdl_mouse_indev;
+static SDL_Window *sdl_mouse_window;
 
 #if defined(EMU_HOST_SDL_KEYBOARD) && defined(__linux__)
 #include <dlfcn.h>
@@ -408,13 +410,40 @@ static void cp0_sdl_reset_keyboard_indev_state(void)
         indev->state = LV_INDEV_STATE_RELEASED;
         indev->pr_timestamp = 0;
         indev->long_pr_sent = 0;
+        indev->wait_until_release = 0;
     }
+}
+
+static void cp0_sdl_reset_pointer_indev_state(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
+         indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) continue;
+        indev->state = LV_INDEV_STATE_RELEASED;
+        indev->prev_state = LV_INDEV_STATE_RELEASED;
+        indev->pr_timestamp = 0;
+        indev->longpr_rep_timestamp = 0;
+        indev->long_pr_sent = 0;
+        indev->wait_until_release = 0;
+        indev->pointer.pressed = 0;
+        indev->pointer.press_moved = 0;
+        indev->pointer.act_obj = NULL;
+        indev->pointer.scroll_obj = NULL;
+    }
+    if (sdl_mouse_indev == NULL || sdl_mouse_window == NULL) return;
+    SDL_Event event;
+    SDL_zero(event);
+    event.type = SDL_WINDOWEVENT;
+    event.window.windowID = SDL_GetWindowID(sdl_mouse_window);
+    event.window.event = SDL_WINDOWEVENT_LEAVE;
+    lv_sdl_mouse_handler(&event);
 }
 
 void cp0_keyboard_discard_pending_events(void)
 {
     cp0_sdl_discard_pending_keyboard_events();
     cp0_sdl_reset_keyboard_indev_state();
+    cp0_sdl_reset_pointer_indev_state();
 }
 void *keyboard_read_thread(void *argv)
 {
@@ -711,7 +740,10 @@ void init_sdl_input(void)
         LV_EVENT_KEYBOARD = lv_event_register_id();
 
     if (!mouse_initialized) {
-        lv_sdl_mouse_create();
+        lv_display_t *display = lv_display_get_default();
+        if (display != NULL && lv_display_get_driver_data(display) != NULL)
+            sdl_mouse_window = lv_sdl_window_get_window(display);
+        sdl_mouse_indev = lv_sdl_mouse_create();
         mouse_initialized = 1;
     }
     lv_indev_t *indev = cp0_sdl_keyboard_create();

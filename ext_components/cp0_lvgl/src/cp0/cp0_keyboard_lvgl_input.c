@@ -149,12 +149,28 @@ void cp0_keyboard_dispatch_pending(void)
 void cp0_keyboard_reset_lvgl_input_state(void)
 {
     lv_indev_t *indev = keypad_lifecycle.handle;
-    if (!indev) return;
-    indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
-    indev->keypad.last_key = 0;
-    indev->state = LV_INDEV_STATE_RELEASED;
-    indev->pr_timestamp = 0;
-    indev->long_pr_sent = 0;
+    if (indev) {
+        indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
+        indev->keypad.last_key = 0;
+        indev->state = LV_INDEV_STATE_RELEASED;
+        indev->pr_timestamp = 0;
+        indev->long_pr_sent = 0;
+        indev->wait_until_release = 0;
+    }
+    for (lv_indev_t *it = lv_indev_get_next(NULL); it != NULL;
+         it = lv_indev_get_next(it)) {
+        if (lv_indev_get_type(it) != LV_INDEV_TYPE_POINTER) continue;
+        it->state = LV_INDEV_STATE_RELEASED;
+        it->prev_state = LV_INDEV_STATE_RELEASED;
+        it->pr_timestamp = 0;
+        it->longpr_rep_timestamp = 0;
+        it->long_pr_sent = 0;
+        it->wait_until_release = 0;
+        it->pointer.pressed = 0;
+        it->pointer.press_moved = 0;
+        it->pointer.act_obj = NULL;
+        it->pointer.scroll_obj = NULL;
+    }
 }
 
 void cp0_keyboard_create_lvgl_input_devices(void)

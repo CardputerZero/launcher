@@ -1627,6 +1627,65 @@ static void test_sdl_keyboard_handover_first_key()
     lv_group_delete(group);
     lv_obj_delete(button);
 }
+
+static int sdl_pointer_press_events;
+static int sdl_pointer_click_events;
+static int sdl_pointer_long_events;
+static bool sdl_pointer_is_down;
+
+static void test_sdl_pointer_read(lv_indev_t *, lv_indev_data_t *data)
+{
+    data->point.x = 20;
+    data->point.y = 20;
+    data->state = sdl_pointer_is_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void count_sdl_pointer_events(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) ++sdl_pointer_press_events;
+    if (code == LV_EVENT_CLICKED) ++sdl_pointer_click_events;
+    if (code == LV_EVENT_LONG_PRESSED) ++sdl_pointer_long_events;
+}
+
+static void test_sdl_pointer_handover_first_click()
+{
+    lv_obj_t *button = lv_button_create(lv_screen_active());
+    assert(button != nullptr);
+    lv_obj_set_pos(button, 0, 0);
+    lv_obj_set_size(button, 100, 60);
+    lv_obj_add_event_cb(button, count_sdl_pointer_events, LV_EVENT_ALL, nullptr);
+    lv_obj_update_layout(button);
+    lv_indev_t *indev = lv_indev_create();
+    assert(indev != nullptr);
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, test_sdl_pointer_read);
+    lv_indev_set_mode(indev, LV_INDEV_MODE_EVENT);
+
+    sdl_pointer_press_events = 0;
+    sdl_pointer_click_events = 0;
+    sdl_pointer_long_events = 0;
+    sdl_pointer_is_down = true;
+    lv_indev_read(indev);
+    assert(sdl_pointer_press_events == 1);
+
+    lv_tick_inc(5000);
+    sdl_pointer_is_down = false;
+    cp0_keyboard_discard_pending_events();
+    assert(sdl_pointer_long_events == 0);
+    assert(sdl_pointer_click_events == 0);
+
+    sdl_pointer_is_down = true;
+    lv_indev_read(indev);
+    assert(sdl_pointer_press_events == 2);
+    assert(sdl_pointer_long_events == 0);
+    sdl_pointer_is_down = false;
+    lv_indev_read(indev);
+    assert(sdl_pointer_click_events == 1);
+
+    lv_indev_delete(indev);
+    lv_obj_delete(button);
+}
 #else
 static int device_key_press_events;
 static int device_key_click_events;
@@ -1908,6 +1967,7 @@ int main()
     cp0_keyboard_set_key_filter(nullptr);
 #ifdef TEST_SDL_BACKEND
     test_sdl_keyboard_handover_first_key();
+    test_sdl_pointer_handover_first_click();
 #else
     test_device_keyboard_handover_first_key();
 #endif

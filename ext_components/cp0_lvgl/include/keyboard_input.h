@@ -76,12 +76,14 @@ cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void);
 /* Suppress global ESC watchdog state updates while an external page takeover
  * owns the screen; enabling it resets the pending ESC state. */
 void cp0_keyboard_set_external_handover(bool active);
+/* End the post-handover restore-window suppression after LVGL_RUN_FLAGE=1. */
 void cp0_keyboard_resume_from_handover(void);
 /* Consume a pending note that a Shift press/release was discarded while
  * input was paused or cleared. */
 bool cp0_keyboard_take_discarded_shift(void);
-/* Drop keyboard/text events queued by the platform windowing layer while the
- * UI was paused; non-input window events are left queued. */
+/* Drop queued window-layer keyboard/text/mouse events while the UI was paused
+ * and reset LVGL keyboard (device and SDL) and SDL pointer input state;
+ * non-input window events stay queued. */
 void cp0_keyboard_discard_pending_events(void);
 const char *kbd_state_name(int state);
 void kbd_dump_keymap_table(void);

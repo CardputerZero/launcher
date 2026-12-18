@@ -1410,27 +1410,34 @@ void test_waiter_helper_cap()
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
 
     std::vector<std::unique_ptr<Holder>> holders;
-    std::string text;
+    const std::string needle = "[UI_LOCK] page UI lock wake helper limit reached";
+    auto count_needle = [&](const std::string &text) {
+        std::size_t occurrences = 0;
+        std::size_t pos = 0;
+        while ((pos = text.find(needle, pos)) != std::string::npos) {
+            ++occurrences;
+            pos += needle.size();
+        }
+        return occurrences;
+    };
+    auto replace_path = [&]() {
+        assert(::unlink(td.path.c_str()) == 0);
+        auto holder = std::make_unique<Holder>(td.path);
+        assert(holder->acquire_blocking());
+        holders.push_back(std::move(holder));
+        assert(!lock.begin_frame());
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    };
     {
         CapturedStdout capture;
-        for (int i = 0; i < 5; ++i) {
-            assert(::unlink(td.path.c_str()) == 0);
-            auto holder = std::make_unique<Holder>(td.path);
-            assert(holder->acquire_blocking());
-            holders.push_back(std::move(holder));
-            assert(!lock.begin_frame());
-            std::this_thread::sleep_for(std::chrono::milliseconds(30));
-        }
-        text = capture.finish();
+        for (int i = 0; i < 4; ++i) replace_path();
+        assert(count_needle(capture.finish()) == 0);
     }
-    std::size_t occurrences = 0;
-    std::size_t pos = 0;
-    const std::string needle = "[UI_LOCK] page UI lock wake helper limit reached";
-    while ((pos = text.find(needle, pos)) != std::string::npos) {
-        ++occurrences;
-        pos += needle.size();
+    {
+        CapturedStdout capture;
+        replace_path();
+        assert(count_needle(capture.finish()) == 1);
     }
-    assert(occurrences == 1);
 
     for (auto it = holders.rbegin(); it != holders.rend(); ++it) (*it)->release();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));

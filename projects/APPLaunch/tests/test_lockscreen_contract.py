@@ -255,6 +255,46 @@ launch_code = strip_comments(LAUNCH)
 assert launch_code.index("LVGL_RUN_FLAGE = 1;") < launch_code.index(
     "cp0_keyboard_resume_from_handover();"
 )
+
+# The formal SDL entry points must keep the pause-discard wiring, not only the
+# header helpers tested directly by test_sdl_keyboard_discard.
+SDL_KEYBOARD = (ROOT / "../../ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c").read_text()
+sdl_discard = strip_comments(
+    function_body(SDL_KEYBOARD, "void cp0_keyboard_discard_pending_events(void)")
+)
+assert "cp0_sdl_discard_pending_keyboard_events();" in sdl_discard
+assert "cp0_sdl_reset_keyboard_indev_state();" in sdl_discard
+assert "cp0_sdl_reset_pointer_indev_state();" in sdl_discard
+assert sdl_discard.index("cp0_sdl_discard_pending_keyboard_events();") < sdl_discard.index(
+    "cp0_sdl_reset_keyboard_indev_state();"
+)
+sdl_handler = strip_comments(
+    function_body(SDL_KEYBOARD, "void lv_sdl_keyboard_handler(SDL_Event *event)")
+)
+assert re.search(
+    r"if\s*\(\s*cp0_sdl_keyboard_event_discarded\(&cp0_sdl_keyboard_discard_state, event\)\s*\)\s*return;",
+    sdl_handler,
+)
+assert sdl_handler.index("cp0_sdl_keyboard_event_discarded") < sdl_handler.index(
+    "switch (event->type)"
+)
+sdl_pointer_reset = strip_comments(
+    function_body(SDL_KEYBOARD, "static void cp0_sdl_reset_pointer_indev_state(void)")
+)
+assert "LV_INDEV_TYPE_POINTER" in sdl_pointer_reset
+assert "indev->pointer.pressed = 0;" in sdl_pointer_reset
+assert "indev->pointer.act_obj = NULL;" in sdl_pointer_reset
+assert "event.window.event = SDL_WINDOWEVENT_LEAVE;" in sdl_pointer_reset
+assert "lv_sdl_mouse_handler(&event);" in sdl_pointer_reset
+DEVICE_INPUT = (
+    ROOT / "../../ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c"
+).read_text()
+device_reset = strip_comments(
+    function_body(DEVICE_INPUT, "void cp0_keyboard_reset_lvgl_input_state(void)")
+)
+assert "LV_INDEV_TYPE_POINTER" in device_reset
+assert "it->pointer.act_obj = NULL;" in device_reset
+assert "indev->wait_until_release = 0;" in device_reset
 for token in (
     "s_model.active()",
     "s_lock.state()",
