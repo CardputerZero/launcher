@@ -228,7 +228,7 @@ static void test_pin_lock()
     assert(backlight_raw == 0 && backlight_suspends == 1);
     assert_sound("lock.mp3");
 
-    const std::string empty_hint = "Enter PIN: ______";
+    const std::string empty_hint = "PIN: ______";
     lock_key(KEY_1, KBD_KEY_PRESSED);
     assert(s_lock.state() == LockscreenState::PinEntry);
     assert(s_lock.pin_digits_entered() == 0);
@@ -243,7 +243,7 @@ static void test_pin_lock()
         lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
     }
     assert(s_lock.pin_digits_entered() == 5);
-    assert(std::string(lv_label_get_text(s_hint)) == "Enter PIN: *****_");
+    assert(std::string(lv_label_get_text(s_hint)) == "PIN: *****_");
 
     lock_key(KEY_1, KBD_KEY_REPEATED);
     lock_key(KEY_1, KBD_KEY_RELEASED);
@@ -252,7 +252,7 @@ static void test_pin_lock()
     lock_key(KEY_BACKSPACE);
     lock_key(KEY_BACKSPACE, KBD_KEY_RELEASED);
     assert(s_lock.pin_digits_entered() == 4);
-    assert(std::string(lv_label_get_text(s_hint)) == "Enter PIN: ****__");
+    assert(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
     lock_key(KEY_5);
     lock_key(KEY_5, KBD_KEY_RELEASED);
     assert(s_lock.pin_digits_entered() == 5);
