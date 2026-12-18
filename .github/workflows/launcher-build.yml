@@ -355,6 +355,11 @@ jobs:
         LVGL_ROOT: ${{ github.workspace }}/projects/CardputerZero-Emulator/lib/lvgl
       run: TMPDIR="$RUNNER_TEMP" sh projects/APPLaunch/tests/run_tests.sh
 
+    - name: Run APPLaunch LVGL UI tests
+      env:
+        LVGL_ROOT: ${{ github.workspace }}/projects/CardputerZero-Emulator/lib/lvgl
+      run: bash projects/APPLaunch/tests/low_battery_ui/run_tests.sh
+
   # Publishing is manual on purpose: launcher-release.yml calls this workflow with
   # publish=true after the merged change has been reviewed. Pushes, pull requests
   # and ad-hoc dispatches leave this job skipped and only keep the artifacts.

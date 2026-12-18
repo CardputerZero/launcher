@@ -81,7 +81,7 @@ which opens the lock with `O_CLOEXEC|O_NOFOLLOW`, rejects non-regular files, use
 a blocking `flock`, re-checks `fstat(fd)` against `stat(path)` after acquiring
 (reopening on a stale inode, bounded retries) and holds the token in the parent
 while `run` executes a child command, so background children never inherit the
-lock. `run` forwards SIGINT/SIGTERM to the child, waits up to 5 s grace then
+lock. `run` forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child, waits up to 5 s grace then
 kills it, releases the token only after the child exits, and returns the child's
 status or `128+signal`. Its subcommands are `path`, `status` (exit 0 `unlocked
 <path>`, 1 `locked <path> holder pid=<pid|unknown>`, 2 error), `hold [--seconds
@@ -168,7 +168,7 @@ services.
 | Platform layer | `ext_components/cp0_lvgl/src/cp0` for device services and `src/sdl` for SDL simulation |
 | Shared public contracts | `ext_components/cp0_lvgl/include`; implementation contracts are mainly `src/cp0_*_contract.*` |
 | Display/runtime runner | `cp0_lvgl_run()` in `ext_components/cp0_lvgl/src/cp0_lvgl_app_runner.cpp`: first-frame synchronous refresh, deferred full repaints in `lv_timer_handler()` (C4), neutral `update_gate` / `before_sleep` hooks; no UI lock |
-| Page UI lock | APPLaunch-only `launcher_ui_lock::ScreenToken` / `PageUiLock` / `default_lock_path()` in `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`, driven by the runner's neutral `update_gate` / `before_sleep` hooks; C2 blocking-flock wake waiter wired to `cp0_lvgl_wake()`; C3 state-preserving handover via `ui_screensaver_external_handover_begin/end`; C6 runtime lock path; C9 status/logs (holder PID is the initial busy transition); external writer wrapper `ui_lock.py` (C7: `scripts/ui_lock.py`; device `/usr/share/APPLaunch/bin/ui_lock.py`, 0755, APPLaunch `.deb` only; `run` forwards SIGINT/SIGTERM, 5 s grace, releases after child exit); `cp0_lvgl` and the other programs built on it never touch the UI lock |
+| Page UI lock | APPLaunch-only `launcher_ui_lock::ScreenToken` / `PageUiLock` / `default_lock_path()` in `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`, driven by the runner's neutral `update_gate` / `before_sleep` hooks; C2 blocking-flock wake waiter wired to `cp0_lvgl_wake()`; C3 state-preserving handover via `ui_screensaver_external_handover_begin/end`; C6 runtime lock path; C9 status/logs (holder PID is the initial busy transition); external writer wrapper `ui_lock.py` (C7: `scripts/ui_lock.py`; device `/usr/share/APPLaunch/bin/ui_lock.py`, 0755, APPLaunch `.deb` only; `run` forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT, 5 s grace, releases after child exit); `cp0_lvgl` and the other programs built on it never touch the UI lock |
 | Lock-file diagnostics | `ext_components/cp0_lvgl/src/cp0/cp0_lock_probe.{hpp,cpp}` + `cp0_process_lifecycle::check_lock` + `cp0_process_check_lock` / `CheckLock` (C8): generic POSIX-record + BSD-`flock` probe with best-effort holder PID; C wrapper allows `holder_pid == NULL`; native Windows SDL2 profile returns -1, only CMake emulator Win32/web HAL stubs return 0; not the UI-lock ownership primitive |
 | Input | Native LVGL key delivery plus the shared `LV_EVENT_KEYBOARD` event and `key_item` contract |
 | Launcher shell | `projects/APPLaunch/main/ui/launcher_ui_runtime.*`, `launch.*`, registry, desktop loader, and page models |

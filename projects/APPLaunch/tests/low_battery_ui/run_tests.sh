@@ -28,7 +28,7 @@ fi
 
 test_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$test_dir/../../../.." && pwd)
-lvgl="$root/SDK/github_source/lvgl/lvgl_9_5/lvgl"
+lvgl="${LVGL_ROOT:-$root/SDK/github_source/lvgl/lvgl_9_5/lvgl}"
 component="$root/ext_components/cp0_lvgl"
 project="$root/projects/APPLaunch"
 sdl_cflags_text=$(pkg-config --cflags sdl2)

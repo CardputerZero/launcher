@@ -258,6 +258,7 @@ The script attempts to include these optional files:
 projects/APPLaunch/dist/bin/M5CardputerZero-AppStore
 projects/APPLaunch/dist/bin/appstore.py
 projects/APPLaunch/dist/bin/M5CardputerZero-Calculator
+scripts/ui_lock.py (falls back to the repository copy; APPLaunch package only)
 ```
 
 If present, they are copied to:
@@ -266,7 +267,7 @@ If present, they are copied to:
 /usr/share/APPLaunch/bin/
 ```
 
-Non-`.py` files are set to `0755`.
+Non-`.py` files are set to `0755`. `ui_lock.py` is installed only into the APPLaunch `.deb` as `/usr/share/APPLaunch/bin/ui_lock.py` with mode `0755`; when no `dist` copy exists, the packager takes `scripts/ui_lock.py` from the repository.
 
 ### 6.3 Resource Tree Copy
 

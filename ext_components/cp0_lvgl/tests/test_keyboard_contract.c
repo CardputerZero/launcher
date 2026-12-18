@@ -165,5 +165,59 @@ int main(void)
     cp0_keyboard_queue_set_wake_callback(NULL);
     cp0_keyboard_queue_clear();
 
+    /* A press dropped while paused must also swallow its matching release. */
+    struct key_item release = source;
+    release.key_state = KBD_KEY_RELEASED;
+    struct key_item press = source;
+    press.key_state = KBD_KEY_PRESSED;
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    LVGL_RUN_FLAGE = 1;
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    /* A new press still works after the stale release is swallowed. */
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_keyboard_queue_has_data());
+    cp0_keyboard_queue_clear();
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+
+    /* A press dispatched before a pause/clear is swallowed on release too. */
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC);
+    free(item);
+    cp0_keyboard_queue_clear();
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+
+    /* A complete tap dropped by clear leaves no stale release behind. */
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    cp0_keyboard_queue_clear();
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC);
+    free(item);
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(cp0_keyboard_queue_has_data());
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_ESC && item->key_state == KBD_KEY_RELEASED);
+    free(item);
+    cp0_keyboard_queue_clear();
+
+    /* A queued external press discarded by the opt-in switch swallows its release. */
+    struct key_item ext_press = source;
+    ext_press.key_state = KBD_KEY_PRESSED;
+    ext_press.builtin = false;
+    struct key_item ext_release = ext_press;
+    ext_release.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&ext_press) == 0);
+    cp0_keyboard_queue_discard_external();
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_keyboard_queue_push(&ext_release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    cp0_keyboard_queue_clear();
+
     return 0;
 }

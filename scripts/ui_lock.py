@@ -28,9 +28,10 @@ retries if the path was replaced, and runs `run` commands as children of the
 lock-holding parent process. Child processes and background daemons therefore
 never inherit the lock.
 
-`run` forwards SIGINT/SIGTERM to the child, waits for it to exit (up to a 5 s
-grace period, then kills it), and only then releases the token, so terminating
-the wrapper does not leave the child writing the framebuffer without the lock.
+`run` forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child, waits for it to exit
+(up to a 5 s grace period, then kills it), and only then releases the token, so
+terminating the wrapper does not leave the child writing the framebuffer without
+the lock.
 
 The default lock path follows APPLaunch's C++ resolver:
 $XDG_RUNTIME_DIR/<name> when that is an absolute writable directory, else
@@ -71,13 +72,24 @@ _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 _fallback_warned = False
 
+FORWARDED_SIGNALS = tuple(
+    signum
+    for signum in (
+        getattr(signal, "SIGHUP", None),
+        signal.SIGINT,
+        getattr(signal, "SIGQUIT", None),
+        signal.SIGTERM,
+    )
+    if signum is not None
+)
+
 
 class LockError(RuntimeError):
     """The lock file could not be opened, locked or verified."""
 
 
 class _StopRequested(Exception):
-    """Raised by the SIGINT/SIGTERM handler so cleanup runs in finally blocks."""
+    """Raised by the termination-signal handler so cleanup runs in finally blocks."""
 
     def __init__(self, signum: int) -> None:
         super().__init__(signum)
@@ -168,6 +180,12 @@ def _open_lock_file(path: str) -> int:
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
         raise LockError(f"lock path {path} is not a regular file")
+    if (
+        os.path.dirname(os.path.abspath(path)) == LEGACY_RUNTIME_DIR
+        and os.path.basename(path) == LOCK_FILE_NAME
+        and info.st_uid != os.geteuid()
+    ):
+        _warn_fallback_once(f"[UI_LOCK] legacy lock file {path} is owned by uid {info.st_uid}, not {os.geteuid()}")
     return fd
 
 
@@ -281,13 +299,24 @@ def _format_holder(path: str, pid: int | None) -> str:
     return f"locked {path} holder pid={'unknown' if pid is None else pid}"
 
 
+def _resolve_cli_lock_path(args: argparse.Namespace) -> str:
+    path = resolve_lock_path(args.lock)
+    if args.lock is None and os.geteuid() == 0:
+        print(
+            "[UI_LOCK] running as root without --lock; "
+            f"{path} is a per-user path, pass the launcher user's path explicitly with --lock",
+            file=sys.stderr,
+        )
+    return path
+
+
 def _cmd_path(args: argparse.Namespace) -> int:
-    print(resolve_lock_path(args.lock))
+    print(_resolve_cli_lock_path(args))
     return 0
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
-    path = resolve_lock_path(args.lock)
+    path = _resolve_cli_lock_path(args)
     try:
         fd = _acquire_lock(path, blocking=False)
     except LockError as error:
@@ -316,7 +345,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_hold(args: argparse.Namespace) -> int:
-    path = resolve_lock_path(args.lock)
+    path = _resolve_cli_lock_path(args)
     seconds = args.seconds
     if seconds is not None and seconds < 0:
         print("ui_lock: --seconds must be >= 0", file=sys.stderr)
@@ -330,10 +359,7 @@ def _cmd_hold(args: argparse.Namespace) -> int:
             stop_signum = signum
         raise _StopRequested(signum)
 
-    previous_handlers = {
-        signal.SIGINT: signal.signal(signal.SIGINT, on_signal),
-        signal.SIGTERM: signal.signal(signal.SIGTERM, on_signal),
-    }
+    previous_handlers = {signum: signal.signal(signum, on_signal) for signum in FORWARDED_SIGNALS}
     fd: int | None = None
     try:
         try:
@@ -369,7 +395,7 @@ def _cmd_hold(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    path = resolve_lock_path(args.lock)
+    path = _resolve_cli_lock_path(args)
     command = list(args.command)
     if command and command[0] == "--":
         command = command[1:]
@@ -387,9 +413,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     stop_signum = 0
     previous_handlers: dict[int, object] = {}
     try:
-        # Forward SIGINT/SIGTERM to the child and wait for it before releasing
-        # the token. Without this, killing the wrapper would release the lock
-        # while the child still owns/writes the framebuffer (C7).
+        # Forward termination signals to the child and wait for it before
+        # releasing the token. Without this, killing the wrapper would release
+        # the lock while the child still owns/writes the framebuffer (C7).
         def on_signal(signum: int, _frame) -> None:
             nonlocal stop_signum
             if stop_signum == 0:
@@ -400,7 +426,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 except OSError:
                     pass
 
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in FORWARDED_SIGNALS:
             previous_handlers[signum] = signal.getsignal(signum)
             signal.signal(signum, on_signal)
 
@@ -492,9 +518,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     hold_parser = subparsers.add_parser(
         "hold",
-        help="hold the token until SIGINT/SIGTERM (or --seconds N)",
+        help="hold the token until SIGINT/SIGTERM/SIGHUP/SIGQUIT (or --seconds N)",
         description=(
-            "Acquire the token and hold it until SIGINT/SIGTERM (Ctrl-C releases cleanly) "
+            "Acquire the token and hold it until SIGINT/SIGTERM/SIGHUP/SIGQUIT (Ctrl-C releases cleanly) "
             "or until --seconds N elapses. Prints `held PATH (pid=PID)` and `released PATH`."
         ),
     )
@@ -504,7 +530,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         type=float,
         default=None,
-        help="hold for N seconds (fractional allowed; default: until SIGINT/SIGTERM)",
+        help="hold for N seconds (fractional allowed; default: until SIGINT/SIGTERM/SIGHUP/SIGQUIT)",
     )
     hold_parser.set_defaults(func=_cmd_hold)
 

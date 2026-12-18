@@ -14,9 +14,72 @@
 static pthread_once_t queue_once = PTHREAD_ONCE_INIT;
 static void (*wake_callback)(void);
 
+#define KEYBOARD_TRACKED_KEYS 32
+struct tracked_key {
+    uint32_t code;
+    unsigned char builtin;
+    unsigned char used;
+    unsigned char held;
+    unsigned char discard_release;
+};
+static struct tracked_key tracked_keys[KEYBOARD_TRACKED_KEYS];
+
 static void initialize_queue(void)
 {
     STAILQ_INIT(&keyboard_queue);
+}
+
+static struct tracked_key *find_tracked_key(uint32_t code, unsigned char builtin)
+{
+    for (size_t i = 0; i < KEYBOARD_TRACKED_KEYS; ++i) {
+        if (tracked_keys[i].used && tracked_keys[i].code == code &&
+            tracked_keys[i].builtin == builtin)
+            return &tracked_keys[i];
+    }
+    return NULL;
+}
+
+static struct tracked_key *find_or_add_tracked_key(uint32_t code, unsigned char builtin)
+{
+    struct tracked_key *entry = find_tracked_key(code, builtin);
+    if (entry) return entry;
+    for (size_t i = 0; i < KEYBOARD_TRACKED_KEYS; ++i) {
+        if (!tracked_keys[i].used) {
+            tracked_keys[i].code = code;
+            tracked_keys[i].builtin = builtin;
+            tracked_keys[i].used = 1;
+            tracked_keys[i].held = 0;
+            tracked_keys[i].discard_release = 0;
+            return &tracked_keys[i];
+        }
+    }
+    return NULL;
+}
+
+static void track_pressed(uint32_t code, unsigned char builtin, bool fresh_press, bool dropped)
+{
+    struct tracked_key *entry = find_or_add_tracked_key(code, builtin);
+    if (!entry) return;
+    if (fresh_press) entry->discard_release = dropped ? 1u : 0u;
+    else if (dropped) entry->discard_release = 1u;
+    entry->held = 1;
+}
+
+static void track_released(uint32_t code, unsigned char builtin)
+{
+    struct tracked_key *entry = find_tracked_key(code, builtin);
+    if (!entry) return;
+    entry->held = 0;
+    entry->discard_release = 0;
+}
+
+static void track_discarded_item(const struct key_item *item)
+{
+    const unsigned char builtin = item->builtin ? 1 : 0;
+    if (item->key_state == KBD_KEY_RELEASED)
+        track_released(item->key_code, builtin);
+    else
+        track_pressed(item->key_code, builtin, item->key_state == KBD_KEY_PRESSED, true);
 }
 
 void cp0_keyboard_queue_init(void)
@@ -40,22 +103,41 @@ int cp0_keyboard_queue_push(const struct key_item *item)
     *copy = *item;
     copy->flage = 0;
     if (copy->key_code == KEY_ESC) cp0_esc_state_write(copy->key_state);
-    if (!LVGL_RUN_FLAGE) {
-        /* The runner is paused (its update_gate is closed): drop the key, but
-         * still wake the runner so it can re-check the gate. Without this wake
-         * a paused runner would only notice a reopened gate on some other
-         * event, and keyboard-only devices would stay paused. */
-        free(copy);
-        pthread_mutex_lock(&keyboard_mutex);
-        void (*notify)(void) = wake_callback;
-        pthread_mutex_unlock(&keyboard_mutex);
-        if (notify) notify();
-        return 0;
-    }
+
+    bool drop = false;
+    bool wake = false;
     pthread_mutex_lock(&keyboard_mutex);
-    void (*notify)(void) = STAILQ_EMPTY(&keyboard_queue) ? wake_callback : NULL;
-    STAILQ_INSERT_TAIL(&keyboard_queue, copy, entries);
+    const int state = copy->key_state;
+    const unsigned char builtin = copy->builtin ? 1 : 0;
+    if (!LVGL_RUN_FLAGE) {
+        track_discarded_item(copy);
+        drop = true;
+        wake = true;
+    } else if (state == KBD_KEY_RELEASED) {
+        struct tracked_key *entry = find_tracked_key(copy->key_code, builtin);
+        if (entry && entry->discard_release) {
+            entry->discard_release = 0;
+            entry->held = 0;
+            drop = true;
+        } else {
+            if (entry) entry->held = 0;
+            wake = STAILQ_EMPTY(&keyboard_queue);
+            STAILQ_INSERT_TAIL(&keyboard_queue, copy, entries);
+        }
+    } else {
+        struct tracked_key *entry = find_tracked_key(copy->key_code, builtin);
+        const bool fresh_press = state == KBD_KEY_PRESSED;
+        if (!fresh_press && entry && entry->discard_release) {
+            drop = true;
+        } else {
+            track_pressed(copy->key_code, builtin, fresh_press, false);
+            wake = STAILQ_EMPTY(&keyboard_queue);
+            STAILQ_INSERT_TAIL(&keyboard_queue, copy, entries);
+        }
+    }
+    void (*notify)(void) = wake ? wake_callback : NULL;
     pthread_mutex_unlock(&keyboard_mutex);
+    if (drop) free(copy);
     if (notify) notify();
     return 0;
 }
@@ -81,8 +163,19 @@ int cp0_keyboard_queue_has_data(void)
 
 void cp0_keyboard_queue_clear(void)
 {
+    cp0_keyboard_queue_init();
+    pthread_mutex_lock(&keyboard_mutex);
     struct key_item *item;
-    while ((item = cp0_keyboard_queue_pop()) != NULL) free(item);
+    while ((item = STAILQ_FIRST(&keyboard_queue)) != NULL) {
+        STAILQ_REMOVE_HEAD(&keyboard_queue, entries);
+        track_discarded_item(item);
+        free(item);
+    }
+    for (size_t i = 0; i < KEYBOARD_TRACKED_KEYS; ++i) {
+        if (tracked_keys[i].used && tracked_keys[i].held)
+            tracked_keys[i].discard_release = 1;
+    }
+    pthread_mutex_unlock(&keyboard_mutex);
 }
 
 void cp0_keyboard_queue_discard_external(void)
@@ -94,8 +187,16 @@ void cp0_keyboard_queue_discard_external(void)
     while (!STAILQ_EMPTY(&keyboard_queue)) {
         struct key_item *item = STAILQ_FIRST(&keyboard_queue);
         STAILQ_REMOVE_HEAD(&keyboard_queue, entries);
-        if (item->builtin) STAILQ_INSERT_TAIL(&kept, item, entries);
-        else free(item);
+        if (item->builtin) {
+            STAILQ_INSERT_TAIL(&kept, item, entries);
+        } else {
+            track_discarded_item(item);
+            free(item);
+        }
+    }
+    for (size_t i = 0; i < KEYBOARD_TRACKED_KEYS; ++i) {
+        if (tracked_keys[i].used && !tracked_keys[i].builtin && tracked_keys[i].held)
+            tracked_keys[i].discard_release = 1;
     }
     if (STAILQ_EMPTY(&kept))
         STAILQ_INIT(&keyboard_queue);

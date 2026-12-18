@@ -147,6 +147,33 @@ struct ExternalHandoverSnapshot
 };
 ExternalHandoverSnapshot s_handover;
 
+constexpr size_t kHandoverSwallowedKeyCapacity = 32;
+uint32_t s_handover_swallowed_keys[kHandoverSwallowedKeyCapacity];
+size_t s_handover_swallowed_key_count = 0;
+
+void note_handover_swallowed_key(uint32_t code, bool pressed)
+{
+    for (size_t i = 0; i < s_handover_swallowed_key_count; ++i) {
+        if (s_handover_swallowed_keys[i] != code) continue;
+        if (!pressed) {
+            s_handover_swallowed_keys[i] = s_handover_swallowed_keys[--s_handover_swallowed_key_count];
+        }
+        return;
+    }
+    if (pressed && s_handover_swallowed_key_count < kHandoverSwallowedKeyCapacity)
+        s_handover_swallowed_keys[s_handover_swallowed_key_count++] = code;
+}
+
+bool consume_handover_swallowed_key(uint32_t code)
+{
+    for (size_t i = 0; i < s_handover_swallowed_key_count; ++i) {
+        if (s_handover_swallowed_keys[i] != code) continue;
+        s_handover_swallowed_keys[i] = s_handover_swallowed_keys[--s_handover_swallowed_key_count];
+        return true;
+    }
+    return false;
+}
+
 /* ---- per-user wallpaper override ---------------------------------------
  * The optional ~/.config/APPLaunch/config.json entry replaces the packaged
  * lockscreen.png.  It is read while the launcher starts; edits take effect on
@@ -783,6 +810,7 @@ extern "C" void ui_screensaver_init(void)
 extern "C" void ui_screensaver_deinit(void)
 {
     s_handover = ExternalHandoverSnapshot{};
+    s_handover_swallowed_key_count = 0;
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
@@ -811,7 +839,12 @@ extern "C" int ui_screensaver_filter_key(const struct key_item *item)
 
     /* Another program owns the screen: swallow every key so the freeze cannot
      * leak a press/release into the lock flow or the page underneath. */
-    if (s_handover.active)
+    if (s_handover.active) {
+        const bool pressed = item->key_state != KBD_KEY_RELEASED;
+        note_handover_swallowed_key(item->key_code, pressed);
+        return 1;
+    }
+    if (item->key_state == KBD_KEY_RELEASED && consume_handover_swallowed_key(item->key_code))
         return 1;
 
     const uint32_t now = lv_tick_get();
@@ -880,6 +913,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
     try {
     if (s_handover.active)
         return;
+    s_handover_swallowed_key_count = 0;
 
     /* A pending TAB long-press must not resume after the takeover: its release
      * can be dropped while the runner is paused or swallowed by the key filter,
@@ -902,6 +936,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
     s_handover = snapshot;
     if (s_timer) lv_timer_pause(s_timer);
     } catch (...) {
+        SLOGW("[UI_LOCK] failed to snapshot launcher state for hand-over");
         s_handover = ExternalHandoverSnapshot{};
     }
 }
@@ -942,15 +977,19 @@ extern "C" void ui_screensaver_external_handover_end(void)
             launcher_media_controls::restore_backlight_raw(0);
         if (cp0_status_pause_get() == 0)
             cp0_status_pause_set(1);
-        (void)cp0_status_led_suspend();
+        if (cp0_status_led_suspend() != 0)
+            SLOGW("[POWER] status LED suspend failed while restoring the hand-over snapshot");
         s_deep_asleep = true;
         cp0_lvgl_set_idle(true);
         lv_timer_enable(false);
     } else {
         try {
-            (void)cp0_cpufreq_powersave_set(0);
-            (void)cp0_panel_fb_blank(0);
+            if (cp0_cpufreq_powersave_set(0) != 0)
+                SLOGW("[POWER] cpufreq powersave restore failed after hand-over");
+            if (cp0_panel_fb_blank(0) != 0)
+                SLOGW("[POWER] panel unblank failed after hand-over");
         } catch (...) {
+            SLOGW("[POWER] power-state restore failed after hand-over");
         }
         if (screen_off_suspended) {
             /* The lock screen was black (or its backlight was suspended): keep
@@ -959,7 +998,8 @@ extern "C" void ui_screensaver_external_handover_end(void)
                 launcher_media_controls::restore_backlight_raw(0);
             if (cp0_status_pause_get() == 0)
                 cp0_status_pause_set(1);
-            (void)cp0_status_led_suspend();
+            if (cp0_status_led_suspend() != 0)
+                SLOGW("[POWER] status LED suspend failed after hand-over");
         } else {
             /* Restore the exact pre-takeover hardware state, including a dark
              * raw value if the screen legitimately had no light. */
@@ -968,7 +1008,8 @@ extern "C" void ui_screensaver_external_handover_end(void)
             if (status_suspended) {
                 if (cp0_status_pause_get() == 0)
                     cp0_status_pause_set(1);
-                (void)cp0_status_led_suspend();
+                if (cp0_status_led_suspend() != 0)
+                    SLOGW("[POWER] status LED suspend failed after hand-over");
             } else {
                 if (cp0_status_pause_get() != 0)
                     cp0_status_pause_set(0);
@@ -996,6 +1037,7 @@ extern "C" void ui_screensaver_external_handover_end(void)
         lv_timer_resume(s_timer);
     update_timer_period();
     } catch (...) {
+        SLOGW("[UI_LOCK] failed to restore launcher state after hand-over");
         s_handover = ExternalHandoverSnapshot{};
         if (s_timer)
             lv_timer_resume(s_timer);

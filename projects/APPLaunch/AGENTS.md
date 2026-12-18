@@ -249,7 +249,12 @@ input group. It is called from the callback wired in `main/src/main.cpp`.
   stale hint or lock the screen unexpectedly. Duplicate begin calls are harmless.
 - While the handover is active, `timer_cb()` returns early (countdowns frozen) and
   `ui_screensaver_filter_key()` swallows every key so no press/release leaks into
-  the lock flow or the page underneath.
+  the lock flow or the page underneath. `cp0_keyboard_queue_push()` also
+  remembers presses dropped while `LVGL_RUN_FLAGE == 0` (and keys still held when
+  the queue is cleared) and swallows the matching release after resume, so a
+  key pressed during the takeover cannot launch the selected app on release. A
+  key pressed during a deep-sleep takeover does not wake the panel; after
+  release the launcher stays in deep sleep until the next key press.
 - `ui_screensaver_external_handover_end()` shifts every stored timestamp by the
   takeover duration (`ScreensaverModel::shift_timestamps`,
   `LockscreenStateModel::shift_timestamps`) so idle/lock/black-panel countdowns
@@ -291,7 +296,7 @@ External writers/scripts should use `ui_lock.py` (C7), not a raw shell
 redirection: `scripts/ui_lock.py` in a checkout, installed as
 `/usr/share/APPLaunch/bin/ui_lock.py` (mode 0755, APPLaunch package only) in the
 APPLaunch `.deb`; see the protocol notes in §6.1 of the root `AGENTS.md`. `run`
-holds the token in the parent, forwards SIGINT/SIGTERM to the child, waits up to
+holds the token in the parent, forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child, waits up to
 5 s grace then kills it, releases the token only after the child exits, and
 returns the child's status or `128+signal`.
 The shared `cp0_lvgl` component has no UI lock, no `ScreenToken` and no `lock_file`
@@ -431,7 +436,7 @@ inode replacement, shutdown; compiled with `-pthread`),
 `tests/test_launcher_ui_lock_path.cpp` (C6 path resolution/fallback caching/
 unavailable recovery + C9; compiled with `-pthread`),
 `tests/test_ui_lock_wrapper.py` (C7 wrapper: path/status/hold/run/CLOEXEC/inode
-replacement, plus SIGTERM forwarding with the token held until child exit, 8
+replacement, plus termination-signal forwarding (SIGINT/SIGTERM/SIGHUP/SIGQUIT) with the token held until child exit, 8
 cases), `tests/test_preinstalled_app_packaging.py` (C7 package install:
 `/usr/share/APPLaunch/bin/ui_lock.py`, mode 0755, APPLaunch package only),
 `tests/test_ui_lock_ownership.py` (ownership + main.cpp

@@ -10,6 +10,7 @@
 #include "model/brightness_operation.hpp"
 #include "model/launcher_media_model.hpp"
 #include "model/setup_value_policy.hpp"
+#include "sample_log.h"
 
 #include <algorithm>
 #include <atomic>
@@ -411,7 +412,9 @@ void restore_backlight_raw(int raw)
 {
     if (raw < 0) return;
     std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
-    (void)write_backlight_raw(raw);
+    const int written = write_backlight_raw(raw);
+    if (written < 0)
+        SLOGW("[POWER] failed to restore raw backlight %d", raw);
 }
 
 } // namespace launcher_media_controls

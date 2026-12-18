@@ -250,26 +250,33 @@ class UiLockWrapperTest(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed)
             self.assertIn("unlocked", completed.stdout)
 
-            # SIGTERM is handled the same way as SIGINT.
-            holder = subprocess.Popen(
-                [sys.executable, str(WRAPPER), "hold", "--lock", str(lock_path)],
-                cwd=str(ROOT),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-            try:
-                assert holder.stdout is not None
-                self.assertIn("held ", holder.stdout.readline())
-                holder.send_signal(signal.SIGTERM)
-                stdout, stderr = holder.communicate(timeout=5)
-                self.assertEqual(holder.returncode, 0)
-                self.assertIn(f"released {lock_path}", stdout)
-                self.assertEqual(stderr, "")
-            finally:
-                if holder.poll() is None:
-                    holder.kill()
-                    holder.wait(timeout=5)
+            # SIGTERM/SIGHUP/SIGQUIT are handled the same way as SIGINT.
+            for signum in (
+                signal.SIGTERM,
+                getattr(signal, "SIGHUP", None),
+                getattr(signal, "SIGQUIT", None),
+            ):
+                if signum is None:
+                    continue
+                holder = subprocess.Popen(
+                    [sys.executable, str(WRAPPER), "hold", "--lock", str(lock_path)],
+                    cwd=str(ROOT),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    assert holder.stdout is not None
+                    self.assertIn("held ", holder.stdout.readline())
+                    holder.send_signal(signum)
+                    stdout, stderr = holder.communicate(timeout=5)
+                    self.assertEqual(holder.returncode, 0)
+                    self.assertIn(f"released {lock_path}", stdout)
+                    self.assertEqual(stderr, "")
+                finally:
+                    if holder.poll() is None:
+                        holder.kill()
+                        holder.wait(timeout=5)
 
             # Timed hold returns by itself and leaves the token free.
             completed = run_wrapper(["hold", "--lock", str(lock_path), "--seconds", "0.2"])

@@ -196,7 +196,9 @@ def _copy_optional_binaries(src_dir: Path, package_root: Path, config: PackageCo
     for name in OPTIONAL_BINARIES:
         if name == "ui_lock.py" and config.app_name != APP_NAME:
             continue
-        candidates = (src_dir / "bin" / name, src_dir / name, repo_scripts / name)
+        candidates = [src_dir / "bin" / name, src_dir / name]
+        if name == "ui_lock.py":
+            candidates.append(repo_scripts / name)
         source = next((path for path in candidates if path.is_file()), None)
         if source is None:
             continue

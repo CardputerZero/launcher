@@ -180,11 +180,14 @@ void invoke_before_sleep(const std::function<void()> &callback)
 // inside the next lv_timer_handler() with the LVGL lock held.
 void request_full_repaint()
 {
+    lv_lock();
     lv_obj_t *screen = lv_screen_active();
-    if (!screen) return;
-    lv_obj_invalidate(screen);
-    if (lv_timer_t *refr = lv_display_get_refr_timer(nullptr))
-        lv_timer_ready(refr);
+    if (screen) {
+        lv_obj_invalidate(screen);
+        if (lv_timer_t *refr = lv_display_get_refr_timer(nullptr))
+            lv_timer_ready(refr);
+    }
+    lv_unlock();
 }
 
 } // namespace

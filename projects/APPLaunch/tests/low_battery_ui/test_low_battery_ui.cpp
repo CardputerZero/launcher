@@ -635,6 +635,46 @@ static void test_external_handover_awake_unlocked()
     assert(!ui_screensaver_is_active() && backlight_raw == 128);
 }
 
+/* A key pressed while another program owns the screen, or pressed before a
+ * pause and released after it, must not leak its release into the page or
+ * global handler once the screen comes back. */
+static void test_external_handover_drops_stale_key_release()
+{
+    set_battery(80);
+    advance(3000);
+    assert(!ui_screensaver_is_active() && !s_model.active());
+    assert(!s_handover.active);
+
+    ui_screensaver_external_handover_begin();
+    assert(s_handover.active);
+    LVGL_RUN_FLAGE = 0;
+    key(KEY_ENTER, KBD_KEY_PRESSED, true);
+    assert(!cp0_keyboard_queue_has_data());
+    LVGL_RUN_FLAGE = 1;
+    ui_screensaver_external_handover_end();
+    assert(!s_handover.active);
+    key(KEY_ENTER, KBD_KEY_RELEASED, true);
+    assert(!cp0_keyboard_queue_has_data());
+
+    // Press dispatched before the pause, release arrives after it.
+    key(KEY_ENTER, KBD_KEY_PRESSED, false);
+    ui_screensaver_external_handover_begin();
+    LVGL_RUN_FLAGE = 0;
+    cp0_keyboard_queue_clear();
+    LVGL_RUN_FLAGE = 1;
+    ui_screensaver_external_handover_end();
+    key(KEY_ENTER, KBD_KEY_RELEASED, true);
+    assert(!cp0_keyboard_queue_has_data());
+
+    // Press reaches the key filter while the handover is active (flag still 1),
+    // release arrives after the handover ends.
+    ui_screensaver_external_handover_begin();
+    key(KEY_ENTER, KBD_KEY_PRESSED, true);
+    ui_screensaver_external_handover_end();
+    key(KEY_ENTER, KBD_KEY_RELEASED, true);
+    assert(!cp0_keyboard_queue_has_data());
+}
+
 /* Lock screen in each state (black, visible, armed): state, overlay and
  * remaining timeout survive a hand-over longer than the 10 s lock timeout. */
 static void test_external_handover_lock_states()
@@ -1468,17 +1508,20 @@ int main()
     test_unlock_restarts_idle_timeout();
     test_screensaver_black_is_independent_of_backlight();
     test_external_handover_awake_unlocked();
+    test_external_handover_drops_stale_key_release();
     test_external_handover_cancels_pending_hold();
     test_external_handover_lock_states();
     test_external_handover_deep_sleep();
     test_external_handover_idempotence();
     test_explicit_foreground_path_unchanged();
+    test_external_handover_deinit_clears_snapshot();
     shutdown_warning();
     assert(!overlay && !warning_timer);
     assert(cp0_keyboard_get_key_filter() == previous_filter);
     test_screensaver_battery_interaction();
     test_low_battery_sounds_respect_lockscreen();
     test_low_battery_sounds_rearm_while_locked();
+
 
     test_external_handover_deinit_clears_snapshot();
     ui_screensaver_deinit();
