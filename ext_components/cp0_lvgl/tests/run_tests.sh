@@ -103,6 +103,7 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/../../SDK/github_source/eventpp/include" \
     "$root/src/cp0/cp0_network_policy.cpp" \
+    "$root/src/cp0/cp0_nm_status_policy.cpp" \
     "$root/src/cp0_network_api_contract.cpp" \
     "$root/src/cp0_status_pause.c" \
     "$root/tests/test_wifi_connection.cpp" -o "$binary"
@@ -203,6 +204,12 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object"' EXIT HUP INT TERM
     -I"$root/src/cp0" \
     "$root/src/cp0/cp0_network_policy.cpp" \
     "$root/tests/test_network_policy.cpp" -o "$binary"
+"$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/src/cp0/cp0_nm_status_policy.cpp" \
+    "$root/tests/test_nm_status_policy.cpp" -o "$binary"
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \

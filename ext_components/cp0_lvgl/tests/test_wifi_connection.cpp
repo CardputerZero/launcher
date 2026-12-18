@@ -16,6 +16,23 @@ volatile int LVGL_RUN_FLAGE = 1;
 
 decltype(cp0_signal_wifi_api) cp0_signal_wifi_api;
 
+// The GDBus status client is not exercised by this harness: a permanently
+// unavailable client keeps the nmcli backend (the code under test) authoritative.
+class cp0_nm_status::Client::Impl
+{
+};
+
+namespace cp0_nm_status {
+
+Client::Client() = default;
+Client::~Client() = default;
+void Client::start() {}
+void Client::stop() {}
+bool Client::available() const { return false; }
+Snapshot Client::snapshot() const { return {}; }
+
+} // namespace cp0_nm_status
+
 namespace {
 struct Commands {
     std::string device = "wlan0:wifi:disconnected:--\n";
