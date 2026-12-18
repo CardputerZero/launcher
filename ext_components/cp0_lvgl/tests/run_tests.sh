@@ -488,12 +488,22 @@ if [ "$(uname -s)" = "Linux" ]; then
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
         -Wno-dangling-else -Wno-sign-compare \
         -I"$root/tests/stubs" -I"$root/include" -I"$root/src" -I"$root/src/cp0" \
-        "$root/tests/test_keyboard_first_add_failure.c" \
+        "$root/tests/test_keyboard_worker_recovery.c" \
         "$root/src/cp0_keyboard_text.c" \
         "$root/src/cp0_esc_state.c" \
         "$root/src/cp0_keyboard_queue.c" \
         "$root/src/cp0/cp0_keyboard_keymap.c" \
         -lxkbcommon -pthread -o "$binary"
+    for scenario in first_fail removed_reuse clear_rejected fallback_spi \
+        missing_probe missing_udev external_hotplug explicit_passive \
+        explicit_same_poll spi_marker; do
+        "$binary" "$scenario" >/dev/null
+    done
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L \
+        -I"$root/tests/stubs" -I"$root/include" -I"$root/src" \
+        "$root/tests/test_keyboard_env.c" \
+        "$root/src/commount.c" -o "$binary"
     "$binary"
 fi
 

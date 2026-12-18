@@ -209,8 +209,8 @@ int main(void)
     cp0_keyboard_device_reject_candidate(I2C_KEYBOARD_DEVICE);
     assert(strcmp(cp0_keyboard_device_resolve_or_fallback(), SPI_KEYBOARD_DEVICE) == 0);
     cp0_keyboard_device_reject_candidate(OVERRIDE_KEYBOARD_DEVICE);
-    assert(cp0_keyboard_device_resolve() == NULL ||
-           strcmp(cp0_keyboard_device_resolve(), I2C_KEYBOARD_DEVICE) != 0);
+    assert(strcmp(cp0_keyboard_device_resolve_with_probe(NULL, NULL, probe_all),
+                  SPI_KEYBOARD_DEVICE) == 0);
     cp0_keyboard_device_clear_rejected_candidates();
     return 0;
 }
