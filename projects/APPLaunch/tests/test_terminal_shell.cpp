@@ -1,0 +1,225 @@
+/*
+ * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "../main/ui/model/terminal_shell.hpp"
+
+#include <cassert>
+#include <cerrno>
+#include <fcntl.h>
+#include <filesystem>
+#include <string>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+struct RunResult {
+    int status = -1;
+    std::string output;
+};
+
+std::string shell_script()
+{
+    return "#!/bin/sh\n"
+           "printf 'shell=%s args=%s term=%s color=%s pwd=%s\\n' "
+           "\"$0\" \"$*\" \"$TERM\" \"$COLORTERM\" \"$PWD\"\n";
+}
+
+void write_file(const std::string &path, const std::string &content, mode_t mode)
+{
+    const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, mode);
+    assert(fd >= 0);
+    std::size_t offset = 0;
+    while (offset < content.size()) {
+        const ssize_t written =
+            write(fd, content.data() + offset, content.size() - offset);
+        assert(written > 0);
+        offset += static_cast<std::size_t>(written);
+    }
+    assert(close(fd) == 0);
+    assert(chmod(path.c_str(), mode) == 0);
+}
+
+void write_passwd(const std::string &path, const std::string &home,
+                  const std::string &shell)
+{
+    const std::string uid = std::to_string(static_cast<unsigned long>(geteuid()));
+    write_file(path, "tester:x:" + uid + ":1000:tester:" + home + ":" + shell + "\n",
+               0644);
+}
+
+void write_other_passwd(const std::string &path)
+{
+    const unsigned long uid = static_cast<unsigned long>(geteuid()) + 1;
+    write_file(path, "other:x:" + std::to_string(uid) + ":1000:other:/tmp:/bin/sh\n",
+               0644);
+}
+
+std::vector<std::string> make_env(const std::string &home, const std::string &bin,
+                                  bool include_shell, const std::string &shell)
+{
+    std::vector<std::string> env = {
+        "HOME=" + home,
+        "PATH=" + bin + ":/usr/bin:/bin",
+    };
+    if (include_shell) env.push_back("SHELL=" + shell);
+    return env;
+}
+
+RunResult run_shell(const std::string &passwd_path, const std::string &home,
+                    const std::string &bin, bool include_shell,
+                    const std::string &shell)
+{
+    const TerminalShellLaunch launch = terminal_shell_launch(passwd_path);
+    assert(launch.executable == "bash");
+    assert(launch.arguments.size() >= 2);
+    assert(launch.arguments.front() == "-c");
+
+    std::vector<std::string> argv_storage;
+    argv_storage.push_back("/bin/bash");
+    for (const std::string &argument : launch.arguments) argv_storage.push_back(argument);
+    std::vector<char *> argv;
+    for (std::string &argument : argv_storage) argv.push_back(argument.data());
+    argv.push_back(nullptr);
+
+    std::vector<std::string> env_storage = make_env(home, bin, include_shell, shell);
+    std::vector<char *> envp;
+    for (std::string &entry : env_storage) envp.push_back(entry.data());
+    envp.push_back(nullptr);
+
+    int pipe_fds[2] = {-1, -1};
+    assert(pipe(pipe_fds) == 0);
+    const pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        close(pipe_fds[0]);
+        dup2(pipe_fds[1], STDOUT_FILENO);
+        dup2(pipe_fds[1], STDERR_FILENO);
+        if (pipe_fds[1] != STDOUT_FILENO && pipe_fds[1] != STDERR_FILENO)
+            close(pipe_fds[1]);
+        execve("/bin/bash", argv.data(), envp.data());
+        _exit(127);
+    }
+    close(pipe_fds[1]);
+    RunResult result;
+    char buffer[256];
+    for (;;) {
+        const ssize_t length = read(pipe_fds[0], buffer, sizeof(buffer));
+        if (length > 0) {
+            result.output.append(buffer, static_cast<std::size_t>(length));
+            continue;
+        }
+        if (length < 0 && errno == EINTR) continue;
+        break;
+    }
+    close(pipe_fds[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) break;
+    }
+    assert(WIFEXITED(status));
+    result.status = WEXITSTATUS(status);
+    return result;
+}
+
+std::string expect_line(const std::string &shell, const std::string &args,
+                        const std::string &home)
+{
+    return "shell=" + shell + " args=" + args +
+           " term=st-256color color=truecolor pwd=" + home;
+}
+
+void assert_runs(const RunResult &result, const std::string &shell,
+                 const std::string &args, const std::string &home)
+{
+    assert(result.status == 0);
+    assert(result.output.find(expect_line(shell, args, home)) != std::string::npos);
+}
+
+} // namespace
+
+int main()
+{
+    const TerminalShellLaunch defaults = terminal_shell_launch();
+    assert(defaults.executable == "bash");
+    assert(defaults.arguments.size() == 4);
+    assert(defaults.arguments.front() == "-c");
+    assert(defaults.arguments.back() == "/etc/passwd");
+
+    char temp_template[] = "/tmp/terminal-shell-XXXXXX";
+    const char *temp_root = mkdtemp(temp_template);
+    assert(temp_root);
+    const std::string root = temp_root;
+    const std::string bin = root + "/bin";
+    const std::string home = root + "/home";
+    const std::string passwd_path = root + "/passwd";
+    const std::string other_passwd = root + "/other-passwd";
+    assert(mkdir(bin.c_str(), 0755) == 0);
+    assert(mkdir(home.c_str(), 0755) == 0);
+
+    const std::string zsh = bin + "/zsh";
+    const std::string bash = bin + "/bash";
+    write_file(zsh, shell_script(), 0755);
+    write_file(bash, shell_script(), 0755);
+
+    write_passwd(passwd_path, home, zsh);
+    assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", home);
+
+    std::string shell_with_spaces = root + "/term shell";
+    write_file(shell_with_spaces, shell_script(), 0755);
+    write_passwd(passwd_path, home, shell_with_spaces);
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), shell_with_spaces, "-i",
+                home);
+
+    write_other_passwd(other_passwd);
+    assert_runs(run_shell(other_passwd, home, bin, true, zsh), zsh, "-i", home);
+    write_file(other_passwd, "", 0644);
+    const RunResult no_shell =
+        run_shell(other_passwd, home, bin, false, "");
+    assert_runs(no_shell, bash, "-i", home);
+    assert(no_shell.output.find("--rcfile") == std::string::npos);
+
+    write_file(home + "/.bashrc", "true\n", 0644);
+    const RunResult with_rc = run_shell(other_passwd, home, bin, false, "");
+    assert_runs(with_rc, bash, "--rcfile " + home + "/.bashrc -i", home);
+    write_passwd(passwd_path, home, bash);
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash,
+                "--rcfile " + home + "/.bashrc -i", home);
+    assert(std::filesystem::remove(home + "/.bashrc"));
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
+
+    const std::string nologin = root + "/nologin";
+    const std::string false_shell = root + "/false";
+    const std::string non_exec = root + "/non-exec";
+    write_file(nologin, "#!/bin/sh\nexit 0\n", 0755);
+    write_file(false_shell, "#!/bin/sh\nexit 0\n", 0755);
+    write_file(non_exec, "#!/bin/sh\nexit 0\n", 0644);
+    const std::vector<std::string> invalid_shells = {
+        nologin,
+        false_shell,
+        root + "/missing",
+        non_exec,
+        "zsh",
+        "",
+    };
+    for (const std::string &invalid : invalid_shells) {
+        write_passwd(passwd_path, home, invalid);
+        assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
+    }
+
+    const std::string broken = root + "/broken";
+    write_file(broken, "#!/no/such/interpreter\n", 0755);
+    write_passwd(passwd_path, home, broken);
+    const RunResult broken_result = run_shell(passwd_path, home, bin, false, "");
+    assert_runs(broken_result, bash, "-i", home);
+
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
+
+    assert(std::filesystem::remove_all(root) > 0);
+    return 0;
+}
