@@ -31,11 +31,23 @@ const char *cp0_keyboard_device_resolve_from(const char *app_override,
                                              const char *lv_override,
                                              int (*probe)(const char *path));
 
+/* Like cp0_keyboard_device_resolve_from(), but skips a candidate path that was
+ * already found unusable so a late probe can try the remaining candidates. An
+ * explicit environment override still wins over probing. */
+const char *cp0_keyboard_device_resolve_from_excluding(const char *app_override,
+                                                       const char *lv_override,
+                                                       const char *excluded,
+                                                       int (*probe)(const char *path));
+
 /* Non-blocking resolution using the process environment and the real
  * filesystem: APPLAUNCH_LINUX_KEYBOARD_DEVICE, then LV_LINUX_KEYBOARD_DEVICE,
  * then the first existing I2C/SPI candidate. Empty values are treated as
  * unset; returns NULL when no override is set and neither node exists yet. */
 const char *cp0_keyboard_device_resolve(void);
+
+/* Like cp0_keyboard_device_resolve(), skipping `excluded` when probing
+ * candidates. */
+const char *cp0_keyboard_device_resolve_excluding(const char *excluded);
 
 /* Like cp0_keyboard_device_resolve(), but returns the historical I2C candidate
  * when neither node exists so callers that must name a concrete path keep

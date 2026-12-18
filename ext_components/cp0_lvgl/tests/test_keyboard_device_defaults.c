@@ -103,6 +103,19 @@ int main(void)
     assert(strcmp(cp0_keyboard_device_resolve_from("", NULL, probe_only),
                   candidates[spi_index]) == 0);
 
+    /* A rejected candidate is skipped so a late probe can try the next one;
+     * an explicit override still wins over candidate probing. */
+    assert(cp0_keyboard_device_resolve_from_excluding(NULL, NULL, I2C_KEYBOARD_DEVICE, probe_all) ==
+           candidates[spi_index]);
+    assert(cp0_keyboard_device_resolve_from_excluding(NULL, NULL, SPI_KEYBOARD_DEVICE, probe_all) ==
+           candidates[0]);
+    g_only_path = I2C_KEYBOARD_DEVICE;
+    assert(cp0_keyboard_device_resolve_from_excluding(NULL, NULL, I2C_KEYBOARD_DEVICE, probe_only) ==
+           NULL);
+    assert(strcmp(cp0_keyboard_device_resolve_from_excluding(OVERRIDE_KEYBOARD_DEVICE, NULL,
+                                                              OVERRIDE_KEYBOARD_DEVICE, probe_none),
+                  OVERRIDE_KEYBOARD_DEVICE) == 0);
+
     /* The process-wide resolver reads the same environment variables. */
     assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
     assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);

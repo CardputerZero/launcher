@@ -312,8 +312,13 @@ std::string cp0_file_path(std::string file)
 extern "C" const char *cp0_file_path_c(const char *file)
 {
     return cp0::invoke_c_api_or("", [file] {
-        static thread_local std::unordered_map<std::string, std::string> paths;
         std::string key = file ? std::string(file) : std::string();
+        if (key == "keyboard_device") {
+            static thread_local std::string keyboard_device_path;
+            keyboard_device_path = cp0_file_path(key);
+            return keyboard_device_path.c_str();
+        }
+        static thread_local std::unordered_map<std::string, std::string> paths;
         auto it = paths.find(key);
         if (it == paths.end()) it = paths.emplace(key, cp0_file_path(key)).first;
         return it->second.c_str();

@@ -1221,6 +1221,8 @@ void *keyboard_read_thread(void *argv) {
     kc.repeat_fd = -1;
     kc.external_enabled = cp0_external_keyboard_config_enabled() != 0;
     bool builtin_added = false;
+    char rejected_builtin_path[256] = "";
+    char last_builtin_error_path[128] = "";
 
     if (device_path != NULL) {
         resolve_builtin_sysname(device_path, kc.builtin_sysname, sizeof(kc.builtin_sysname));
@@ -1251,6 +1253,11 @@ void *keyboard_read_thread(void *argv) {
             else
                 fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
                         device_path);
+            if (builtin_result != KBD_ADD_NOT_KEYBOARD) {
+                free(device_path_arg);
+                device_path_arg = NULL;
+                device_path = NULL;
+            }
             SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
                   kc.external_enabled ? "external hotplug" : "builtin recovery");
             fflush(stdout);
@@ -1311,32 +1318,56 @@ void *keyboard_read_thread(void *argv) {
         }
         if (device_path == NULL && now >= next_builtin_probe_ms) {
             next_builtin_probe_ms = now + CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS;
-            const char *found = cp0_keyboard_device_resolve();
+            const char *found = rejected_builtin_path[0]
+                                    ? cp0_keyboard_device_resolve_excluding(rejected_builtin_path)
+                                    : cp0_keyboard_device_resolve();
+            if (found == NULL && rejected_builtin_path[0]) rejected_builtin_path[0] = '\0';
             if (found != NULL) {
                 char *copy = strdup(found);
                 if (copy == NULL) {
                     perror("strdup keyboard_device");
                 } else {
-                    device_path_arg = copy;
-                    device_path = copy;
-                    resolve_builtin_sysname(device_path, kc.builtin_sysname,
-                                            sizeof(kc.builtin_sysname));
-                    resolve_builtin_syspath_marker(device_path, kc.builtin_syspath_marker,
+                    resolve_builtin_sysname(copy, kc.builtin_sysname, sizeof(kc.builtin_sysname));
+                    resolve_builtin_syspath_marker(copy, kc.builtin_syspath_marker,
                                                    sizeof(kc.builtin_syspath_marker));
-                    if (kbd_mark_tracked_builtin(&kc, device_path)) {
+                    if (kbd_mark_tracked_builtin(&kc, copy)) {
+                        device_path_arg = copy;
+                        device_path = copy;
                         builtin_added = true;
-                        SLOGI("[KBD] keyboard device already active: %s", device_path);
+                        rejected_builtin_path[0] = '\0';
+                        last_builtin_error_path[0] = '\0';
+                        SLOGI("[KBD] keyboard device already active: %s", copy);
                     } else {
                         const enum kbd_add_result result =
-                            kbd_add_device_path(&kc, device_path, NULL, NULL, true);
-                        builtin_added = result == KBD_ADD_OK;
-                        if (builtin_added) {
-                            SLOGI("[KBD] keyboard device found after startup: %s", device_path);
-                        } else if (result == KBD_ADD_NOT_KEYBOARD) {
-                            fprintf(stderr, "%s is not a keyboard device\n", device_path);
+                            kbd_add_device_path(&kc, copy, NULL, NULL, true);
+                        if (result == KBD_ADD_OK) {
+                            device_path_arg = copy;
+                            device_path = copy;
+                            builtin_added = true;
+                            rejected_builtin_path[0] = '\0';
+                            last_builtin_error_path[0] = '\0';
+                            SLOGI("[KBD] keyboard device found after startup: %s", copy);
                         } else {
-                            fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
-                                    device_path);
+                            free(copy);
+                            device_path_arg = NULL;
+                            device_path = NULL;
+                            const bool report = strcmp(last_builtin_error_path, found) != 0;
+                            if (report)
+                                snprintf(last_builtin_error_path, sizeof(last_builtin_error_path),
+                                         "%s", found);
+                            if (result == KBD_ADD_NOT_KEYBOARD) {
+                                snprintf(rejected_builtin_path, sizeof(rejected_builtin_path),
+                                         "%s", found);
+                                if (report) fprintf(stderr, "%s is not a keyboard device\n", found);
+                            } else if (result == KBD_ADD_TABLE_FULL) {
+                                if (report)
+                                    fprintf(stderr, "Failed to add device %s (keyboard table full)\n",
+                                            found);
+                            } else if (report) {
+                                fprintf(stderr,
+                                        "Failed to add device %s (root permissions may be required)\n",
+                                        found);
+                            }
                         }
                     }
                     if (builtin_added && !kc.external_enabled) {
@@ -1348,7 +1379,7 @@ void *keyboard_read_thread(void *argv) {
                         kc.rescan_on_remove = false;
                         kc.hotplug_retry_attempts = 0;
                     }
-                    fflush(stdout);
+                    if (builtin_added || last_builtin_error_path[0] != '\0') fflush(stdout);
                 }
             }
         }

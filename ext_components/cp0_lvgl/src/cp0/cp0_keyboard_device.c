@@ -10,6 +10,7 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 /* Order matters: the I2C keypad stays first so boards that already expose it
@@ -25,12 +26,14 @@ static int device_exists_probe(const char *path)
     return path != NULL && access(path, F_OK) == 0;
 }
 
-static const char *first_present(const char *const *candidates, size_t count,
-                                 int (*probe)(const char *path))
+static const char *first_present_excluding(const char *const *candidates, size_t count,
+                                           const char *excluded,
+                                           int (*probe)(const char *path))
 {
     if (candidates == NULL || count == 0) return NULL;
     if (probe == NULL) probe = device_exists_probe;
     for (size_t i = 0; i < count; ++i) {
+        if (excluded != NULL && strcmp(candidates[i], excluded) == 0) continue;
         if (probe(candidates[i])) return candidates[i];
     }
     return NULL;
@@ -49,9 +52,10 @@ static const char *non_empty(const char *value)
     return (value != NULL && value[0] != '\0') ? value : NULL;
 }
 
-const char *cp0_keyboard_device_resolve_from(const char *app_override,
-                                             const char *lv_override,
-                                             int (*probe)(const char *path))
+const char *cp0_keyboard_device_resolve_from_excluding(const char *app_override,
+                                                       const char *lv_override,
+                                                       const char *excluded,
+                                                       int (*probe)(const char *path))
 {
     const char *configured = non_empty(app_override);
     if (configured == NULL) configured = non_empty(lv_override);
@@ -59,7 +63,14 @@ const char *cp0_keyboard_device_resolve_from(const char *app_override,
 
     size_t count = 0;
     const char *const *candidates = cp0_keyboard_device_candidates(&count);
-    return first_present(candidates, count, probe);
+    return first_present_excluding(candidates, count, excluded, probe);
+}
+
+const char *cp0_keyboard_device_resolve_from(const char *app_override,
+                                             const char *lv_override,
+                                             int (*probe)(const char *path))
+{
+    return cp0_keyboard_device_resolve_from_excluding(app_override, lv_override, NULL, probe);
 }
 
 const char *cp0_keyboard_device_resolve(void)
@@ -68,6 +79,14 @@ const char *cp0_keyboard_device_resolve(void)
         getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
         getenv("LV_LINUX_KEYBOARD_DEVICE"),
         NULL);
+}
+
+const char *cp0_keyboard_device_resolve_excluding(const char *excluded)
+{
+    return cp0_keyboard_device_resolve_from_excluding(
+        getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
+        getenv("LV_LINUX_KEYBOARD_DEVICE"),
+        excluded, NULL);
 }
 
 const char *cp0_keyboard_device_resolve_or_fallback(void)

@@ -25,9 +25,11 @@ void init_lvgl_env()
     setenv("PULSE_SERVER", "unix:/run/user/1000/pulse/native", 1);
 
 #if LV_USE_EVDEV
-    /* Only propagate explicit overrides here. The auto-detected I2C/SPI path
-     * is exported by init_input() (or by the keyboard thread once its polling
-     * finds a device), so a missing node is never latched as an override. */
+    /* Only propagate explicit overrides here. init_input() exports an
+     * auto-detected I2C/SPI path when one exists at startup; a node found
+     * later by the keyboard thread is not exported to child process
+     * environments (worker threads do not call setenv) and is resolved live
+     * by cp0_keyboard_device_resolve()/cp0_file_path("keyboard_device"). */
     const char *keyboard_device = getenv_default(
         "APPLAUNCH_LINUX_KEYBOARD_DEVICE",
         getenv_default("LV_LINUX_KEYBOARD_DEVICE", NULL));
