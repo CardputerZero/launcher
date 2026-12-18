@@ -492,6 +492,21 @@ static bool device_node_is_character_device(const char *path)
 #endif
 }
 
+static bool device_node_is_event_device(const char *path)
+{
+    if (!path) return false;
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    if (strncmp(base, "event", 5) != 0) return false;
+    const char *digits = base + 5;
+    if (*digits == '\0') return false;
+    for (const char *cursor = digits; *cursor != '\0'; ++cursor) {
+        if (*cursor < '0' || *cursor > '9') return false;
+    }
+    char sysfs[PATH_MAX];
+    return resolve_device_syspath(path, sysfs, sizeof(sysfs));
+}
+
 static const char *builtin_add_failure_reason(int open_errno);
 static bool builtin_error_log_should_report(struct builtin_error_log *log, const char *path);
 
@@ -1013,6 +1028,10 @@ static enum kbd_add_result kbd_add_device_path_impl(struct kbd_ctx *kc, const ch
         kc->last_open_errno = ENODEV;
         return KBD_ADD_FAILED;
     }
+    if (!device_node_is_event_device(devnode)) {
+        kc->last_open_errno = ENOTTY;
+        return KBD_ADD_FAILED;
+    }
 
     last_restricted_open_errno = 0;
     struct libinput_device *dev = libinput_path_add_device(kc->li, devnode);
@@ -1215,8 +1234,13 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
                 }
             }
             if (builtin && matched_candidate &&
-                (result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED))
+                (result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED)) {
                 cp0_keyboard_device_reject_candidate(matched_candidate);
+                if (!kc->explicit_override) {
+                    kc->builtin_identity_established = false;
+                    kc->builtin_syspath_marker[0] = '\0';
+                }
+            }
             if (result == KBD_ADD_FAILED) add_failed = true;
             handle_kbd_add_result(kc, result, devnode, builtin, matched_candidate);
         }
@@ -1286,8 +1310,13 @@ static bool handle_udev_monitor_event(struct kbd_ctx *kc, struct udev_monitor *m
             }
         }
         if (builtin && matched_candidate &&
-            (result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED))
+            (result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED)) {
             cp0_keyboard_device_reject_candidate(matched_candidate);
+            if (!kc->explicit_override) {
+                kc->builtin_identity_established = false;
+                kc->builtin_syspath_marker[0] = '\0';
+            }
+        }
         handle_kbd_add_result(kc, result, devnode, builtin, matched_candidate);
     } else if (hotplug_action == CP0_KEYBOARD_HOTPLUG_REMOVE) {
         /* libinput emits DEVICE_REMOVED when this device disappears; removing
@@ -1588,8 +1617,13 @@ void *keyboard_read_thread(void *argv) {
             const char *failed_path = device_path;
             report_builtin_add_failure(&error_log, failed_path, builtin_result,
                                        kc.last_open_errno);
-            if (builtin_failure_rejects_candidate(builtin_result))
+            if (builtin_failure_rejects_candidate(builtin_result)) {
                 cp0_keyboard_device_reject_candidate(failed_path);
+                if (!kc.explicit_override) {
+                    kc.builtin_identity_established = false;
+                    kc.builtin_syspath_marker[0] = '\0';
+                }
+            }
             free(device_path_arg);
             device_path_arg = NULL;
             device_path = NULL;
@@ -1746,8 +1780,13 @@ void *keyboard_read_thread(void *argv) {
                                 free(copy);
                                 device_path_arg = NULL;
                                 device_path = NULL;
-                                if (builtin_failure_rejects_candidate(result))
+                                if (builtin_failure_rejects_candidate(result)) {
                                     cp0_keyboard_device_reject_candidate(found);
+                                    if (!kc.explicit_override) {
+                                        kc.builtin_identity_established = false;
+                                        kc.builtin_syspath_marker[0] = '\0';
+                                    }
+                                }
                                 reportable = report_builtin_add_failure(
                                     &error_log, found, result, kc.last_open_errno);
                             }
