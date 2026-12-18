@@ -28,17 +28,9 @@ static int device_exists_probe(const char *path)
     return path != NULL && access(path, F_OK) == 0;
 }
 
-static const char *first_present_excluding(const char *const *candidates, size_t count,
-                                           const char *excluded,
-                                           int (*probe)(const char *path))
+static const char *non_empty(const char *value)
 {
-    if (candidates == NULL || count == 0) return NULL;
-    if (probe == NULL) probe = device_exists_probe;
-    for (size_t i = 0; i < count; ++i) {
-        if (excluded != NULL && strcmp(candidates[i], excluded) == 0) continue;
-        if (probe(candidates[i])) return candidates[i];
-    }
-    return NULL;
+    return (value != NULL && value[0] != '\0') ? value : NULL;
 }
 
 const char *const *cp0_keyboard_device_candidates(size_t *count)
@@ -47,32 +39,6 @@ const char *const *cp0_keyboard_device_candidates(size_t *count)
         *count = sizeof(kDefaultKeyboardDevices) / sizeof(kDefaultKeyboardDevices[0]);
     }
     return kDefaultKeyboardDevices;
-}
-
-static const char *non_empty(const char *value)
-{
-    return (value != NULL && value[0] != '\0') ? value : NULL;
-}
-
-const char *cp0_keyboard_device_resolve_from_excluding(const char *app_override,
-                                                       const char *lv_override,
-                                                       const char *excluded,
-                                                       int (*probe)(const char *path))
-{
-    const char *configured = non_empty(app_override);
-    if (configured == NULL) configured = non_empty(lv_override);
-    if (configured != NULL) return configured;
-
-    size_t count = 0;
-    const char *const *candidates = cp0_keyboard_device_candidates(&count);
-    return first_present_excluding(candidates, count, excluded, probe);
-}
-
-const char *cp0_keyboard_device_resolve_from(const char *app_override,
-                                             const char *lv_override,
-                                             int (*probe)(const char *path))
-{
-    return cp0_keyboard_device_resolve_from_excluding(app_override, lv_override, NULL, probe);
 }
 
 static atomic_uint rejected_candidate_mask = 0;
@@ -108,10 +74,11 @@ void cp0_keyboard_device_clear_rejected_candidates(void)
     atomic_store_explicit(&rejected_candidate_mask, 0u, memory_order_release);
 }
 
-static const char *resolve_process_candidates(const char *app_override,
-                                              const char *lv_override,
-                                              const char *excluded,
-                                              int (*probe)(const char *path))
+static const char *resolve_candidates(const char *app_override,
+                                      const char *lv_override,
+                                      const char *excluded,
+                                      int (*probe)(const char *path),
+                                      bool honor_rejected)
 {
     const char *configured = non_empty(app_override);
     if (configured == NULL) configured = non_empty(lv_override);
@@ -123,26 +90,60 @@ static const char *resolve_process_candidates(const char *app_override,
     if (probe == NULL) probe = device_exists_probe;
     for (size_t i = 0; i < count; ++i) {
         if (excluded != NULL && strcmp(candidates[i], excluded) == 0) continue;
-        if (candidate_is_rejected(i)) continue;
+        if (honor_rejected && candidate_is_rejected(i)) continue;
         if (probe(candidates[i])) return candidates[i];
     }
     return NULL;
 }
 
-const char *cp0_keyboard_device_resolve(void)
+const char *cp0_keyboard_device_resolve_from_excluding(const char *app_override,
+                                                       const char *lv_override,
+                                                       const char *excluded,
+                                                       int (*probe)(const char *path))
 {
-    return resolve_process_candidates(
-        getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
-        getenv("LV_LINUX_KEYBOARD_DEVICE"),
-        NULL, NULL);
+    return resolve_candidates(app_override, lv_override, excluded, probe, false);
 }
 
-const char *cp0_keyboard_device_resolve_excluding(const char *excluded)
+const char *cp0_keyboard_device_resolve_from(const char *app_override,
+                                             const char *lv_override,
+                                             int (*probe)(const char *path))
 {
-    return resolve_process_candidates(
+    return cp0_keyboard_device_resolve_from_excluding(app_override, lv_override, NULL, probe);
+}
+
+const char *cp0_keyboard_device_resolve_with_probe(const char *app_override,
+                                                   const char *lv_override,
+                                                   int (*probe)(const char *path))
+{
+    return resolve_candidates(app_override, lv_override, NULL, probe, true);
+}
+
+const char *cp0_keyboard_device_resolve_retry_with_probe(const char *app_override,
+                                                         const char *lv_override,
+                                                         int (*probe)(const char *path))
+{
+    const char *found = cp0_keyboard_device_resolve_with_probe(app_override, lv_override, probe);
+    if (found == NULL) {
+        cp0_keyboard_device_clear_rejected_candidates();
+        found = cp0_keyboard_device_resolve_with_probe(app_override, lv_override, probe);
+    }
+    return found;
+}
+
+const char *cp0_keyboard_device_resolve(void)
+{
+    return cp0_keyboard_device_resolve_with_probe(
         getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
         getenv("LV_LINUX_KEYBOARD_DEVICE"),
-        excluded, NULL);
+        device_exists_probe);
+}
+
+const char *cp0_keyboard_device_resolve_retry(void)
+{
+    return cp0_keyboard_device_resolve_retry_with_probe(
+        getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"),
+        getenv("LV_LINUX_KEYBOARD_DEVICE"),
+        device_exists_probe);
 }
 
 const char *cp0_keyboard_device_resolve_or_fallback(void)

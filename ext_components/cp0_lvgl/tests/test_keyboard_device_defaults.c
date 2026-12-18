@@ -116,10 +116,22 @@ int main(void)
                                                               OVERRIDE_KEYBOARD_DEVICE, probe_none),
                   OVERRIDE_KEYBOARD_DEVICE) == 0);
 
-    /* The process-wide resolver reads the same environment variables. */
+    /* The process-wide resolver path shares candidate selection with the
+     * injected probe, including SPI fallback and rejected-candidate retry. */
     assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
     assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
+    cp0_keyboard_device_clear_rejected_candidates();
+    g_only_path = SPI_KEYBOARD_DEVICE;
+    assert(strcmp(cp0_keyboard_device_resolve_with_probe(NULL, NULL, probe_only),
+                  SPI_KEYBOARD_DEVICE) == 0);
+    cp0_keyboard_device_reject_candidate(SPI_KEYBOARD_DEVICE);
+    assert(cp0_keyboard_device_resolve_with_probe(NULL, NULL, probe_only) == NULL);
+    assert(strcmp(cp0_keyboard_device_resolve_retry_with_probe(NULL, NULL, probe_only),
+                  SPI_KEYBOARD_DEVICE) == 0);
+    assert(strcmp(cp0_keyboard_device_resolve_with_probe(NULL, NULL, probe_only),
+                  SPI_KEYBOARD_DEVICE) == 0);
 
+    /* The process-wide resolver reads the same environment variables. */
     const char *resolved = cp0_keyboard_device_resolve();
     if (resolved != NULL) assert(is_known_candidate(candidates, count, resolved));
 

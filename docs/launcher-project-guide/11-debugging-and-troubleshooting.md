@@ -276,7 +276,7 @@ When adding events to a built-in page, make sure the event is attached to the co
 ```bash
 ls -l /dev/input/by-path/platform-3f804000.i2c-event
 ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
-sudo evtest <the node listed above>
+sudo evtest /dev/input/event3
 ```
 
 If no built-in node exists, external USB/Bluetooth keyboards still work through udev hotplug when `external_keyboard` is enabled in Settings → Keyboard → External (off by default). To force a specific node, temporarily override it:

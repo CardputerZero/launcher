@@ -45,9 +45,22 @@ const char *cp0_keyboard_device_resolve_from_excluding(const char *app_override,
  * unset; returns NULL when no override is set and neither node exists yet. */
 const char *cp0_keyboard_device_resolve(void);
 
-/* Like cp0_keyboard_device_resolve(), skipping `excluded` when probing
- * candidates. */
-const char *cp0_keyboard_device_resolve_excluding(const char *excluded);
+/* Like cp0_keyboard_device_resolve(), but uses an injected probe and the
+ * process-wide rejected-candidate mask. Exposed so tests can exercise the
+ * production candidate selection and rejection paths without /dev. */
+const char *cp0_keyboard_device_resolve_with_probe(const char *app_override,
+                                                   const char *lv_override,
+                                                   int (*probe)(const char *path));
+
+/* Like cp0_keyboard_device_resolve(), but when every existing candidate is
+ * rejected, clears the rejected mask and resolves once more in the same call
+ * so the retry interval stays bounded. */
+const char *cp0_keyboard_device_resolve_retry(void);
+
+/* Testable retry variant with an injected probe. */
+const char *cp0_keyboard_device_resolve_retry_with_probe(const char *app_override,
+                                                         const char *lv_override,
+                                                         int (*probe)(const char *path));
 
 /* Record a built-in candidate that libinput rejected so process-wide resolvers
  * skip it until cleared. Non-candidate paths are ignored; explicit environment

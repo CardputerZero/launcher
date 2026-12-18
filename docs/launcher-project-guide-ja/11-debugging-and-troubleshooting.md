@@ -276,7 +276,7 @@ find /usr/share/APPLaunch/share/font -maxdepth 1 -type f | sort
 ```bash
 ls -l /dev/input/by-path/platform-3f804000.i2c-event
 ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
-sudo evtest <上に表示されたノード>
+sudo evtest /dev/input/event3
 ```
 
 内蔵ノードが無くても、Settings → Keyboard → External で `external_keyboard` を有効にすれば（既定は無効）、外付け USB / Bluetooth キーボードは udev のホットプラグで動作します。特定のノードを強制する場合は一時的に上書きします。

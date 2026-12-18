@@ -41,7 +41,8 @@ void init_lvgl_env()
     }
 
     const char *default_keyboard_map = cp0_file_path("keyboard_map");
-    const char *keyboard_map = getenv_default("LV_LINUX_KEYBOARD_MAP", default_keyboard_map);
+    const char *keyboard_map = getenv("LV_LINUX_KEYBOARD_MAP");
+    if (keyboard_map == NULL) keyboard_map = default_keyboard_map;
     setenv("APPLAUNCH_LINUX_KEYBOARD_MAP", keyboard_map, 1);
 #endif
 }
