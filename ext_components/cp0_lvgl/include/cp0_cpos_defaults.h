@@ -12,9 +12,11 @@
  *
  * cp0_lvgl loads cpos.conf lazily on the first access to input, framebuffer,
  * backlight or ExtPort power-switch settings and keeps that snapshot for the
- * rest of the process.  A key in cpos.conf overrides the environment override
- * and finally the value below; when cpos.conf is absent or a key is missing the
- * defaults here are used and cpos.conf is never written back.
+ * rest of the process.  For keys with an environment override (input.*,
+ * framebuffer.device) the environment variable always wins over cpos.conf;
+ * otherwise an explicit key in cpos.conf overrides the compiled value below.
+ * When neither is present the defaults here are used, and cpos.conf is never
+ * written back.
  *
  * Keep this header in sync with docs/cpos-config.md.
  */
@@ -35,10 +37,16 @@
 
 /* framebuffer.device: newline-separated default candidates in priority order;
  * the first existing node wins, and the first candidate is kept when none
- * exists.  CardputerZero exposes /dev/fb_lcd and CardputerQ /dev/fb0. */
+ * exists.  When the first candidate (/dev/fb_lcd) is absent, the resolver also
+ * scans /proc/fb for the panel token (/proc/fb -> /dev/fb<N>) before probing
+ * the remaining candidates (/dev/fb0), preserving the original auto-detection
+ * order: /dev/fb_lcd -> /proc/fb panel entry -> /dev/fb0. */
 #define CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES \
     "/dev/fb_lcd\n" \
     "/dev/fb0"
+#define CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB "/proc/fb"
+/* Matches /proc/fb lines containing either "fb_st7789v" or "st7789". */
+#define CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN "st7789"
 
 /* backlight.device / backlight.devices: newline-separated default candidates
  * in priority order; the first existing directory wins.  CardputerZero exposes

@@ -129,8 +129,10 @@ The setup callback does not register another event. Native navigation uses
 `ext_components/cp0_lvgl/Kconfig` exposes filesystem, configuration, PTY, RPC,
 audio, process, sudo, OS information, screenshot, Wi-Fi, Bluetooth,
 settings, BQ27220, saved settings, battery, camera, and sound-card services.
-The SConstruct file maps enabled services to compile definitions and links
-Miniaudio for audio. Native builds additionally use
+The Kconfig also depends on `ANYANY_ENABLED` and selects
+`ANYANY_SRC_ENABLED`; the SConstruct file maps enabled services to compile
+definitions and links `anyany` for the runtime KV database in
+`src/cp0_cpos_kv.{h,cpp}` and Miniaudio for audio. Native builds additionally use
 DBus/GIO/GLib, NetworkManager, BlueZ, libcamera, udev, xkbcommon, and optional
 ZeroMQ; SDL builds select the SDL platform sources.
 

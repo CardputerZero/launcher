@@ -17,8 +17,11 @@ extern "C" {
  *
  * Every getter below lazily loads cpos.conf on its first call (once per
  * process), merging the key-value file with environment overrides and the
- * compiled-in defaults from cp0_cpos_defaults.h.  The returned pointers stay
- * valid for the lifetime of the process.
+ * compiled-in defaults from cp0_cpos_defaults.h.  For keys that have an
+ * environment override (input.*, framebuffer.device) the order is always:
+ * environment variable > explicit cpos.conf key > compiled default; other
+ * keys use cpos.conf > compiled default.  The returned pointers stay valid for
+ * the lifetime of the process.
  */
 
 typedef struct cp0_cpos_power_gpio {
@@ -34,9 +37,11 @@ typedef struct cp0_cpos_power_gpio {
 const char *cp0_cpos_keyboard_device(void);
 const char *cp0_cpos_keyboard_map(void);
 
-/* Resolved framebuffer device: explicit key/env, or the first existing default
- * candidate from CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES (first candidate when
- * none exists). */
+/* Resolved framebuffer device: environment override (verbatim), explicit
+ * cpos.conf key, or the default auto-detection order: first candidate
+ * (/dev/fb_lcd), then a /proc/fb entry carrying the panel token (/dev/fb<N>),
+ * then the remaining candidates (/dev/fb0); the first candidate is kept when
+ * none exists. */
 const char *cp0_cpos_framebuffer_device(void);
 
 size_t cp0_cpos_backlight_device_count(void);

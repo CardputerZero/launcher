@@ -12,6 +12,7 @@
 - `include/signal_register_plan.h`：全部 `cp0_signal_*` 的签名清单。
 - `include/cp0_lvgl_app.h`：C ABI 的文件系统、网络、进程、电池、背光、时间和 sudo 接口。
 - `include/cp0_cpos_defaults.h`：`cpos.conf` 路径与板级编译默认值；配置 getter 的 C ABI 在 `src/cp0_cpos_config.h`。
+- `include/cp0_cpos_kv.h`：运行时 KV 数据库 C ABI（增删改查）；实现位于 `src/cp0_cpos_kv.cpp`，依赖 anyany。
 - `include/cp0_lvgl_app_runner.hpp`：LVGL runner。
 - `include/ui_app_page.hpp`：页面基类和页面启动辅助函数。
 
@@ -66,7 +67,7 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 ## 3. C ABI 公共接口
 
-声明集中在 `include/cp0_lvgl_app.h` 和 `include/hal_lvgl_bsp.h`；`cpos.conf` 的 getter 单独声明在 `src/cp0_cpos_config.h`。`cp0_lvgl_init()` 负责按 Kconfig 初始化服务；通常由 runner 调用一次，不要在服务运行后重复手动初始化。除特别说明外，返回 0 表示成功，负值表示失败；字符串输出均要求调用方提供有效缓冲区。
+声明集中在 `include/cp0_lvgl_app.h` 和 `include/hal_lvgl_bsp.h`；`cpos.conf` 的 getter 单独声明在 `src/cp0_cpos_config.h`，运行时 KV 数据库的接口单独声明在 `include/cp0_cpos_kv.h`。`cp0_lvgl_init()` 负责按 Kconfig 初始化服务；通常由 runner 调用一次，不要在服务运行后重复手动初始化。除特别说明外，返回 0 表示成功，负值表示失败；字符串输出均要求调用方提供有效缓冲区。
 
 ### 路径和文件
 
@@ -91,7 +92,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ### `cpos.conf` 硬件配置
 
-设备侧板级硬件参数可通过 `/usr/share/APPLaunch/etc/cpos.conf` 覆盖；该文件可选、默认不预置安装。格式为扁平点分 `key=value`（`#`/`;` 整行注释、空白裁剪、重复键后者覆盖、未知/非法行忽略、最大 64 KiB、仅常规文件）。优先级为 `cpos.conf 显式键 > 环境变量 > 编译默认值`；环境变量只覆盖 `input.*` 和 `framebuffer.device`（`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`），`backlight.*` 与 `power.*` 没有环境变量覆盖。`input.keyboard_device` 与 `framebuffer.device` 支持多候选：`cpos.conf` 显式值用逗号分隔并按存在性探测首个命中，环境变量值原样短路不探测，无 conf/env 时探测编译默认候选。编译默认候选列表（键盘/framebuffer/背光）在 `include/cp0_cpos_defaults.h` 中用换行（`\n`）分隔，`cpos.conf` 内的候选值仍用逗号；默认键盘候选覆盖旧板 I2C 与 CardputerQ SPI，使同一配置/默认值可跨机型复用。
+设备侧板级硬件参数可通过 `/usr/share/APPLaunch/etc/cpos.conf` 覆盖；该文件可选、默认不预置安装。格式为扁平点分 `key=value`（`#`/`;` 整行注释、空白裁剪、重复键后者覆盖、未知/非法行忽略、最大 64 KiB、仅常规文件）。优先级为 `环境变量 > cpos.conf 显式键 > 编译默认值`，其中环境变量始终最高（即使 `cpos.conf` 显式设置了同名键）；环境变量只覆盖 `input.*` 和 `framebuffer.device`（`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`），`backlight.*` 与 `power.*` 没有环境变量覆盖。`input.keyboard_device` 与 `framebuffer.device` 支持多候选：环境变量值原样短路不探测且优先级最高；未设置时，`cpos.conf` 显式值用逗号分隔并按存在性探测首个命中；都未设置时探测编译默认候选。编译默认候选列表（键盘/framebuffer/背光）在 `include/cp0_cpos_defaults.h` 中用换行（`\n`）分隔，`cpos.conf` 内的候选值仍用逗号；默认键盘候选覆盖旧板 I2C 与 CardputerQ SPI，使同一配置/默认值可跨机型复用。
 
 配置在首次访问任一硬件参数时**懒加载一次**并持有只读快照，运行期间不重读；文件不存在或键缺失时使用 `include/cp0_cpos_defaults.h` 的编译默认值，且程序**不会写出**该文件。
 
@@ -114,13 +115,25 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 ```
 
 - `input.keyboard_device` / `input.keyboard_map`：键盘 evdev 节点（支持逗号候选）与 keymap 路径；键盘缺省候选为旧板 I2C `/dev/input/by-path/platform-3f804000.i2c-event` 优先、CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` 次之（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`，`\n` 分隔，首个存在者生效，均缺失时取第一候选）；keymap 缺省为 `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`。
-- `framebuffer.device`：显式 framebuffer 路径，也可写逗号候选（首个存在者生效）；缺省由有序默认候选 `/dev/fb_lcd` → `/dev/fb0`（`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`，`\n` 分隔）探测首个存在者，均不存在时取 `/dev/fb_lcd`；不再扫描 `/proc/fb` 的 `st7789` 条目。该值同时用于面板 blank、截图与 RPC 截帧。
+- `framebuffer.device`：显式 framebuffer 路径，也可写逗号候选（首个存在者生效）；缺省按原自动探测顺序：`/dev/fb_lcd`（第一候选）→ `/proc/fb` 中含 `st7789`（如 `fb_st7789v`）的 `/dev/fb<N>` → `/dev/fb0`（剩余默认候选），均不存在时取 `/dev/fb_lcd`。默认候选列表 `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`、`/proc/fb` 路径与面板 token 宏在 `include/cp0_cpos_defaults.h`；`/proc/fb` 探测由 resolver 完成（`parse_proc_fb_panel_device()`/`find_proc_fb_panel_device()`），显式配置或环境变量会短路该探测。该值同时用于面板 blank、截图与 RPC 截帧。
 - `backlight.device` / `backlight.devices`：单路径或逗号分隔候选，`backlight.devices` 优先；缺省候选顺序为旧板 `/sys/class/backlight/backlight` 在前、CardputerQ 新 SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` 在后；首个存在者生效（仅一个节点存在时行为与顺序无关）。
 - `power.ext5v.*` / `power.grove5v.*`：`chip`（`/dev/gpiochipN` 或芯片 name/label，如 `m5io-hub-gpio`）、`line`（数字偏移或 line 名，如 `HAT_EN`）、`active_low`（`0`/`1`/`true`/`false`）、`led`（LED brightness sysfs 路径，留空禁用 LED 路径）；缺省按 `/proc/cardputerzero_hw_id`（旧板）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ）→ 旧 `gpiochip0` fallback 自动选择。
 
 默认候选已覆盖 CardputerZero/CardputerQ；`input.keyboard_device`、`framebuffer.device`、`backlight.*` 在 `cpos.conf` 中支持逗号候选（编译默认列表用 `\n` 分隔），同一份 `cpos.conf` 可跨机型复用（缺失/未知键逐项回退）。
 
 完整键表、格式、示例与排障见 [cpos-config.md](cpos-config.md)。
+
+### 运行时 KV 数据库
+
+`src/cp0_cpos_kv.cpp` 维护进程级全局 KV 数据库（`std::unordered_map<std::string, any>`，值由 anyany 的 `any` 保存），`include/cp0_cpos_kv.h` 导出线程安全的 C ABI 供 cp0_lvgl 内各模块及调用方全局使用。数据库变量与锁都定义在 cpp 内，进程启动后为空，不会自动从 `cpos.conf` 或 `config.json` 加载；`cp0_lvgl` 的 Kconfig 依赖 `ANYANY_ENABLED` 并 `select ANYANY_SRC_ENABLED`，构建时 `REQUIREMENTS` 链接 `anyany`。
+
+- key 为非空字符串（建议沿用点分约定，如 `wifi.ssid`）；`set_*` 为 upsert，新增或覆盖 key 及其类型。
+- C ABI 支持 `bool`、`int64_t`、`double`、`std::string`；内部 map 可以保存其他 C++ 类型，`cp0_cpos_kv_type()` 对它们返回 `CP0_CPOS_KV_TYPE_OTHER`。
+- 增/改：`cp0_cpos_kv_set_int(key, value)`、`set_int64`、`set_double`、`set_bool(key, 0|1)`、`set_str(key, value)`；非法参数（空 key、`set_str` 的 `value == NULL`）返回 0，成功返回 1。
+- 查：`cp0_cpos_kv_has(key)`、`cp0_cpos_kv_type(key)`、`cp0_cpos_kv_count()`；`get_int/int64/double/bool(key, fallback)` 在 key 缺失或类型不匹配时返回 fallback（`get_double` 也接受整数）；`get_str(key, fallback, out, out_size)` 成功返回 0，失败返回 -1 并写入 fallback（缓冲不足时写入截断值）。
+- C++ 扩展（`#ifdef __cplusplus`）：`cp0_cpos_kv_set_any(key, any)` 可存入任意可拷贝的 C++ 类型，`cp0_cpos_kv_get_any(key, any&)` 取回 `any`，`cp0_cpos_kv_get_value<T>(key, out)` 按精确类型取回；这类 key 的 `cp0_cpos_kv_type()` 返回 `CP0_CPOS_KV_TYPE_OTHER`，标量 getter 会忽略它们，`set_any` 拒绝空 `any`。
+- 删：`cp0_cpos_kv_remove(key)` 返回 1/0，`cp0_cpos_kv_clear()` 清空。
+- 全部接口内部加锁，支持多线程并发调用；`get_*` 返回副本/写入调用方缓冲，不暴露内部指针。
 
 ### 网络和 Wi-Fi
 

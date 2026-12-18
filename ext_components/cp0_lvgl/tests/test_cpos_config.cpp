@@ -20,6 +20,7 @@ cp0::cpos::ResolveInputs default_inputs()
 {
     cp0::cpos::ResolveInputs inputs;
     inputs.exists = [](const std::string &) { return false; };
+    inputs.find_proc_fb_panel = [] { return std::string(); };
     inputs.hardware_id_present = false;
     return inputs;
 }
@@ -82,6 +83,8 @@ void test_defaults()
     assert(fb_candidates.size() == 2);
     assert(fb_candidates[0] == "/dev/fb_lcd");
     assert(fb_candidates[1] == "/dev/fb0");
+    assert(std::string(CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB) == "/proc/fb");
+    assert(std::string(CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN) == "st7789");
     assert(fallback.backlight_devices.size() == 2);
     assert(fallback.backlight_devices[0] == "/sys/class/backlight/backlight");
     assert(fallback.backlight_devices[1] ==
@@ -135,8 +138,13 @@ void test_precedence()
     inputs.applaunch_keyboard_map = "/env/applaunch-map";
     inputs.lv_framebuffer_device = "/env/lv-fb";
     inputs.applaunch_framebuffer_device = "/env/applaunch-fb";
+    const std::string text =
+        "input.keyboard_device=/conf/keyboard\n"
+        "input.keyboard_map=/conf/map\n"
+        "framebuffer.device=/conf/fb\n";
 
-    cp0::cpos::ResolvedConfig resolved = cp0::cpos::resolve_config_text("", inputs);
+    /* Environment variables always win, even when cpos.conf sets the keys. */
+    cp0::cpos::ResolvedConfig resolved = cp0::cpos::resolve_config_text(text, inputs);
     assert(resolved.keyboard_device == "/env/lv-keyboard");
     assert(resolved.keyboard_map == "/env/lv-map");
     assert(resolved.framebuffer_device == "/env/lv-fb");
@@ -144,27 +152,25 @@ void test_precedence()
     inputs.lv_keyboard_device.clear();
     inputs.lv_keyboard_map.clear();
     inputs.lv_framebuffer_device.clear();
-    resolved = cp0::cpos::resolve_config_text("", inputs);
+    resolved = cp0::cpos::resolve_config_text(text, inputs);
     assert(resolved.keyboard_device == "/env/applaunch-keyboard");
     assert(resolved.keyboard_map == "/env/applaunch-map");
     assert(resolved.framebuffer_device == "/env/applaunch-fb");
 
+    /* With no environment override, explicit cpos.conf keys win. */
+    inputs.applaunch_keyboard_device.clear();
+    inputs.applaunch_keyboard_map.clear();
     inputs.applaunch_framebuffer_device.clear();
-    resolved = cp0::cpos::resolve_config_text("", inputs);
-    assert(resolved.framebuffer_device == "/dev/fb_lcd");
-
-    const std::string text =
-        "input.keyboard_device=/conf/keyboard\n"
-        "input.keyboard_map=/conf/map\n"
-        "framebuffer.device=/conf/fb\n";
-    inputs.lv_keyboard_device = "/env/lv-keyboard";
-    inputs.applaunch_keyboard_device = "/env/applaunch-keyboard";
-    inputs.lv_keyboard_map = "/env/lv-map";
-    inputs.lv_framebuffer_device = "/env/lv-fb";
     resolved = cp0::cpos::resolve_config_text(text, inputs);
     assert(resolved.keyboard_device == "/conf/keyboard");
     assert(resolved.keyboard_map == "/conf/map");
     assert(resolved.framebuffer_device == "/conf/fb");
+
+    /* No environment and no config -> compiled defaults. */
+    resolved = cp0::cpos::resolve_config_text("", inputs);
+    assert(resolved.keyboard_device == "/dev/input/by-path/platform-3f804000.i2c-event");
+    assert(resolved.keyboard_map == CP0_CPOS_DEFAULT_KEYBOARD_MAP);
+    assert(resolved.framebuffer_device == "/dev/fb_lcd");
 }
 
 void test_backlight()
@@ -223,13 +229,20 @@ void test_candidate_selection()
                "input.keyboard_device=/dev/first,/dev/second\n", inputs)
                .keyboard_device == "/dev/first");
 
-    /* Environment paths stay verbatim and short-circuit candidate probing. */
+    /* Environment paths stay verbatim and win over cpos.conf candidates. */
     cp0::cpos::ResolveInputs env_inputs = default_inputs();
     env_inputs.lv_keyboard_device = "/env/lv-keyboard";
     env_inputs.exists = [&](const std::string &path) { return path == i2c; };
     assert(cp0::cpos::resolve_config_text("", env_inputs).keyboard_device ==
            "/env/lv-keyboard");
-    /* An explicit cpos.conf key still wins over the environment. */
+    /* An explicit cpos.conf key no longer overrides the environment. */
+    assert(cp0::cpos::resolve_config_text("input.keyboard_device=/conf/keyboard\n", env_inputs)
+               .keyboard_device == "/env/lv-keyboard");
+    env_inputs.lv_keyboard_device.clear();
+    env_inputs.applaunch_keyboard_device = "/env/applaunch-keyboard";
+    assert(cp0::cpos::resolve_config_text("input.keyboard_device=/conf/keyboard\n", env_inputs)
+               .keyboard_device == "/env/applaunch-keyboard");
+    env_inputs.applaunch_keyboard_device.clear();
     assert(cp0::cpos::resolve_config_text("input.keyboard_device=/conf/keyboard\n", env_inputs)
                .keyboard_device == "/conf/keyboard");
 
@@ -254,7 +267,65 @@ void test_candidate_selection()
     fb_inputs.lv_framebuffer_device = "/env/fb";
     assert(cp0::cpos::resolve_config_text("", fb_inputs).framebuffer_device == "/env/fb");
     assert(cp0::cpos::resolve_config_text("framebuffer.device=/conf/fb\n", fb_inputs)
+               .framebuffer_device == "/env/fb");
+    fb_inputs.lv_framebuffer_device.clear();
+    fb_inputs.applaunch_framebuffer_device = "/env/applaunch-fb";
+    assert(cp0::cpos::resolve_config_text("framebuffer.device=/conf/fb\n", fb_inputs)
+               .framebuffer_device == "/env/applaunch-fb");
+    fb_inputs.applaunch_framebuffer_device.clear();
+    assert(cp0::cpos::resolve_config_text("framebuffer.device=/conf/fb\n", fb_inputs)
                .framebuffer_device == "/conf/fb");
+}
+
+void test_proc_fb_panel_scan()
+{
+    /* /proc/fb text parsing matches "fb_st7789v" and other "st7789" lines and
+     * takes the first valid entry. */
+    assert(cp0::cpos::parse_proc_fb_panel_device("0 fb0\n1 fb_st7789v\n") == "/dev/fb1");
+    assert(cp0::cpos::parse_proc_fb_panel_device("0 fb0\n2 st7789 lcd\n") == "/dev/fb2");
+    assert(cp0::cpos::parse_proc_fb_panel_device("3 fb_st7789v\n5 st7789\n") == "/dev/fb3");
+    assert(cp0::cpos::parse_proc_fb_panel_device("0 fb0\n1 vkms\n").empty());
+    assert(cp0::cpos::parse_proc_fb_panel_device("").empty());
+    assert(cp0::cpos::parse_proc_fb_panel_device("bad fb_st7789v\n").empty());
+
+    /* Default auto-detection order: /dev/fb_lcd -> /proc/fb panel ->
+     * /dev/fb0 -> first candidate fallback. */
+    cp0::cpos::ResolveInputs inputs = default_inputs();
+    inputs.find_proc_fb_panel = [] { return std::string("/dev/fb2"); };
+    inputs.exists = [](const std::string &) { return false; };
+    assert(cp0::cpos::resolve_config_text("", inputs).framebuffer_device == "/dev/fb2");
+
+    inputs.exists = [](const std::string &path) { return path == "/dev/fb_lcd"; };
+    assert(cp0::cpos::resolve_config_text("", inputs).framebuffer_device == "/dev/fb_lcd");
+
+    inputs.exists = [](const std::string &path) { return path == "/dev/fb0"; };
+    assert(cp0::cpos::resolve_config_text("", inputs).framebuffer_device == "/dev/fb2");
+
+    inputs.find_proc_fb_panel = [] { return std::string(); };
+    assert(cp0::cpos::resolve_config_text("", inputs).framebuffer_device == "/dev/fb0");
+
+    inputs.exists = [](const std::string &) { return false; };
+    inputs.find_proc_fb_panel = [] { return std::string("/dev/fb3"); };
+    assert(cp0::cpos::resolve_config_text("", inputs).framebuffer_device == "/dev/fb3");
+
+    /* Explicit config and environment values short-circuit /proc/fb scanning. */
+    bool scanned = false;
+    inputs.find_proc_fb_panel = [&scanned] {
+        scanned = true;
+        return std::string("/dev/fb4");
+    };
+    inputs.lv_framebuffer_device = "/env/fb";
+    assert(cp0::cpos::resolve_config_text("framebuffer.device=/conf/fb\n", inputs)
+               .framebuffer_device == "/env/fb");
+    assert(!scanned);
+    inputs.lv_framebuffer_device.clear();
+    inputs.applaunch_framebuffer_device = "/env/applaunch-fb";
+    assert(cp0::cpos::resolve_config_text("", inputs).framebuffer_device == "/env/applaunch-fb");
+    assert(!scanned);
+    inputs.applaunch_framebuffer_device.clear();
+    assert(cp0::cpos::resolve_config_text("framebuffer.device=/conf/fb\n", inputs)
+               .framebuffer_device == "/conf/fb");
+    assert(!scanned);
 }
 
 void test_power_overrides()
@@ -365,6 +436,7 @@ int main()
     test_precedence();
     test_backlight();
     test_candidate_selection();
+    test_proc_fb_panel_scan();
     test_power_overrides();
     test_file_loading();
     test_c_abi();

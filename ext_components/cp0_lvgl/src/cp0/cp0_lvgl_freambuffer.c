@@ -69,9 +69,10 @@ void init_freambuffer_disp()
         return;
     }
 
-    /* The config resolver selects the first existing candidate from
-     * CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES when neither cpos.conf nor the
-     * environment names a device. */
+    /* The config resolver selects an environment override first, then
+     * cpos.conf, or by default the first candidate (/dev/fb_lcd), then a
+     * /proc/fb line carrying the panel token (/dev/fb<N>), then the remaining
+     * candidates (/dev/fb0). */
     const char *device = cp0_cpos_framebuffer_device();
     if (device == NULL || device[0] == '\0')
         device = getenv("LV_LINUX_FBDEV_DEVICE");

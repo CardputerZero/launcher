@@ -10,6 +10,7 @@
 
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
 #include <string>
@@ -53,10 +54,11 @@ std::string pick_value(const cp0::cpos::KeyValues &values,
                        const std::string &env_second,
                        const std::string &fallback)
 {
-    const auto found = values.find(key);
-    if (found != values.end() && !found->second.empty()) return found->second;
+    /* Environment overrides always win over cpos.conf and compiled defaults. */
     if (!env_first.empty()) return env_first;
     if (!env_second.empty()) return env_second;
+    const auto found = values.find(key);
+    if (found != values.end() && !found->second.empty()) return found->second;
     return fallback;
 }
 
@@ -80,15 +82,15 @@ std::string pick_existing_candidate(const std::vector<std::string> &candidates,
 std::string resolve_keyboard_device(const cp0::cpos::KeyValues &values,
                                     const cp0::cpos::ResolveInputs &inputs)
 {
+    /* Environment overrides always win, even when cpos.conf names a device;
+     * they are used verbatim (no candidate probing). */
+    if (!inputs.lv_keyboard_device.empty()) return inputs.lv_keyboard_device;
+    if (!inputs.applaunch_keyboard_device.empty()) return inputs.applaunch_keyboard_device;
     const auto configured = values.find("input.keyboard_device");
     if (configured != values.end() && !configured->second.empty()) {
         const std::vector<std::string> candidates = cp0::cpos::split_list(configured->second);
         if (!candidates.empty()) return pick_existing_candidate(candidates, inputs);
     }
-    /* Explicit environment paths are used verbatim (no probing), preserving
-     * the historical override behavior; config keys still win above them. */
-    if (!inputs.lv_keyboard_device.empty()) return inputs.lv_keyboard_device;
-    if (!inputs.applaunch_keyboard_device.empty()) return inputs.applaunch_keyboard_device;
     const std::vector<std::string> candidates =
         cp0::cpos::split_lines(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES);
     return pick_existing_candidate(candidates, inputs);
@@ -97,16 +99,31 @@ std::string resolve_keyboard_device(const cp0::cpos::KeyValues &values,
 std::string resolve_framebuffer_device(const cp0::cpos::KeyValues &values,
                                        const cp0::cpos::ResolveInputs &inputs)
 {
+    /* Environment overrides always win, even when cpos.conf names a device;
+     * they are used verbatim (no probing and no /proc/fb scan). */
+    if (!inputs.lv_framebuffer_device.empty()) return inputs.lv_framebuffer_device;
+    if (!inputs.applaunch_framebuffer_device.empty()) return inputs.applaunch_framebuffer_device;
     const auto configured = values.find("framebuffer.device");
     if (configured != values.end() && !configured->second.empty()) {
         const std::vector<std::string> candidates = cp0::cpos::split_list(configured->second);
         if (!candidates.empty()) return pick_existing_candidate(candidates, inputs);
     }
-    if (!inputs.lv_framebuffer_device.empty()) return inputs.lv_framebuffer_device;
-    if (!inputs.applaunch_framebuffer_device.empty()) return inputs.applaunch_framebuffer_device;
+
+    /* Default auto-detection keeps the historical order: the first candidate
+     * (/dev/fb_lcd), then a /proc/fb line carrying the panel token
+     * (/dev/fb<N>), then the remaining candidates (/dev/fb0). */
     const std::vector<std::string> candidates =
         cp0::cpos::split_lines(CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES);
-    return pick_existing_candidate(candidates, inputs);
+    if (candidates.empty()) return {};
+    if (candidate_exists(inputs, candidates.front())) return candidates.front();
+    const std::string panel = inputs.find_proc_fb_panel
+                                  ? inputs.find_proc_fb_panel()
+                                  : cp0::cpos::find_proc_fb_panel_device();
+    if (!panel.empty()) return panel;
+    for (std::size_t index = 1; index < candidates.size(); ++index) {
+        if (candidate_exists(inputs, candidates[index])) return candidates[index];
+    }
+    return candidates.front();
 }
 
 int parse_active_low(const std::string &text, int fallback)
@@ -259,6 +276,32 @@ std::vector<std::string> split_list(std::string_view value)
 std::vector<std::string> split_lines(std::string_view value)
 {
     return split_by(value, '\n');
+}
+
+std::string parse_proc_fb_panel_device(std::string_view proc_fb_text)
+{
+    std::size_t position = 0;
+    while (position < proc_fb_text.size()) {
+        const std::size_t end = proc_fb_text.find('\n', position);
+        const std::string_view line =
+            proc_fb_text.substr(position, end == std::string_view::npos ? std::string_view::npos : end - position);
+        if (line.find(CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN) != std::string_view::npos) {
+            const std::string line_text(line);
+            int number = -1;
+            if (std::sscanf(line_text.c_str(), "%d", &number) == 1 && number >= 0)
+                return "/dev/fb" + std::to_string(number);
+        }
+        if (end == std::string_view::npos) break;
+        position = end + 1;
+    }
+    return {};
+}
+
+std::string find_proc_fb_panel_device()
+{
+    std::string text;
+    if (!load_config_file_text(CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB, text)) return {};
+    return parse_proc_fb_panel_device(text);
 }
 
 ResolvedConfig resolve_config(const KeyValues &values, const ResolveInputs &inputs)

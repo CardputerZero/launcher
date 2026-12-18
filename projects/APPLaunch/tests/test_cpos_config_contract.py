@@ -99,11 +99,14 @@ assert default_define("CP0_CPOS_DEFAULT_KEYBOARD_MAP") == (
 )
 
 # framebuffer.device defaults to ordered newline-separated candidates covering
-# the legacy panel (/dev/fb_lcd) and CardputerQ (/dev/fb0).  There is no
-# /proc/fb panel-token scan any more.
+# the legacy panel (/dev/fb_lcd) and CardputerQ (/dev/fb0).  When /dev/fb_lcd
+# is absent the resolver scans /proc/fb for the panel token between them, so the
+# original auto-detection order stays /dev/fb_lcd -> /proc/fb panel -> /dev/fb0.
 FB_LCD = "/dev/fb_lcd"
 FB0 = "/dev/fb0"
 assert default_macro_value("CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES") == f"{FB_LCD}\n{FB0}"
+assert default_define("CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB") == '"/proc/fb"'
+assert default_define("CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN") == '"st7789"'
 
 # The backlight default candidates are a newline-separated priority list: the
 # legacy generic node first (old board), the SPIDEV panel node second
@@ -133,13 +136,13 @@ assert default_macro_value("CP0_CPOS_DEFAULT_CPUFREQ_GOVERNOR_PATHS") == (
     "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
 )
 
-# The old singular default macros and the /proc/fb panel-token macro are gone:
-# matching uses the ordered candidate lists only (no alias/singular fallback).
+# The old singular fb/keyboard macros are gone; matching uses the ordered
+# candidate lists, with the /proc/fb panel-token scan kept as the fallback
+# between the first and remaining framebuffer candidates.
 REMOVED_DEFAULT_MACROS = (
     "CP0_CPOS_DEFAULT_KEYBOARD_DEVICE",
     "CP0_CPOS_DEFAULT_FRAMEBUFFER_LCD",
     "CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICE",
-    "CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN",
 )
 for removed in REMOVED_DEFAULT_MACROS:
     assert not re.search(rf"\b{removed}\b", DEFAULTS), f"obsolete macro {removed}"
@@ -250,12 +253,12 @@ assert "trim_copy(" in split_by
 assert "if (!item.empty())" in split_by
 
 # ---------------------------------------------------------------------------
-# Precedence: cpos.conf explicit key > environment variable > compiled default
+# Precedence: environment variable > cpos.conf explicit key > compiled default
 # ---------------------------------------------------------------------------
 pick = block_body(CONFIG_IMPL, "std::string pick_value(")
-assert pick.index("values.find(key)") < pick.index("env_first")
-assert pick.index("env_first") < pick.index("env_second")
-assert pick.index("env_second") < pick.index("fallback")
+assert pick.index("env_first") < pick.index("env_second") < pick.index(
+    "values.find(key)"
+) < pick.index("fallback")
 assert "!found->second.empty()" in pick
 
 # Empty environment variables count as unset.
@@ -298,7 +301,7 @@ assert re.search(
     inputs,
 )
 
-# input.keyboard_map keeps the simple conf > env > default helper.
+# input.keyboard_map keeps the simple env > conf > default helper.
 map_call = re.search(
     r'pick_value\(values,\s*"input\.keyboard_map",(.*?)\);', resolver, re.S
 )
@@ -311,8 +314,8 @@ assert (
 )
 
 # Device-path keys (input.keyboard_device, framebuffer.device) resolve
-# through candidate-aware helpers: cpos.conf comma candidates (first existing
-# wins, otherwise first) > environment (verbatim, no probing) > compiled
+# through candidate-aware helpers: environment (verbatim, no probing) >
+# cpos.conf comma candidates (first existing wins, otherwise first) > compiled
 # default candidates (ordered probe, first candidate if none exists).
 assert "resolved.keyboard_device = resolve_keyboard_device(values, inputs);" in resolver
 assert "resolved.framebuffer_device = resolve_framebuffer_device(values, inputs);" in resolver
@@ -332,12 +335,13 @@ keyboard = block_body(CONFIG_IMPL, "std::string resolve_keyboard_device(")
 assert '"input.keyboard_device"' in keyboard
 assert "cp0::cpos::split_list(configured->second)" in keyboard
 assert "pick_existing_candidate(candidates, inputs)" in keyboard
-# Environment values are returned verbatim (no candidate probing).
+# Environment values are returned verbatim (no candidate probing) and take
+# precedence over cpos.conf.
 assert "return inputs.lv_keyboard_device;" in keyboard
 assert "return inputs.applaunch_keyboard_device;" in keyboard
-assert keyboard.index('"input.keyboard_device"') < keyboard.index(
-    "inputs.lv_keyboard_device"
-) < keyboard.index("inputs.applaunch_keyboard_device") < keyboard.index(
+assert keyboard.index("inputs.lv_keyboard_device") < keyboard.index(
+    "inputs.applaunch_keyboard_device"
+) < keyboard.index('"input.keyboard_device"') < keyboard.index(
     "CP0_CPOS_DEFAULT_KEYBOARD_DEVICES"
 )
 assert "cp0::cpos::split_lines(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES)" in keyboard
@@ -351,19 +355,42 @@ assert "cp0::cpos::split_list(configured->second)" in framebuffer
 assert "pick_existing_candidate(candidates, inputs)" in framebuffer
 assert "return inputs.lv_framebuffer_device;" in framebuffer
 assert "return inputs.applaunch_framebuffer_device;" in framebuffer
-assert framebuffer.index('"framebuffer.device"') < framebuffer.index(
-    "inputs.lv_framebuffer_device"
-) < framebuffer.index("inputs.applaunch_framebuffer_device") < framebuffer.index(
+# Environment overrides always win, even over an explicit cpos.conf key.
+assert framebuffer.index("inputs.lv_framebuffer_device") < framebuffer.index(
+    "inputs.applaunch_framebuffer_device"
+) < framebuffer.index('"framebuffer.device"') < framebuffer.index(
     "CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES"
 )
-# With no conf/env override, ordered default candidates are probed; no empty
-# result and no external auto-detection path remain.
+# With no env/conf override, auto-detection keeps the original order:
+# /dev/fb_lcd (first candidate) -> /proc/fb panel token scan -> remaining
+# ordered candidates (/dev/fb0) -> first candidate fallback.  conf/env values
+# still short-circuit the scan.
 assert "cp0::cpos::split_lines(CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES)" in framebuffer
-assert "return pick_existing_candidate(candidates, inputs);" in framebuffer
-assert "return {};" not in framebuffer
+assert "candidate_exists(inputs, candidates.front())" in framebuffer
+assert "inputs.find_proc_fb_panel" in framebuffer
+assert "cp0::cpos::find_proc_fb_panel_device()" in framebuffer
+assert "candidates[index]" in framebuffer
+assert "return candidates.front();" in framebuffer
+assert "return {};" in framebuffer
+assert framebuffer.index("candidate_exists(inputs, candidates.front())") < framebuffer.index(
+    "cp0::cpos::find_proc_fb_panel_device()"
+) < framebuffer.index("candidates[index]") < framebuffer.index(
+    "return candidates.front();", framebuffer.index("candidates[index]")
+)
 assert not re.search(
     r"\bCP0_CPOS_DEFAULT_FRAMEBUFFER_(?:LCD|DEVICE|PANEL_TOKEN)\b", framebuffer
 )
+
+proc_parse = block_body(CONFIG_IMPL, "std::string parse_proc_fb_panel_device(")
+assert "CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN" in proc_parse
+assert '"/dev/fb"' in proc_parse
+assert "sscanf(" in proc_parse
+assert "number >= 0" in proc_parse
+
+proc_find = block_body(CONFIG_IMPL, "std::string find_proc_fb_panel_device(")
+assert "CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB" in proc_find
+assert "load_config_file_text(" in proc_find
+assert "parse_proc_fb_panel_device(text)" in proc_find
 
 # ---------------------------------------------------------------------------
 # backlight.*: devices wins over device, falling back to the legacy-first default
@@ -635,9 +662,9 @@ assert "cp0_cpos_keyboard_map()" in KEYMAP
 assert "CP0_CPOS_DEFAULT_KEYBOARD_MAP" in KEYMAP
 assert "#define TCA8418_KEYMAP_PATH" not in KEYMAP
 
-# Framebuffer: the resolver picks the ordered default candidates internally;
-# freambuffer simply uses the getter (empty only if even that fails) and has
-# no /proc/fb "st7789" scan or hardcoded device path.
+# Framebuffer: the resolver owns the ordered default candidates and the
+# /proc/fb "st7789" fallback; freambuffer simply uses the getter and has no
+# scan or hardcoded device path of its own.
 assert '#include "../cp0_cpos_config.h"' in FREEBUFFER
 assert '#include "../include/cp0_cpos_defaults.h"' not in FREEBUFFER
 assert "cp0_cpos_framebuffer_device()" in FREEBUFFER
@@ -645,7 +672,8 @@ assert '"LV_LINUX_FBDEV_DEVICE"' in FREEBUFFER
 assert '"/dev/fb_lcd"' not in FREEBUFFER
 assert '"/dev/fb0"' not in FREEBUFFER
 assert "find_st7789v_fbdev" not in FREEBUFFER
-assert "/proc/fb" not in FREEBUFFER
+assert 'fopen("/proc/fb"' not in FREEBUFFER
+assert "CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB" not in FREEBUFFER
 assert "st7789" not in FREEBUFFER
 
 # cp0_file_path logical names share the same getters.

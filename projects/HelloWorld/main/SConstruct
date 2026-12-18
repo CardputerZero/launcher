@@ -10,7 +10,7 @@ with open(env['PROJECT_TOOL_S']) as f:
 SRCS = Glob('src/*.c*')
 INCLUDE = [ADir('.'), ADir('include'), ADir('ui')]
 PRIVATE_INCLUDE = []
-REQUIREMENTS = ['cp0_lvgl', 'lvgl_component', 'pthread', 'Sigslot', 'eventpp']
+REQUIREMENTS = ['cp0_lvgl', 'lvgl_component', 'pthread', 'Sigslot', 'eventpp', 'anyany']
 STATIC_LIB = []
 DYNAMIC_LIB = []
 DEFINITIONS = [] #'-std=c++20'

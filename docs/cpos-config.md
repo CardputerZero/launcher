@@ -52,7 +52,7 @@ framebuffer.device = /dev/fb0
 ## 3. 优先级
 
 ```text
-cpos.conf 显式键  >  环境变量  >  编译默认值
+环境变量  >  cpos.conf 显式键  >  编译默认值
 ```
 
 - 环境变量为空字符串时视为未设置。
@@ -65,9 +65,9 @@ cpos.conf 显式键  >  环境变量  >  编译默认值
 | `framebuffer.device` | `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE` |
 | `backlight.*`、`power.*` | 无 |
 
-- 设备上 systemd 服务可能通过 `Environment=LV_LINUX_FBDEV_DEVICE=... LV_LINUX_KEYBOARD_DEVICE=...` 注入路径，它们属于环境变量层，仍然生效，但会被 `cpos.conf` 的显式键覆盖。
+- **环境变量始终是第一优先级**：即使 `cpos.conf` 显式设置了同名键，只要对应环境变量非空，环境变量就会生效并短路 `cpos.conf` 与默认值。设备上 systemd 服务通过 `Environment=LV_LINUX_FBDEV_DEVICE=... LV_LINUX_KEYBOARD_DEVICE=...` 注入路径时同样按此规则覆盖 `cpos.conf`；需要让 `cpos.conf` 生效时必须先清空对应环境变量。
 - 解析出的键盘设备/映射会由 `commount.c` 导出到 `APPLAUNCH_LINUX_KEYBOARD_DEVICE` / `LV_LINUX_KEYBOARD_DEVICE` / `APPLAUNCH_LINUX_KEYBOARD_MAP` / `LV_LINUX_KEYBOARD_MAP`；实际打开的 framebuffer 会由 `init_freambuffer_disp()` 导出到 `APPLAUNCH_LINUX_FBDEV_DEVICE` / `LV_LINUX_FBDEV_DEVICE`，供子进程和截图/RPC 复用最终值。
-- `input.keyboard_device` 与 `framebuffer.device` 支持多候选：`cpos.conf` 内的值用逗号分隔，按候选顺序探测（首个存在者生效，都不存在时取第一项；无 conf/env 时探测编译默认候选）；环境变量值**原样使用**（不拆分、不探测，直接短路）。编译默认候选列表用 `\n` 分隔（见 §5）。同一份 `cpos.conf` 可跨机型复用，见 §7。
+- `input.keyboard_device` 与 `framebuffer.device` 支持多候选：环境变量值**原样使用**（不拆分、不探测，直接短路）；环境变量未设置时，`cpos.conf` 内的值用逗号分隔，按候选顺序探测（首个存在者生效，都不存在时取第一项）；都未设置时探测编译默认候选。编译默认候选列表用 `\n` 分隔（见 §5）。同一份 `cpos.conf` 可跨机型复用，见 §7。
 
 ## 4. 配置项
 
@@ -80,25 +80,27 @@ cpos.conf 显式键  >  环境变量  >  编译默认值
 
 `input.keyboard_device` 解析顺序：
 
-1. `cpos.conf` 显式键：按逗号拆分候选，探测第一个存在的节点；都不存在时取第一项；
-2. 环境变量 `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`：**原样使用**（不拆分逗号、不探测）；
+1. 环境变量 `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`：**原样使用**（不拆分逗号、不探测），优先级最高；
+2. `cpos.conf` 显式键：按逗号拆分候选，探测第一个存在的节点；都不存在时取第一项；
 3. 默认候选 `CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`（`\n` 分隔）：按顺序探测第一个存在者；都不存在时取第一候选。
 
 默认两候选覆盖 CardputerZero（I2C `platform-3f804000.i2c-event`）与 CardputerQ（SPI `platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`，与 `/dev/input/cardputer-zero-internal` 指向同一 event3）。同一份配置/默认值可跨机型使用。注意：`cpos.conf` 里的 `input.keyboard_device` 用逗号分隔候选；编译默认列表用 `\n` 分隔；不存在 `CP0_CPOS_DEFAULT_KEYBOARD_DEVICE` 等单数别名宏，匹配完全按候选顺序进行。
+
+`input.keyboard_map` 同样遵循环境变量优先：`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP` > `cpos.conf` 的 `input.keyboard_map` > 编译默认 `CP0_CPOS_DEFAULT_KEYBOARD_MAP`（环境变量为空字符串视为未设置）。
 
 ### 4.2 Framebuffer
 
 | 键 | 值 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `framebuffer.device` | 显式 fb 设备路径，或逗号分隔候选 | 有序候选：`/dev/fb_lcd` → `/dev/fb0`（`\n` 分隔） | 按顺序探测首个存在者；均不存在时取第一候选 `/dev/fb_lcd`；不再扫描 `/proc/fb` 的 `st7789` 条目 |
+| `framebuffer.device` | 显式 fb 设备路径，或逗号分隔候选 | 默认自动探测顺序：`/dev/fb_lcd` → `/proc/fb` 中含 `st7789` 的 `/dev/fb<N>` → `/dev/fb0`；均不存在时取 `/dev/fb_lcd` | 默认候选列表 `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES` 为 `/dev/fb_lcd`、`/dev/fb0`（`\n` 分隔）；`/proc/fb` 面板扫描位于第一候选之后、其余候选之前 |
 
 解析顺序：
 
-1. `cpos.conf` 显式值（逗号候选）：探测首个存在者；都不存在时取第一项；
-2. 环境变量 `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`：**原样使用**（不拆分、不探测）；
-3. 默认候选 `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`（`/dev/fb_lcd` → `/dev/fb0`，`\n` 分隔）：按顺序探测首个存在者；都不存在时取 `/dev/fb_lcd`。
+1. 环境变量 `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`：**原样使用**（不拆分、不探测），优先级最高；
+2. `cpos.conf` 显式值（逗号候选）：探测首个存在者；都不存在时取第一项；
+3. 默认自动探测（保持原顺序）：先探测第一候选 `/dev/fb_lcd`；不存在时读取 `/proc/fb`，匹配 `CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN`（`st7789`，可命中 `fb_st7789v` 或 `st7789` 行）并返回对应 `/dev/fb<N>`；未命中时再按顺序探测剩余默认候选 `/dev/fb0`；都不存在时取第一候选 `/dev/fb_lcd`。默认候选列表为 `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`（`/dev/fb_lcd` → `/dev/fb0`，`\n` 分隔）。
 
-无 conf/env 时 resolver 直接返回默认候选选中的路径，**不再返回空字符串走外部自动探测**；`cp0_lvgl_freambuffer.c` 直接使用 `cp0_cpos_framebuffer_device()` 的结果，原 `/proc/fb` 中 `st7789` 扫描已移除。`framebuffer.device` 可写多候选，使同一份配置在 `/dev/fb_lcd`、`/dev/fb0` 等不同机型/显示驱动间复用。
+环境变量和 `cpos.conf` 都未设置时，`/proc/fb` 面板探测由 resolver 内部完成（`parse_proc_fb_panel_device()` / `find_proc_fb_panel_device()`），`cp0_lvgl_freambuffer.c` 直接使用 `cp0_cpos_framebuffer_device()` 的最终结果；`/proc/fb` 文件路径与面板 token 宏同样在 `cp0_cpos_defaults.h` 中定义。`framebuffer.device` 可写多候选，使同一份配置在 `/dev/fb_lcd`、`/dev/fb0` 等不同机型/显示驱动间复用。
 
 该值同时被 LVGL 显示初始化、面板 blank、截图和本地 RPC 截帧使用。
 
@@ -172,6 +174,8 @@ CardputerQ 实测映射：`chip=m5io-hub-gpio`；`ext5v` → `HAT_EN`（line off
 #define CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES \
     "/dev/fb_lcd\n" \
     "/dev/fb0"
+#define CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB "/proc/fb"
+#define CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN "st7789"
 #define CP0_CPOS_DEFAULT_BACKLIGHT_DEVICES \
     "/sys/class/backlight/backlight\n" \
     "/sys/class/backlight/4a80000.spi:spidev@0:backlight"
@@ -198,7 +202,7 @@ CardputerQ 实测映射：`chip=m5io-hub-gpio`；`ext5v` → `HAT_EN`（line off
 #define CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW 0
 ```
 
-编译默认候选列表用 `\n` 分隔；`cpos.conf` 内的候选值仍用逗号分隔。旧的单数/别名宏（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICE`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_LCD`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICE`）与 `/proc/fb` 的 `CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN` 均已删除；键盘/framebuffer 只按候选顺序匹配，均不存在时取第一候选。ExtPort 的 hw_id/回退芯片、line 与 `active_low` 默认值（以及 CardputerQ 的 m5io 默认值）也定义在该头文件中。
+编译默认候选列表用 `\n` 分隔；`cpos.conf` 内的候选值仍用逗号分隔。旧的单数/别名宏（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICE`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_LCD`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICE`）已删除；framebuffer 保留 `/proc/fb` 面板扫描（`CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB` / `CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN`），默认自动探测顺序为 `/dev/fb_lcd` → `/proc/fb` 面板条目 → `/dev/fb0`，均不存在时取第一候选 `/dev/fb_lcd`。ExtPort 的 hw_id/回退芯片、line 与 `active_low` 默认值（以及 CardputerQ 的 m5io 默认值）也定义在该头文件中。
 
 固定硬件默认（`CP0_CPOS_DEFAULT_GPIO_DEBUG_PATH`、`CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_CONTROLLER` / `CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_LINE`、`CP0_CPOS_DEFAULT_STATUS_LED_DIR`、`CP0_CPOS_DEFAULT_CPUFREQ_GOVERNOR_PATHS`）同样集中在 `cp0_cpos_defaults.h`，由 `cp0_lvgl_settings.cpp` 直接引用，但**仅作为编译期兜底，不提供 cpos.conf key**；`cpos.conf` 的可配范围仍只有输入、framebuffer、背光与 ExtPort 5V（`power.*`）。其中 cpufreq governor 候选列表为换行分隔，`settings.cpp` 用 `split_lines` 解析。
 
@@ -213,8 +217,8 @@ CardputerQ 实测映射：`chip=m5io-hub-gpio`；`ext5v` → `HAT_EN`（line off
 input.keyboard_device=/dev/input/by-path/platform-3f804000.i2c-event
 input.keyboard_map=/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map
 
-# framebuffer 缺省有序候选：/dev/fb_lcd -> /dev/fb0（首个存在者生效；
-# 均不存在时取 /dev/fb_lcd）
+# framebuffer 缺省自动探测：/dev/fb_lcd -> /proc/fb 中 st7789 条目 -> /dev/fb0
+# （均不存在时取 /dev/fb_lcd）
 # framebuffer.device=/dev/fb0
 
 # 背光候选：旧节点在前、新 SPI 节点在后（首个存在者生效）
@@ -286,9 +290,9 @@ power.grove5v.led=
 ## 7. 多机型与多配置文件兼容
 
 - **当前仅读取固定单一路径** `/usr/share/APPLaunch/etc/cpos.conf`：不做 `/etc/...` 覆盖、`cpos.d/*.conf` 分层或多文件合并；多机型兼容通过默认候选、自动检测与逗号候选实现，使同一份 `cpos.conf` 可在 CardputerZero、CardputerQ 等机型间复用。若未来需要真正的多文件分层/合并，需另行约定路径顺序与合并语义。
-- **默认候选覆盖主流机型**：键盘默认候选包含旧板 I2C（`platform-3f804000.i2c-event`）与 CardputerQ SPI（`platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`），按节点是否存在自动选择；framebuffer 默认候选为 `/dev/fb_lcd` → `/dev/fb0`（按顺序探测，首个存在者生效，均不存在取 `/dev/fb_lcd`，不再有 `/proc/fb` st7789 扫描）；背光默认候选为旧 `backlight` 节点在前、新 SPI 节点在后；ExtPort 5V 通过 `/proc/cardputerzero_hw_id` 与 `/sys/bus/platform/drivers/m5io-hub-gpio` 自动识别旧板/CardputerQ，均不存在时才回退旧 `gpiochip0` 映射。
+- **默认候选覆盖主流机型**：键盘默认候选包含旧板 I2C（`platform-3f804000.i2c-event`）与 CardputerQ SPI（`platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`），按节点是否存在自动选择；framebuffer 默认自动探测顺序为 `/dev/fb_lcd` → `/proc/fb` 中含 `st7789` 的 `/dev/fb<N>` → `/dev/fb0`（均不存在取 `/dev/fb_lcd`）；背光默认候选为旧 `backlight` 节点在前、新 SPI 节点在后；ExtPort 5V 通过 `/proc/cardputerzero_hw_id` 与 `/sys/bus/platform/drivers/m5io-hub-gpio` 自动识别旧板/CardputerQ，均不存在时才回退旧 `gpiochip0` 映射。
 - **默认列表分隔符**：编译默认候选列表（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`、`CP0_CPOS_DEFAULT_BACKLIGHT_DEVICES`）用 `\n` 分隔（设备路径本身可能包含逗号）；`cpos.conf` 内的候选值仍用逗号分隔（文件按行解析）。因此单个路径若本身包含逗号，无法写进 `cpos.conf` 的逗号候选，只能用环境变量原样值或编译默认候选表达。单数/别名宏已删除，均按候选顺序匹配。
-- **逐键回退**：`cpos.conf` 缺少某个键时，只对缺失的键回退到环境变量或编译默认值，其余显式键仍生效；整份文件缺失、不可读或超过 64 KiB 时全部按默认/环境变量处理；未知键与非法行被忽略，不影响其他键。
+- **逐键回退**：环境变量始终优先；环境变量未设置时，`cpos.conf` 缺少某个键只对该键回退到编译默认值，其余显式键仍生效；整份文件缺失、不可读或超过 64 KiB 时全部按键回退到环境变量/编译默认值；未知键与非法行被忽略，不影响其他键。
 
 **同一文件跨机型**：`input.keyboard_device`、`framebuffer.device`、`backlight.device`/`backlight.devices` 都支持逗号分隔候选，按顺序探测首个存在者；键盘/framebuffer 候选都不存在时取第一项，背光候选都不存在时视为无可用背光设备（`cp0_backlight_read` 返回 -1、`cp0_backlight_max` 返回 100、`cp0_backlight_write` 返回 -1，与旧行为一致）。因此可以把多机型的节点路径写在同一行，同一份 `cpos.conf` 可在 CardputerZero、CardputerQ 等不同机型/显示驱动间复用，不需要为每个机型维护多份文件。例如：
 
@@ -298,13 +302,13 @@ framebuffer.device=/dev/fb_lcd,/dev/fb0
 backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.spi:spidev@0:backlight
 ```
 
-- **环境变量例外**：环境变量值原样使用、不做逗号拆分与存在性探测；如需多候选行为，请把候选写入 `cpos.conf` 显式键（显式键优先级高于环境变量）。
+- **环境变量优先**：环境变量值原样使用、不做逗号拆分与存在性探测，且始终高于 `cpos.conf` 显式键；如需使用 `cpos.conf` 的多候选值，请先取消对应环境变量（如 systemd 服务里的 `Environment=LV_LINUX_KEYBOARD_DEVICE=...` / `LV_LINUX_FBDEV_DEVICE=...`）。
 - **不预置**：默认安装不提供 `cpos.conf`；未配置时上述自动候选/检测已能跨机型启动，只有需要覆盖默认值时才显式创建文件。
 
 ## 8. 懒加载与快照语义
 
 - 实现在 `ext_components/cp0_lvgl/src/cp0_cpos_config.cpp`：第一次调用任一 `cp0_cpos_*` getter 时，在 `effective_config()` 内用函数内 `static const` 完成一次解析（C++11 线程安全首次初始化），读取 `cpos.conf`、环境变量、`/proc/cardputerzero_hw_id` 与 `/sys/bus/platform/drivers/m5io-hub-gpio` 的存在性；`cpos.conf` 候选值用 `split_list`（逗号）拆分，编译默认候选列表用 `split_lines`（换行）拆分，并按候选顺序做存在性探测（默认 `access(path, F_OK) == 0`），合并为不可变快照；之后的调用直接复用。
-- `input.keyboard_device` 与 `framebuffer.device` 在没有 conf/env 覆盖时也按默认候选顺序探测（首个存在者；均不存在取第一候选）；`cp0_cpos_framebuffer_device()` 因此不会再返回空字符串去触发外部自动探测。
+- `input.keyboard_device` 与 `framebuffer.device` 的合并顺序为环境变量 > `cpos.conf` 显式键 > 编译默认候选；没有 env/conf 覆盖时按默认候选顺序探测（首个存在者；均不存在取第一候选；framebuffer 在 `/dev/fb_lcd` 不存在时插入 `/proc/fb` 面板扫描）；`cp0_cpos_framebuffer_device()` 因此不会再返回空字符串去触发外部自动探测。
 - 只有首次访问才读文件；未访问任何硬件参数时不会读取配置。
 - 进程运行期间**不会**监听、重读或重新解析 `cpos.conf`；修改配置请重启 APPLaunch。
 - getter 返回的字符串指针指向进程级静态快照，生命周期到进程结束；需要长期保存时请自行复制。
@@ -346,8 +350,8 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 ```
 
 - `cp0_cpos_extport_gpio` 的 `name` 为 `EXT5V` / `GROVE5V`（大小写不敏感，兼容 `extport_5vout` / `extport_usb` 旧别名）；命中返回 1 并填充 `out`，未知端口返回 0。
-- `cp0_cpos_keyboard_device()` / `cp0_cpos_framebuffer_device()` 返回候选解析后的单个最终路径（不含换行/逗号）；无 conf/env 时也返回默认候选选中的路径（`cp0_cpos_framebuffer_device()` 不再用空字符串表示走自动探测，均不存在时取 `/dev/fb_lcd`）。
-- 内部接线：`commount.c`、`cp0_lvgl_keyboard.c`、`cp0_keyboard_keymap.c`、`cp0_lvgl_filesystem.cpp`（输入/键映射；`cp0_external_app_runner.cpp` 先读 env，再回退 `cp0_cpos_keyboard_device()`）、`cp0_lvgl_freambuffer.c`（直接用 `cp0_cpos_framebuffer_device()`，已移除 `/proc/fb` st7789 扫描）、`cp0_lvgl_settings.cpp`（面板 blank：env → getter → `split_lines(CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES)`；ExtPort 5V；固定硬件默认 GPIO debugfs/BACKLIGHT GPIO/ACT LED/cpufreq 通过 `CP0_CPOS_DEFAULT_*` 宏引用）、`cp0_lvgl_screenshot.cpp`、`cp0_lvgl_rpc.cpp`（env → getter，不再引用 framebuffer 默认宏）、`cp0_backlight_sysfs.hpp`（配置候选）、`cp0_settings_policy.cpp`（用 `split_lines` 解析背光默认候选）。
+- `cp0_cpos_keyboard_device()` / `cp0_cpos_framebuffer_device()` 返回解析后的单个最终路径（不含换行/逗号）；环境变量和 `cpos.conf` 都未设置时，framebuffer 返回默认自动探测结果（`/dev/fb_lcd` → `/proc/fb` 面板条目 → `/dev/fb0`，均不存在取 `/dev/fb_lcd`），不再用空字符串表示走外部自动探测。
+- 内部接线：`commount.c`、`cp0_lvgl_keyboard.c`、`cp0_keyboard_keymap.c`、`cp0_lvgl_filesystem.cpp`（输入/键映射；`cp0_external_app_runner.cpp` 先读 env，再回退 `cp0_cpos_keyboard_device()`）、`cp0_cpos_config.cpp`（framebuffer 候选与 `/proc/fb` 面板探测）、`cp0_lvgl_freambuffer.c`（直接使用 `cp0_cpos_framebuffer_device()` 的最终路径）、`cp0_lvgl_settings.cpp`（面板 blank：env → getter → `split_lines(CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES)`；ExtPort 5V；固定硬件默认 GPIO debugfs/BACKLIGHT GPIO/ACT LED/cpufreq 通过 `CP0_CPOS_DEFAULT_*` 宏引用）、`cp0_lvgl_screenshot.cpp`、`cp0_lvgl_rpc.cpp`（env → getter，不再引用 framebuffer 默认宏）、`cp0_backlight_sysfs.hpp`（配置候选）、`cp0_settings_policy.cpp`（用 `split_lines` 解析背光默认候选）。
 - 固定硬件默认：GPIO debugfs 路径、`BACKLIGHT` GPIO（`m5ioe1` line 9）、ACT LED 目录与 cpufreq governor 路径集中在 `cp0_cpos_defaults.h`（`CP0_CPOS_DEFAULT_GPIO_DEBUG_PATH` / `_BACKLIGHT_GPIO_CONTROLLER` / `_BACKLIGHT_GPIO_LINE` / `_STATUS_LED_DIR` / `_CPUFREQ_GOVERNOR_PATHS`），仅作编译期兜底，**不提供 cpos.conf key**（cpos.conf 可配范围仅输入、framebuffer、背光与 ExtPort 5V）；电池等同样不在 cpos.conf 范围内。
 
 ## 11. 排障
@@ -385,12 +389,12 @@ wc -c /usr/share/APPLaunch/etc/cpos.conf
 
 - 默认键盘候选已包含旧板 I2C 与 CardputerQ SPI，按节点存在性自动选择；CardputerQ 上 `/dev/input/cardputer-zero-internal` 与 SPI by-path 指向同一 event3，可任选其一。
 - 用 `ls -l /dev/input/by-path/ /dev/input/event*` 确认节点存在；可在 `input.keyboard_device` 写逗号候选让同一配置跨机型复用（首个存在者生效；默认候选均不存在时取第一候选 `/dev/input/by-path/platform-3f804000.i2c-event`，不再有单数别名宏）。
-- 若服务环境变量已设置 `LV_LINUX_KEYBOARD_DEVICE`，它会在没有 `cpos.conf` 显式键时原样生效（不探测）；显式键优先级更高。
+- 若服务环境变量已设置 `LV_LINUX_KEYBOARD_DEVICE`，它会原样生效（不探测）并**覆盖** `cpos.conf` 的 `input.keyboard_device`；要用 `cpos.conf` 生效，需先取消该环境变量。
 - 键码不对时检查 `input.keyboard_map` 指向的 keymap 文件是否存在。
 
 6. **Framebuffer / 截图异常**
 
-- 确认 `/proc/fb` 与 `/dev/fb*`；默认按有序候选 `/dev/fb_lcd` → `/dev/fb0` 探测（首个存在者生效，均不存在取 `/dev/fb_lcd`，不再扫描 `/proc/fb` 的 `st7789` 条目）。可用 `framebuffer.device` 指定实际节点，也可写逗号候选（按存在性取首个，跨机型复用）。
+- 确认 `/proc/fb` 与 `/dev/fb*`；默认自动探测顺序为 `/dev/fb_lcd` → `/proc/fb` 中含 `st7789` 的 `/dev/fb<N>` → `/dev/fb0`（均不存在取 `/dev/fb_lcd`）。可用 `framebuffer.device` 指定实际节点，也可写逗号候选（按存在性取首个，跨机型复用）；显式配置/环境变量会直接短路 `/proc/fb` 探测。
 - 该值同时影响显示初始化、面板 blank、截图和 RPC 截帧。
 
 7. **ExtPort 5V 不工作**

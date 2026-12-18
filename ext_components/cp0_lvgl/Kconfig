@@ -5,6 +5,8 @@
 menuconfig CP0_LVGL_COMPONENT_ENABLED
     bool "Enable cp0 lvgl support"
     default n
+    depends on ANYANY_ENABLED
+    select ANYANY_SRC_ENABLED
 
 if CP0_LVGL_COMPONENT_ENABLED
 

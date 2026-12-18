@@ -85,7 +85,7 @@ Default keyboard candidates (probed in order; the first existing node wins, and 
 1. Legacy I2C: `/dev/input/by-path/platform-3f804000.i2c-event`
 2. CardputerQ SPI: `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` (equivalent to `/dev/input/cardputer-zero-internal`; both point to the same event3)
 
-Override order: `input.keyboard_device` in `cpos.conf` (comma candidates are probed for the first existing node) > `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE` (used verbatim, no splitting or probing) > default candidates. Compiled default candidate lists are newline-separated (`\n`), while candidate values in `cpos.conf` use commas; put multiple candidates in one `cpos.conf` to reuse it across models (see §1.8 and [cpos-config.md](../cpos-config.md)).
+Override order: `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE` (used verbatim, no splitting or probing; highest priority) > `input.keyboard_device` in `cpos.conf` (comma candidates are probed for the first existing node) > default candidates. Compiled default candidate lists are newline-separated (`\n`), while candidate values in `cpos.conf` use commas; put multiple candidates in one `cpos.conf` to reuse it across models (see §1.8 and [cpos-config.md](../cpos-config.md)).
 
 Temporarily override it with an environment variable:
 
@@ -115,7 +115,7 @@ The list above is user settings. Board-level hardware overrides (keyboard, frame
 
 ### 1.8 cpos.conf Hardware Configuration
 
-`/usr/share/APPLaunch/etc/cpos.conf` is an optional board-level hardware override file, separate from `/var/lib/applaunch/settings` and not installed by default. Precedence is `cpos.conf explicit key > environment variable > compiled default`; it is loaded lazily once on the first hardware-parameter access, is read-only (never written back), and edits take effect after restarting the APPLaunch service.
+`/usr/share/APPLaunch/etc/cpos.conf` is an optional board-level hardware override file, separate from `/var/lib/applaunch/settings` and not installed by default. Precedence is `environment variable > cpos.conf explicit key > compiled default` (for `input.*` and `framebuffer.device` the environment variable always wins, even when `cpos.conf` sets the same key); it is loaded lazily once on the first hardware-parameter access, is read-only (never written back), and edits take effect after restarting the APPLaunch service.
 
 Common overrides:
 
@@ -123,11 +123,11 @@ Common overrides:
 | --- | --- | --- |
 | `input.keyboard_device` | Keyboard evdev node (comma candidates accepted) | Legacy I2C first + CardputerQ SPI candidate (first existing node wins; first candidate if neither exists) |
 | `input.keyboard_map` | TCA8418 keymap file | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
-| `framebuffer.device` | Explicit framebuffer path (comma candidates accepted) | Ordered candidates: `/dev/fb_lcd` → `/dev/fb0` (first existing node wins; `/dev/fb_lcd` if neither exists; no `/proc/fb` st7789 scan) |
+| `framebuffer.device` | Explicit framebuffer path (comma candidates accepted) | Default auto-detection: `/dev/fb_lcd` → `/proc/fb` `st7789` entry → `/dev/fb0` (`/dev/fb_lcd` if none exists) |
 | `backlight.devices` / `backlight.device` | Backlight sysfs candidates (comma-separated, `devices` wins) | Legacy `backlight` node first, new SPI node second (first existing wins; order-independent when only one exists) |
 | `power.ext5v.*` / `power.grove5v.*` | ExtPort 5V `chip`/`line`/`active_low`/`led` | Auto: `/proc/cardputerzero_hw_id` (legacy) → `m5io-hub-gpio` (CardputerQ) → legacy `gpiochip0` fallback |
 
-Environment layer: `input.keyboard_device` supports `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`; `input.keyboard_map` supports `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`; `framebuffer.device` supports `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`. `backlight.*` and `power.*` have no environment override. `Environment=LV_LINUX_FBDEV_DEVICE=...` set by the service still acts at the environment layer, but an explicit `cpos.conf` key wins. `cpos.conf` values for `input.keyboard_device` and `framebuffer.device` accept comma candidates (the first existing one is probed); environment values are used verbatim without probing; with neither, the compiled default candidates are probed (compiled lists are `\n`-separated, `cpos.conf` candidates use commas). Default candidates cover both the legacy board and CardputerQ, so one `cpos.conf` can serve multiple models, with missing/invalid keys falling back per key.
+Environment layer: `input.keyboard_device` supports `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`; `input.keyboard_map` supports `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`; `framebuffer.device` supports `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`. `backlight.*` and `power.*` have no environment override. **Environment variables always have the highest priority**: `Environment=LV_LINUX_FBDEV_DEVICE=...` set by the service overrides an explicit `cpos.conf` key. Environment values are used verbatim without probing; with the environment unset, `cpos.conf` values for `input.keyboard_device` and `framebuffer.device` accept comma candidates (the first existing one is probed); with both unset, the compiled default candidates are probed (compiled lists are `\n`-separated, `cpos.conf` candidates use commas). Default candidates cover both the legacy board and CardputerQ, so one `cpos.conf` can serve multiple models, with missing/invalid keys falling back per key.
 
 The default ExtPort 5V mapping is auto-selected in order: `/proc/cardputerzero_hw_id` (legacy board) → `/sys/bus/platform/drivers/m5io-hub-gpio` (CardputerQ: `m5io-hub-gpio` + `HAT_EN`/`GROVE1_EN`, `active_low=0`, empty `led=`) → legacy `gpiochip0` fallback. Power-switch pins may be output-only (for example `m5io-hub-gpio`): state is read as-is (`flags=0`, without changing the direction). If `GpioGet` fails or the Settings ExtPort toggle does not respond, check `power.*.chip`/`line` resolution and confirm the as-is read path is in use. CardputerQ has no `ext_5v_out`/`grove_5v_out` LED nodes, so `power.*.led=` should be left empty; disabling `HAT_EN` also drops the HAT/CAP_EXT 5V and HAT_3V3 level-shifter domains, so check attached HAT/peripherals first.
 
@@ -196,7 +196,7 @@ Different stopping points suggest different directions:
 
 ### 3.3 Check Framebuffer and Backlight
 
-First confirm the framebuffer and backlight device nodes. The default framebuffer candidates are `/dev/fb_lcd` → `/dev/fb0` (the first existing one wins; `/dev/fb_lcd` if neither exists; the `/proc/fb` `st7789` scan is gone). By default the backlight has two candidate sysfs directories, legacy first and new SPI second; the first one that exists wins:
+First confirm the framebuffer and backlight device nodes. The default framebuffer auto-detection order is `/dev/fb_lcd` → `/dev/fb<N>` whose `/proc/fb` line carries `st7789` → `/dev/fb0` (`/dev/fb_lcd` if none exists); an explicit `framebuffer.device` key or environment variable overrides the probe. By default the backlight has two candidate sysfs directories, legacy first and new SPI second; the first one that exists wins:
 
 1. `/sys/class/backlight/backlight` (legacy/generic node, first)
 2. `/sys/class/backlight/4a80000.spi:spidev@0:backlight` (CardputerQ SPI panel backlight, second)
@@ -332,7 +332,7 @@ ls -l /dev/input/cardputer-zero-internal 2>/dev/null
 sudo evtest /dev/input/by-path/platform-3f804000.i2c-event   # legacy default; on CardputerQ use the SPI path or cardputer-zero-internal
 ```
 
-If neither default candidate exists, set `input.keyboard_device` in `/usr/share/APPLaunch/etc/cpos.conf` (comma candidates accepted), or temporarily override it with an environment variable (an explicit `cpos.conf` key wins over the environment):
+If neither default candidate exists, set `input.keyboard_device` in `/usr/share/APPLaunch/etc/cpos.conf` (comma candidates accepted), or temporarily override it with an environment variable (the environment variable has the highest priority and overrides an explicit `cpos.conf` key):
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch

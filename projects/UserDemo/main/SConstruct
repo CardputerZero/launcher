@@ -11,7 +11,7 @@ with open(env["PROJECT_TOOL_S"]) as f:
 SRCS = Glob("src/*.c*")
 INCLUDE = [ADir("."), ADir("include")]
 PRIVATE_INCLUDE = []
-REQUIREMENTS = ["cp0_lvgl", "eventpp", "lvgl_component", "pthread"]
+REQUIREMENTS = ["cp0_lvgl", "eventpp", "anyany", "lvgl_component", "pthread"]
 STATIC_LIB = []
 DYNAMIC_LIB = []
 DEFINITIONS = []

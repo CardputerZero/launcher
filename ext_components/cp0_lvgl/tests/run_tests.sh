@@ -419,6 +419,16 @@ fi
     "$root/tests/test_cpos_config.cpp" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/include" -I"$root/../../SDK/components/anyany/include" \
+    "$root/src/cp0_cpos_kv.cpp" \
+    "$root/../../SDK/components/anyany/src/any.cpp" \
+    "$root/tests/test_cpos_kv.cpp" -o "$binary"
+"$binary"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/include" -c "$root/tests/test_cpos_kv_header.c" -o "$binary"
+
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src" \
     "$root/src/cp0_pty_contract.cpp" \

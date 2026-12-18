@@ -12,6 +12,7 @@ Important headers:
 - `include/signal_register_plan.h`: the complete `cp0_signal_*` signature list.
 - `include/cp0_lvgl_app.h`: C ABI for filesystem, network, process, battery, backlight, time, and sudo.
 - `include/cp0_cpos_defaults.h`: `cpos.conf` path and compiled board defaults; the configuration C ABI lives in `src/cp0_cpos_config.h`.
+- `include/cp0_cpos_kv.h`: runtime KV database C ABI (create/read/update/delete); implemented in `src/cp0_cpos_kv.cpp` on top of anyany.
 - `include/cp0_lvgl_app_runner.hpp`: LVGL runner.
 - `include/ui_app_page.hpp`: page bases and page startup helpers.
 
@@ -52,7 +53,7 @@ Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own
 
 ## Public C ABI
 
-Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`; the `cpos.conf` getters are declared separately in `src/cp0_cpos_config.h`. Unless noted otherwise, 0 means success and a negative value means failure.
+Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`; the `cpos.conf` getters are declared separately in `src/cp0_cpos_config.h`, and the runtime KV database API is declared separately in `include/cp0_cpos_kv.h`. Unless noted otherwise, 0 means success and a negative value means failure.
 
 ### Filesystem and paths
 
@@ -73,7 +74,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ### `cpos.conf` hardware configuration
 
-Device-side board hardware parameters can be overridden through `/usr/share/APPLaunch/etc/cpos.conf`. The file is optional and is not installed by default. It uses flat dotted `key=value` lines (`#`/`;` full-line comments, trimmed whitespace, last duplicate wins, unknown/malformed lines ignored, 64 KiB maximum, regular files only). Precedence is `cpos.conf explicit key > environment variable > compiled default`; environment variables override only `input.*` and `framebuffer.device` (`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`, `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`, `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`), while `backlight.*` and `power.*` have no environment override. `input.keyboard_device` and `framebuffer.device` accept multiple candidates: an explicit `cpos.conf` value uses commas and probes for the first existing candidate, an environment value is used verbatim without probing, and with neither the compiled default candidates are probed. Compiled default candidate lists (keyboard/framebuffer/backlight) in `include/cp0_cpos_defaults.h` are newline-separated (`\n`), while candidate values inside `cpos.conf` remain comma-separated; the default keyboard candidates cover both the legacy I2C board and CardputerQ SPI so one configuration can serve multiple models.
+Device-side board hardware parameters can be overridden through `/usr/share/APPLaunch/etc/cpos.conf`. The file is optional and is not installed by default. It uses flat dotted `key=value` lines (`#`/`;` full-line comments, trimmed whitespace, last duplicate wins, unknown/malformed lines ignored, 64 KiB maximum, regular files only). Precedence is `environment variable > cpos.conf explicit key > compiled default`, and the environment variable always wins even when `cpos.conf` sets the same key; environment variables override only `input.*` and `framebuffer.device` (`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`, `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`, `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`), while `backlight.*` and `power.*` have no environment override. `input.keyboard_device` and `framebuffer.device` accept multiple candidates: an environment value is used verbatim without probing and takes precedence; with the environment unset, an explicit `cpos.conf` value uses commas and probes for the first existing candidate; with neither, the compiled default candidates are probed. Compiled default candidate lists (keyboard/framebuffer/backlight) in `include/cp0_cpos_defaults.h` are newline-separated (`\n`), while candidate values inside `cpos.conf` remain comma-separated; the default keyboard candidates cover both the legacy I2C board and CardputerQ SPI so one configuration can serve multiple models.
 
 The configuration is loaded lazily once on the first hardware-parameter access and kept as a read-only process snapshot; edits are not re-read while running. When the file is missing or a key is absent, the compiled defaults in `include/cp0_cpos_defaults.h` apply, and the program never writes the file back.
 
@@ -96,13 +97,25 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 ```
 
 - `input.keyboard_device` / `input.keyboard_map`: keyboard evdev node (comma-separated candidates accepted) and keymap path. Default keyboard candidates prefer the legacy I2C `/dev/input/by-path/platform-3f804000.i2c-event` and fall back to CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` (`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`, newline-separated; the first existing node wins, and the first candidate is used when neither exists). The default keymap is `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`.
-- `framebuffer.device`: explicit framebuffer path, also accepting comma-separated candidates (the first existing one wins). When unset, the ordered default candidates `/dev/fb_lcd` → `/dev/fb0` (`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`, newline-separated) are probed for the first existing path, falling back to `/dev/fb_lcd` when neither exists; the `/proc/fb` `st7789` scan is gone. The value is also used for panel blank, screenshots, and RPC frame capture.
+- `framebuffer.device`: explicit framebuffer path, also accepting comma-separated candidates (the first existing one wins). When unset, the original auto-detection order is kept: `/dev/fb_lcd` (first candidate) → `/dev/fb<N>` whose `/proc/fb` line carries `st7789` (for example `fb_st7789v`) → `/dev/fb0` (remaining default candidate), falling back to `/dev/fb_lcd` when none exists. The default candidate list `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`, the `/proc/fb` path and panel token macro live in `include/cp0_cpos_defaults.h`; the resolver performs the `/proc/fb` probe (`parse_proc_fb_panel_device()` / `find_proc_fb_panel_device()`), and explicit config or environment values short-circuit it. The value is also used for panel blank, screenshots, and RPC frame capture.
 - `backlight.device` / `backlight.devices`: one path or comma-separated candidates; `backlight.devices` wins. Defaults list the legacy `/sys/class/backlight/backlight` first and the CardputerQ SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` second; the first existing directory wins (behavior is unchanged when only one exists).
 - `power.ext5v.*` / `power.grove5v.*`: `chip` (`/dev/gpiochipN` or a chip name/label such as `m5io-hub-gpio`), `line` (numeric offset or line name such as `HAT_EN`), `active_low` (`0`/`1`/`true`/`false`), `led` (LED brightness sysfs path; empty disables the LED route). Defaults are auto-selected: `/proc/cardputerzero_hw_id` (legacy board) → `/sys/bus/platform/drivers/m5io-hub-gpio` (CardputerQ) → legacy `gpiochip0` fallback.
 
 Default candidates cover both CardputerZero and CardputerQ; `input.keyboard_device`, `framebuffer.device`, and `backlight.*` accept comma-separated candidates in `cpos.conf` (compiled default lists are `\n`-separated), so one `cpos.conf` can be reused across models (missing/unknown keys fall back per key).
 
 See [cpos-config.md](cpos-config.md) for the full key table, format, examples, and troubleshooting (Chinese).
+
+### Runtime KV database
+
+`src/cp0_cpos_kv.cpp` owns the process-wide KV database (`std::unordered_map<std::string, any>`, values held by anyany's `any`), and `include/cp0_cpos_kv.h` exports a thread-safe C ABI for global use inside cp0_lvgl and its callers. The map and its lock are private to the cpp; the database starts empty and is not loaded from `cpos.conf` or `config.json`. The `cp0_lvgl` Kconfig depends on `ANYANY_ENABLED` and selects `ANYANY_SRC_ENABLED`; `REQUIREMENTS` links `anyany`.
+
+- Keys are non-empty strings (dotted keys such as `wifi.ssid` are recommended); `set_*` is an upsert that adds or replaces the key and its type.
+- The C ABI exposes `bool`, `int64_t`, `double` and `std::string`; the internal map may hold other C++ types, reported by `cp0_cpos_kv_type()` as `CP0_CPOS_KV_TYPE_OTHER`.
+- Create/update: `cp0_cpos_kv_set_int(key, value)`, `set_int64`, `set_double`, `set_bool(key, 0|1)`, `set_str(key, value)`. Invalid arguments (empty key, `value == NULL` for `set_str`) return 0; success returns 1.
+- Query: `cp0_cpos_kv_has(key)`, `cp0_cpos_kv_type(key)`, `cp0_cpos_kv_count()`; `get_int/int64/double/bool(key, fallback)` returns the fallback when the key is missing or has an incompatible type (`get_double` also accepts integers); `get_str(key, fallback, out, out_size)` returns 0 on success, or -1 on failure after writing the fallback (a truncated value is written when the buffer is too small).
+- C++ extension (`#ifdef __cplusplus`): `cp0_cpos_kv_set_any(key, any)` stores any copyable C++ type, `cp0_cpos_kv_get_any(key, any&)` returns the `any`, and `cp0_cpos_kv_get_value<T>(key, out)` copies out an exact-type match. Such keys report `CP0_CPOS_KV_TYPE_OTHER` from `cp0_cpos_kv_type()`, are ignored by the scalar getters, and `set_any` rejects an empty `any`.
+- Delete: `cp0_cpos_kv_remove(key)` returns 1/0; `cp0_cpos_kv_clear()` empties the database.
+- Every entry point locks internally and is safe for concurrent calls; `get_*` returns copies or writes caller buffers and never exposes internal pointers.
 
 ### Network and Wi-Fi
 

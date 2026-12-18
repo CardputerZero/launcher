@@ -20,8 +20,9 @@ void init_lvgl_env()
     setenv("PULSE_SERVER", "unix:/run/user/1000/pulse/native", 1);
 
 #if LV_USE_EVDEV
-    /* cpos.conf keys override the environment; the getters fold environment
-     * and compiled defaults so the exported child-process values are final. */
+    /* Environment overrides win over cpos.conf, which wins over compiled
+     * defaults; the getters fold all layers so the exported child-process
+     * values are final. */
     const char *keyboard_device = cp0_cpos_keyboard_device();
     if (keyboard_device != NULL && keyboard_device[0] != '\0') {
         setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);

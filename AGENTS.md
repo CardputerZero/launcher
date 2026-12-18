@@ -549,7 +549,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 
 ### How `ext_components` is consumed
 
-- Among `ext_components`, APPLaunch **depends directly only on `cp0_lvgl`**. The base `REQUIREMENTS` list in `main/SConstruct` is `cp0_lvgl`, `eventpp`, `utilities`, `lvgl_component`, `freetype`, `pthread` — the latter five are SDK or system libraries, not `ext_components`. `Miniaudio` is pulled in transitively by `cp0_lvgl` via `CONFIG_CP0_LVGL_INIT_AUDIO`.
+- Among `ext_components`, APPLaunch **depends directly only on `cp0_lvgl`**. The base `REQUIREMENTS` list in `main/SConstruct` is `cp0_lvgl`, `eventpp`, `anyany`, `utilities`, `lvgl_component`, `freetype`, `pthread` — the latter six are SDK or system libraries, not `ext_components`. `cp0_lvgl` requires `ANYANY_ENABLED` and selects `ANYANY_SRC_ENABLED` for its runtime KV database (`src/cp0_cpos_kv.{h,cpp}`), so consumers link `anyany`. `Miniaudio` is pulled in transitively by `cp0_lvgl` via `CONFIG_CP0_LVGL_INIT_AUDIO`.
 - `SmoothUI` / `Spdlog` are used only by Keyboard-Guide; `bluectl` / `nmtui` are currently **enabled by no project** (do not treat them as default dependencies); `Sigslot` is never `#include`d and serves only as an OR-gate in cp0_lvgl; `eventpp` is an SDK component and a global dependency.
 - The cache of upstream-fetched components **does not validate versions**; after changing a pin you must delete `SDK/github_source/<repo>`.
 
