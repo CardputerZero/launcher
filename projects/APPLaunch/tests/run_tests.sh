@@ -160,6 +160,14 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     "$settings_ui_root/settings_extport.cpp" \
     -o "$build_dir/test_settings_extport"
 "$build_dir/test_settings_extport"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$settings_ui_root" \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/github_source/eventpp/include" \
+    "$test_root/test_settings_external_keyboard.cpp" \
+    "$settings_ui_root/settings_external_keyboard.cpp" \
+    -o "$build_dir/test_settings_external_keyboard"
+"$build_dir/test_settings_external_keyboard"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_settings_wifi_signal.cpp" \
     -o "$build_dir/test_settings_wifi_signal"

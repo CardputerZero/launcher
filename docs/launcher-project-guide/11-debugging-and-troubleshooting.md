@@ -304,7 +304,7 @@ Troubleshooting method:
 
 ### 5.4 External App Input Not Working
 
-After a non-terminal external app starts, APPLaunch calls `keyboard_pause()` to stop delivering keys to the Launcher; the keyboard thread keeps polling and handling hotplug, and APPLaunch does not EVIOCGRAB the device. Both the parent and child processes can read the same evdev device. If the external app has no input:
+After a non-terminal external app starts, APPLaunch calls `keyboard_pause()` to stop delivering keys to the Launcher; the keyboard thread keeps polling and handling hotplug when external keyboards are enabled, and APPLaunch does not EVIOCGRAB the device. Both the parent and child processes can read the same evdev device. If the external app has no input:
 
 - Confirm the external app reads the same `/dev/input/event*`.
 - Confirm the runtime user has permission to read that input device; the external app may be lowered from root to a normal user by default.

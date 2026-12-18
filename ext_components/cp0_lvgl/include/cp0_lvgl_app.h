@@ -107,7 +107,11 @@ typedef enum {
 typedef void (*cp0_sudo_output_cb_t)(const char *data, size_t size, void *user);
 typedef void (*cp0_sudo_complete_cb_t)(cp0_sudo_result_t result, int exit_code, void *user);
 
+#define CP0_EXTERNAL_KEYBOARD_CONFIG_KEY "external_keyboard"
+#define CP0_EXTERNAL_KEYBOARD_DEFAULT_ENABLED 0
+
 const char *cp0_file_path_c(const char *file);
+int cp0_external_keyboard_config_enabled(void);
 
 int cp0_dir_list(const char *path, cp0_dirent_t *entries, int max_entries, int *out_count);
 cp0_watcher_t cp0_dir_watch_start(const char *path);

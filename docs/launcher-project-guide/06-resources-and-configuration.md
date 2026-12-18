@@ -99,7 +99,7 @@ The current device-side image rule returns a relative path such as `share/images
 
 The page UI lock (screen token) path is not resolved through `cp0_file_path()`: it is defined by APPLaunch's own `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` (`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`). `cp0_lvgl` implements no UI lock and has no `lock_file` special path.
 
-`keyboard_device` names only the built-in keyboard; external USB/Bluetooth keyboards are discovered automatically through udev and need no configuration.
+`keyboard_device` names only the built-in keyboard; external USB/Bluetooth keyboards are off by default and are discovered through udev only after `external_keyboard` (Settings → Keyboard → External) is enabled.
 
 ### 3.2 SDL Implementation `sdl_lvgl_file.cpp`
 
@@ -312,6 +312,7 @@ These entries come from `BUILTIN_APPS[]` in `projects/APPLaunch/main/ui/builtin_
 | `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | Idle lock timeout: `0/10/30/60/120/180/300` seconds, default `30`; `0` disables automatic locking only |
 | `bt_named_only` | Bluetooth settings | Whether to show only named Bluetooth devices; defaults to `1` |
 | `bt_power` | Bluetooth settings, `launcher_bluetooth_power.cpp` | Persisted adapter power choice (`0/1`); written by the settings page and re-applied after startup, leaving BlueZ's default power-on alone when absent |
+| `external_keyboard` | Settings → Keyboard → External (`settings_external_keyboard.cpp`), `commount.cpp`, `cp0_lvgl_config.cpp`, `cp0_lvgl_keyboard.c` | Whether external USB/Bluetooth keyboards are enabled; defaults to `0` (off). Toggles take effect within about 0.5 s and persist across reboots |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | User configuration for dropping privileges in external processes / PTY commands |
 
 `extport_usb` and `extport_5vout` are GPIO names for `cp0_signal_settings_api` (aliases of `GROVE5V` and `EXT5V`), not configuration-file keys. The ExtPort Ext 5V / Grove 5V switches are not persisted: `init_lvgl_saved_settings()` drives both outputs off on every startup.
@@ -333,6 +334,7 @@ The following are mostly in-memory page state and are not persisted by default:
 - `settings_dark_time_com::write()` in `settings_screen_timeout_page.cpp`: saves `dark_time` via `SetInt` and `Save`, restoring the previous value on failure. `ui_screensaver.cpp` reads it for idle locking; manual TAB hold remains available with Never selected.
 - `Speaker::apply_value()`: writes system volume and saves `volume`.
 - `Bluetooth::toggle_named_only()`: saves `bt_named_only`.
+- `external_keyboard_api()`: saves `external_keyboard` via `SetManyAndSave`; defaults to off.
 
 Example:
 

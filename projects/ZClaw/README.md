@@ -32,6 +32,8 @@ an API key.
 
 ## Keyboard Controls
 
+External keyboard input requires enabling `Settings → Keyboard → External` in the launcher first (off by default).
+
 - `Enter` opens the chat editor, confirms a selection, or submits text.
 - `Shift+Enter` inserts a newline in the text editor.
 - `Tab` opens or closes ZClaw Settings.
