@@ -326,7 +326,7 @@ class UiLockWrapperTest(unittest.TestCase):
                         holder.wait(timeout=5)
 
             # Non-finite or negative durations are rejected before taking the lock.
-            for bad_seconds in ("nan", "inf", "-inf", "-1"):
+            for bad_seconds in ("nan", "inf", "-inf", "-1", "1e308"):
                 completed = run_wrapper(["hold", "--lock", str(lock_path), "--seconds", bad_seconds])
                 self.assertEqual(completed.returncode, 2, completed)
                 self.assertIn("--seconds", completed.stderr)

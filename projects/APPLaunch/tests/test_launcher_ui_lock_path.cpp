@@ -292,6 +292,17 @@ void test_screen_token_unavailable_recovery(const std::string &dir)
     assert(text.find("[UI_LOCK] page UI lock available again (" + path + ")") != std::string::npos);
 }
 
+void test_screen_token_rejects_fifo(const std::string &dir)
+{
+    const std::string path = dir + "/fifo.lock";
+    assert(mkfifo(path.c_str(), 0444) == 0);
+    ScreenToken token(path);
+    assert(token.try_acquire() == Acquire::unavailable);
+    assert(!token.owns());
+    assert(token.unavailable());
+    assert(unlink(path.c_str()) == 0);
+}
+
 void test_instance_resolves_once(const std::string &dir)
 {
     EnvGuard guard("XDG_RUNTIME_DIR");
@@ -316,6 +327,7 @@ int main()
     test_invalid_xdg_falls_back_to_runtime_dir(dir);
     test_default_lock_path_is_not_cached(dir, second_dir);
     test_screen_token_unavailable_recovery(dir);
+    test_screen_token_rejects_fifo(dir);
     test_instance_resolves_once(second_dir);
 
     remove_temp_dir(dir);

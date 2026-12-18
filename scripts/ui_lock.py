@@ -70,6 +70,7 @@ LOCK_FILE_NAME = "M5CardputerZero-APPLaunch_fcntl.lock"
 LEGACY_RUNTIME_DIR = "/tmp"
 RUN_USER_ROOT = "/run/user"
 MAX_INODE_RETRIES = 16
+MAX_HOLD_SECONDS = 2**31
 PROC_LOCKS = "/proc/locks"
 
 _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
@@ -384,8 +385,8 @@ def _cmd_hold(args: argparse.Namespace) -> int:
     if path is None:
         return 2
     seconds = args.seconds
-    if seconds is not None and (not math.isfinite(seconds) or seconds < 0):
-        print("ui_lock: --seconds must be a finite number >= 0", file=sys.stderr)
+    if seconds is not None and (not math.isfinite(seconds) or seconds < 0 or seconds > MAX_HOLD_SECONDS):
+        print(f"ui_lock: --seconds must be a finite number between 0 and {MAX_HOLD_SECONDS}", file=sys.stderr)
         return 2
 
     stop_signum: int | None = None
