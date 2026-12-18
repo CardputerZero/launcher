@@ -27,8 +27,8 @@ struct RunResult {
 std::string shell_script()
 {
     return "#!/bin/sh\n"
-           "printf 'shell=%s args=%s term=%s color=%s pwd=%s\\n' "
-           "\"$0\" \"$*\" \"$TERM\" \"$COLORTERM\" \"$PWD\"\n";
+           "printf 'shell=%s args=%s envshell=%s term=%s color=%s pwd=%s\\n' "
+           "\"$0\" \"$*\" \"$SHELL\" \"$TERM\" \"$COLORTERM\" \"$PWD\"\n";
 }
 
 void write_file(const std::string &path, const std::string &content, mode_t mode)
@@ -149,17 +149,19 @@ RunResult run_shell(const std::string &passwd_path, const std::string &home,
 }
 
 std::string expect_line(const std::string &shell, const std::string &args,
-                        const std::string &home)
+                        const std::string &envshell, const std::string &home)
 {
-    return "shell=" + shell + " args=" + args +
+    return "shell=" + shell + " args=" + args + " envshell=" + envshell +
            " term=st-256color color=truecolor pwd=" + home;
 }
 
 void assert_runs(const RunResult &result, const std::string &shell,
-                 const std::string &args, const std::string &home)
+                 const std::string &args, const std::string &envshell,
+                 const std::string &home)
 {
     assert(result.status == 0);
-    assert(result.output.find(expect_line(shell, args, home)) != std::string::npos);
+    assert(result.output.find(expect_line(shell, args, envshell, home)) !=
+           std::string::npos);
 }
 
 } // namespace
@@ -192,33 +194,33 @@ int main()
                    ":1000:other:/tmp:/bin/bash\n" +
                    passwd_entry(home, zsh, current_uid),
                0644);
-    assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", home);
+    assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", zsh, home);
 
-    assert_runs(run_shell(missing_passwd, home, bin, true, zsh), zsh, "-i", home);
-    assert_runs(run_shell(missing_passwd, home, bin, false, ""), bash, "-i", home);
+    assert_runs(run_shell(missing_passwd, home, bin, true, zsh), zsh, "-i", zsh, home);
+    assert_runs(run_shell(missing_passwd, home, bin, false, ""), bash, "-i", "/bin/bash", home);
 
     std::string shell_with_spaces = root + "/term shell";
     write_file(shell_with_spaces, shell_script(), 0755);
     write_passwd(passwd_path, home, shell_with_spaces);
     assert_runs(run_shell(passwd_path, home, bin, false, ""), shell_with_spaces, "-i",
-                home);
+                shell_with_spaces, home);
 
     write_other_passwd(other_passwd);
-    assert_runs(run_shell(other_passwd, home, bin, true, zsh), zsh, "-i", home);
+    assert_runs(run_shell(other_passwd, home, bin, true, zsh), zsh, "-i", zsh, home);
     write_file(other_passwd, "", 0644);
     const RunResult no_shell =
         run_shell(other_passwd, home, bin, false, "");
-    assert_runs(no_shell, bash, "-i", home);
+    assert_runs(no_shell, bash, "-i", "/bin/bash", home);
     assert(no_shell.output.find("--rcfile") == std::string::npos);
 
     write_file(home + "/.bashrc", "true\n", 0644);
     const RunResult with_rc = run_shell(other_passwd, home, bin, false, "");
-    assert_runs(with_rc, bash, "--rcfile " + home + "/.bashrc -i", home);
+    assert_runs(with_rc, bash, "--rcfile " + home + "/.bashrc -i", "/bin/bash", home);
     write_passwd(passwd_path, home, bash);
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash,
-                "--rcfile " + home + "/.bashrc -i", home);
+                "--rcfile " + home + "/.bashrc -i", bash, home);
     assert(std::filesystem::remove(home + "/.bashrc"));
-    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", bash, home);
 
     const std::string nologin = root + "/nologin";
     const std::string false_shell = root + "/false";
@@ -236,18 +238,18 @@ int main()
     };
     for (const std::string &invalid : invalid_shells) {
         write_passwd(passwd_path, home, invalid);
-        assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
+        assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", "/bin/bash", home);
     }
     write_passwd(passwd_path, home, nologin);
-    assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", home);
+    assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
 
     const std::string broken = root + "/broken";
     write_file(broken, "#!/no/such/interpreter\n", 0755);
     write_passwd(passwd_path, home, broken);
     const RunResult broken_result = run_shell(passwd_path, home, bin, false, "");
-    assert_runs(broken_result, bash, "-i", home);
+    assert_runs(broken_result, bash, "-i", "/bin/bash", home);
 
-    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
+    assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", "/bin/bash", home);
 
     assert(std::filesystem::remove_all(root) > 0);
     return 0;

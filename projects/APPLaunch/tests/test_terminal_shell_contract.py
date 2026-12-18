@@ -23,6 +23,8 @@ assert "bashrc" not in body
 assert "/etc/passwd" in MODEL
 assert 'exec "$shell" -i' in MODEL
 assert "shopt -s execfail" in MODEL
+assert 'export SHELL="$shell"' in MODEL
+assert "export SHELL=/bin/bash" in MODEL
 assert "exec bash --rcfile ~/.bashrc -i" in MODEL
 
 

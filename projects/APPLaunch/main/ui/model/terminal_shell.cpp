@@ -33,11 +33,15 @@ if [ -n "$shell" ] && { [ ! -f "$shell" ] || [ ! -x "$shell" ]; }; then
 fi
 export TERM=st-256color COLORTERM=truecolor
 shopt -s execfail
+if [ -n "$shell" ] && [ "${shell##*/}" != bash ]; then
+    export SHELL="$shell"
+    exec "$shell" -i
+    shell=
+fi
 if [ -n "$shell" ]; then
-    case "${shell##*/}" in
-        bash) ;;
-        *) exec "$shell" -i; shell= ;;
-    esac
+    export SHELL="$shell"
+else
+    export SHELL=/bin/bash
 fi
 if [ -r ~/.bashrc ]; then
     exec bash --rcfile ~/.bashrc -i
