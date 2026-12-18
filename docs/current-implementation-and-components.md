@@ -54,8 +54,9 @@ repainting after the child exits (C1). External apps do not use the page UI
 lock. A takeover through the page UI lock instead uses the C3 state-preserving
 handover (`ui_screensaver_external_handover_begin/end`): lock-screen,
 deep-sleep, backlight and lock/idle/black-panel countdown state are snapshotted,
-frozen and restored (the low-battery shutdown countdown is not shifted and still
-expires),
+frozen and restored (the low-battery shutdown countdown is not shifted and
+resumes when timers run after release; a deep-sleep lock screen needs the next
+key wake before its timers run),
 so the takeover does not unlock the device or return to the desktop (unless an
 unlock exit animation was already under way when the takeover began; it resumes
 on release), and a pending TAB long-press is cancelled at begin so a lost
