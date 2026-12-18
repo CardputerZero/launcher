@@ -183,6 +183,10 @@ int main()
         assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
         keyboard_key(KEY_BACKSPACE, '\0');
         assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
+        keyboard_key(KEY_1, '1');
+        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
+        keyboard_key(KEY_DELETE, '\0');
+        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
         keyboard_key(KEY_1, '!');
         assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
         type_pin("000000");
@@ -381,6 +385,13 @@ int main()
         timed = std::make_tuple(false, &started);
         settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
         assert(std::get<0>(timed));
+        config_record = "garbage";
+        flag = true;
+        settings_lock_pin_status_api(SettingApiReadFlag, &flag);
+        assert(!flag);
+        timed = std::make_tuple(true, &started);
+        settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
+        assert(!std::get<0>(timed));
         get_fails = true;
         settings_lock_pin_status_api(SettingApiReadFlag, &flag);
         assert(!flag);

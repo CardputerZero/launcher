@@ -79,7 +79,9 @@ INIT = SOURCE[
 assert "load_pin_config();\n    if (s_lock.pin_required()) enter_lockscreen_loaded();" in INIT
 assert "lockscreen_pin::record_valid" in SOURCE
 assert "SLOGW(\"[LOCK] ignoring the invalid lockscreen PIN config\")" in SOURCE
-assert 'hint = "PIN: "' in SOURCE
+assert 'std::string hint = "PIN: ";' in SOURCE
+assert "hint.push_back(index < entered ? '*' : '_');" in SOURCE
+assert 'if (s_lock.pin_error()) return "Wrong PIN";' in SOURCE
 assert "BS=Del" not in SOURCE
 assert "Wrong PIN" in SOURCE
 assert "s_lock.pin_required()" in SOURCE

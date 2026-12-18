@@ -171,7 +171,8 @@ bool LockPinSettingsModel::input_digit(char digit)
         step_ = Step::EnterNew;
         return true;
     case Step::EnterNew:
-        new_pin_ = std::move(pin);
+        new_pin_ = pin;
+        lockscreen_pin::wipe(pin);
         clear_status();
         step_ = Step::ConfirmNew;
         return true;
@@ -213,6 +214,8 @@ bool LockPinSettingsModel::input_digit(char digit)
 bool LockPinSettingsModel::backspace()
 {
     if (!input_active() || draft_.empty()) return false;
+    /* Overwrite the removed byte before shrinking so the digit does not linger. */
+    draft_.back() = '\0';
     draft_.pop_back();
     if (status_error_) clear_status();
     return true;

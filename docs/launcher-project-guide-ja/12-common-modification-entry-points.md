@@ -132,7 +132,7 @@ Type=Application
 | App visibility toggle | SETTING -> Launcher | `AppDescriptor.config_key` | `ui_app_setup.hpp` の `save_app_toggle()`、`launch.cpp` の `launcher_app_registry_is_enabled()` |
 | Brightness | SETTING -> Screen -> Brightness | `brightness` | `ui_app_setup.hpp`, `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_settings.cpp` |
 | 自動ロック待機時間 | SETTING -> Screen -> DarkTime | `dark_time` | `settings/settings_screen_timeout_page.*`, `model/setup_value_policy.*`, `ui_screensaver.cpp`。Never は自動ロックだけを無効にする |
-| ロック画面 PIN | SETTING -> Screen -> Lock PIN | `lockscreen_pin` | `settings/settings_lock_pin_page.*`, `settings/settings_lock_pin_model.*`, `model/lockscreen_pin.*`, `model/lockscreen_state_model.hpp`, `ui_screensaver.cpp`。既定は無効。変更・無効化には現在の PIN が必要。不正な設定は無効扱い。忘れた場合は SSH/SD カードで設定を編集 |
+| ロック画面 PIN | SETTING -> Screen -> Lock PIN | `lockscreen_pin` | `settings/settings_lock_pin_page.*`, `settings/settings_lock_pin_model.*`, `model/lockscreen_pin.*`, `model/lockscreen_state_model.hpp`, `ui_screensaver.cpp`。既定は無効。変更・無効化には現在の PIN が必要。不正な設定は無効扱い。忘れた場合は SSH/SD カードでキーを削除・空にして再起動 |
 | Volume | SETTING -> Speaker -> Volume | `volume` | `ui_app_setup.hpp`, `cp0_volume_read/write()` |
 | Camera resolution | SETTING -> Camera -> Resolution | `cam_resolution` | `ui_app_setup.hpp`。camera page が読み取る |
 | Startup mode | Settings page の関連選択 | `startup_mode` | `ui_app_setup.hpp` |

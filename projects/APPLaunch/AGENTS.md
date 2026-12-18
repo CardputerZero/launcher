@@ -304,7 +304,8 @@ enabled, the waking key is not part of the
 PIN; digits come from `text_input::key_text`, a complete six digits verifies
 automatically, a wrong PIN clears the draft and reports blocked/show-panel,
 BACKSPACE/DELETE removes a digit, ESC returns to black, TAB/ENTER cannot skip it,
-and the visible-state timeout clears the draft. `set_pin_record()` only accepts
+wrong PINs are not rate-limited or cooled down, and the visible-state timeout
+clears the draft. `set_pin_record()` only accepts
 valid records; `reset()` clears the draft but keeps the configured PIN.
 `settings/settings_lock_pin_page.*` and `settings/settings_lock_pin_model.*`
 implement Settings -> Screen -> Lock PIN: set with a second confirmation, change

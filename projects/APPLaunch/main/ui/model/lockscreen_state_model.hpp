@@ -174,6 +174,8 @@ private:
         }
         if (key_code == KEY_BACKSPACE || key_code == KEY_DELETE) {
             if (!pin_draft_.empty()) {
+                /* Overwrite the removed byte before shrinking so the digit does not linger. */
+                pin_draft_.back() = '\0';
                 pin_draft_.pop_back();
                 pin_error_ = false;
                 decision.show_panel = true;

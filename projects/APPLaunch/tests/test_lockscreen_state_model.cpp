@@ -97,6 +97,14 @@ void test_pin_entry()
     assert(model.pin_digits_entered() == 5);
     assert(model.state() == LockscreenState::PinEntry);
 
+    // DELETE removes the last digit just like BACKSPACE.
+    decision = press_text(model, KEY_DELETE, "", 300506);
+    assert(decision.consumed && decision.show_panel && !decision.blocked);
+    assert(model.pin_digits_entered() == 4);
+    decision = press_text(model, KEY_5, "5", 300507);
+    assert(decision.consumed && decision.show_panel && !decision.blocked);
+    assert(model.pin_digits_entered() == 5);
+
     // BACKSPACE removes the last digit; deleting from empty is blocked.
     decision = press_text(model, KEY_BACKSPACE, "", 300510);
     assert(decision.consumed && decision.show_panel && !decision.blocked);
