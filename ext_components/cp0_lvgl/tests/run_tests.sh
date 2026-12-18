@@ -508,7 +508,7 @@ if [ "$(uname -s)" = "Linux" ]; then
         scan_fail_fallback monitor_reject_skip udev_not_keyboard_log \
         udev_probe_fail_log_once scan_clear_identity monitor_clear_identity \
         probe_clear_identity udev_only_retry_after_fail \
-        udev_only_not_keyboard_retry; do
+        udev_only_not_keyboard_retry scan_not_keyboard_reject; do
         "$binary" "$scenario" >/dev/null
     done
 

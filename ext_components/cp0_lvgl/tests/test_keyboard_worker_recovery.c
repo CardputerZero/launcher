@@ -121,6 +121,7 @@ enum scenario_id {
     SC_PROBE_CLEAR_IDENTITY,
     SC_UDEV_ONLY_RETRY_AFTER_FAIL,
     SC_UDEV_ONLY_NOT_KEYBOARD_RETRY,
+    SC_SCAN_NOT_KEYBOARD_REJECT,
 };
 
 static int fake;
@@ -542,6 +543,8 @@ struct udev_enumerate *udev_enumerate_new(struct udev *udev)
 struct udev_enumerate *udev_enumerate_unref(struct udev_enumerate *enumerate)
 {
     (void)enumerate;
+    if (scenario == SC_SCAN_NOT_KEYBOARD_REJECT)
+        assert(cp0_keyboard_device_candidate_is_rejected(I2C_KEYBOARD_PATH));
     return NULL;
 }
 
@@ -1134,6 +1137,9 @@ static int mock_poll(struct pollfd *fds, nfds_t nfds, int timeout)
         }
         if (now_ms >= 2400) atomic_store(&keyboard_shutdown_requested, true);
         break;
+    case SC_SCAN_NOT_KEYBOARD_REJECT:
+        if (now_ms >= 300) atomic_store(&keyboard_shutdown_requested, true);
+        break;
     case SC_UDEV_ONLY_RETRY_AFTER_FAIL:
     case SC_UDEV_ONLY_NOT_KEYBOARD_RETRY:
         if (polls == 2) {
@@ -1244,6 +1250,7 @@ static const struct {
     {"probe_clear_identity", SC_PROBE_CLEAR_IDENTITY},
     {"udev_only_retry_after_fail", SC_UDEV_ONLY_RETRY_AFTER_FAIL},
     {"udev_only_not_keyboard_retry", SC_UDEV_ONLY_NOT_KEYBOARD_RETRY},
+    {"scan_not_keyboard_reject", SC_SCAN_NOT_KEYBOARD_REJECT},
 };
 
 static bool select_scenario(const char *name)
@@ -1678,6 +1685,16 @@ int main(int argc, char **argv)
         const char *resolved = cp0_keyboard_device_resolve();
         assert(resolved != NULL && strcmp(resolved, I2C_KEYBOARD_PATH) == 0);
         arg = strdup(resolved);
+    } else if (scenario == SC_SCAN_NOT_KEYBOARD_REJECT) {
+        event3_present = true;
+        event3_device_syspath = I2C_DEVICE_SYSPATH;
+        fail_event3_not_keyboard = true;
+        scan_entry_available = true;
+        udev_sysname = "event3";
+        udev_devnode = "/dev/input/event3";
+        udev_syspath = I2C_EVENT_SYSPATH;
+        udev_keyboard_property = 0;
+        arg = NULL;
     } else if (scenario == SC_PROBE_CLEAR_IDENTITY ||
                scenario == SC_UDEV_ONLY_RETRY_AFTER_FAIL ||
                scenario == SC_UDEV_ONLY_NOT_KEYBOARD_RETRY) {
@@ -1769,6 +1786,7 @@ int main(int argc, char **argv)
         } else if (scenario == SC_UDEV_NOT_KEYBOARD_LOG) {
             assert(not_keyboard_lines == 1);
             assert(failed_lines == 0);
+            assert(strstr(log_text, I2C_KEYBOARD_PATH) != NULL);
         } else if (scenario == SC_UDEV_PROBE_FAIL_LOG_ONCE) {
             assert(failed_lines == 1);
         }
@@ -2039,7 +2057,7 @@ int main(int argc, char **argv)
         assert(strstr(added_paths[0], "event4") != NULL);
         assert(external_added == 0);
     } else if (scenario == SC_UDEV_NOT_KEYBOARD_LOG) {
-        assert(attempts >= 1);
+        assert(attempts >= 2);
         assert(cp0_keyboard_queue_pop() == NULL);
     } else if (scenario == SC_UDEV_PROBE_FAIL_LOG_ONCE) {
         assert(attempts >= 2);
@@ -2065,12 +2083,16 @@ int main(int argc, char **argv)
         assert(added == 2);
         assert(added_path_count == 2);
         assert(strstr(added_paths[1], "event4") != NULL);
+        assert(cp0_keyboard_device_candidate_is_rejected(I2C_KEYBOARD_PATH));
         assert(external_added == 0);
         struct key_item *item = cp0_keyboard_queue_pop();
         assert(item != NULL);
         assert(item->builtin);
         assert(item->semantic_key == KEY_UP);
         free(item);
+        assert(cp0_keyboard_queue_pop() == NULL);
+    } else if (scenario == SC_SCAN_NOT_KEYBOARD_REJECT) {
+        assert(attempts >= 2);
         assert(cp0_keyboard_queue_pop() == NULL);
     } else if (scenario == SC_UDEV_ONLY_RETRY_AFTER_FAIL) {
         assert(attempts == 2);
