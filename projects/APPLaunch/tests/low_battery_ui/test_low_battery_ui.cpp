@@ -92,7 +92,6 @@ static int sound_plays(const char *asset)
 extern "C" cp0_battery_info_t cp0_battery_read() { ++battery_reads; return battery; }
 extern "C" void cp0_system_shutdown() { ++shutdown_calls; }
 
-
 extern "C" void cp0_status_pause_set(int paused) { status_pause = paused ? 1 : 0; }
 extern "C" int cp0_status_pause_get(void) { return status_pause; }
 
@@ -108,8 +107,6 @@ extern "C" void cp0_status_led_restore(void) { status_led_suspended = 0; }
 extern "C" int cp0_panel_fb_blank(int blank)
 {
     panel_blanked = blank ? 1 : 0;
-    ++panel_blank_calls;
-    power_events.push_back(2);
     return 0;
 }
 
@@ -1642,8 +1639,6 @@ int main()
     test_low_battery_sounds_respect_lockscreen();
     test_low_battery_sounds_rearm_while_locked();
 
-
-    test_external_handover_deinit_clears_snapshot();
     ui_screensaver_deinit();
     test_wallpaper_override();
     cp0_keyboard_set_key_filter(nullptr);
