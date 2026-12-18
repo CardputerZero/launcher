@@ -190,7 +190,7 @@ void launch_Exec_in_terminal(const std::string &exec, bool sysplause = true)
 
 ```text
 Python -> exec = "python3", terminal = true
-CLI    -> 組み込み UISTPage。ページ内部でユーザーのログインシェル（未設定時は bash）を対話型で起動
+CLI    -> 組み込み UISTPage。ページ内部でユーザーのログインシェル（取得できない・利用できない場合は bash）を対話型で起動
 ```
 
 組み込みページと比べ、端末アプリケーションには `p->exec(exec)` という追加ステップがあります。通常、コマンドとは PTY を通してやり取りします。ユーザーが見るのは、APPLaunch の外にある別 UI ではなく `UISTPage` です。

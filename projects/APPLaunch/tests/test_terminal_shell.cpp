@@ -8,6 +8,7 @@
 
 #include <cassert>
 #include <cerrno>
+#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <string>
@@ -45,12 +46,32 @@ void write_file(const std::string &path, const std::string &content, mode_t mode
     assert(chmod(path.c_str(), mode) == 0);
 }
 
+std::string passwd_entry(const std::string &home, const std::string &shell,
+                         unsigned long uid)
+{
+    return "tester:x:" + std::to_string(uid) + ":1000:tester:" + home + ":" + shell +
+           "\n";
+}
+
 void write_passwd(const std::string &path, const std::string &home,
                   const std::string &shell)
 {
-    const std::string uid = std::to_string(static_cast<unsigned long>(geteuid()));
-    write_file(path, "tester:x:" + uid + ":1000:tester:" + home + ":" + shell + "\n",
+    write_file(path, passwd_entry(home, shell,
+                                  static_cast<unsigned long>(geteuid())),
                0644);
+}
+
+std::string make_temp_root()
+{
+    const char *tmpdir = std::getenv("TMPDIR");
+    std::string pattern = tmpdir && tmpdir[0] ? tmpdir : "/tmp";
+    if (pattern.back() != '/') pattern += '/';
+    pattern += "terminal-shell-XXXXXX";
+    std::vector<char> buffer(pattern.begin(), pattern.end());
+    buffer.push_back('\0');
+    const char *created = mkdtemp(buffer.data());
+    assert(created);
+    return created;
 }
 
 void write_other_passwd(const std::string &path)
@@ -151,14 +172,12 @@ int main()
     assert(defaults.arguments.front() == "-c");
     assert(defaults.arguments.back() == "/etc/passwd");
 
-    char temp_template[] = "/tmp/terminal-shell-XXXXXX";
-    const char *temp_root = mkdtemp(temp_template);
-    assert(temp_root);
-    const std::string root = temp_root;
+    const std::string root = make_temp_root();
     const std::string bin = root + "/bin";
     const std::string home = root + "/home";
     const std::string passwd_path = root + "/passwd";
     const std::string other_passwd = root + "/other-passwd";
+    const std::string missing_passwd = root + "/missing-passwd";
     assert(mkdir(bin.c_str(), 0755) == 0);
     assert(mkdir(home.c_str(), 0755) == 0);
 
@@ -167,8 +186,15 @@ int main()
     write_file(zsh, shell_script(), 0755);
     write_file(bash, shell_script(), 0755);
 
-    write_passwd(passwd_path, home, zsh);
+    const unsigned long current_uid = static_cast<unsigned long>(geteuid());
+    write_file(passwd_path,
+               "root:x:0:0:root:/root:/bin/bash\n" +
+                   passwd_entry(home, zsh, current_uid),
+               0644);
     assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", home);
+
+    assert_runs(run_shell(missing_passwd, home, bin, true, zsh), zsh, "-i", home);
+    assert_runs(run_shell(missing_passwd, home, bin, false, ""), bash, "-i", home);
 
     std::string shell_with_spaces = root + "/term shell";
     write_file(shell_with_spaces, shell_script(), 0755);
@@ -211,6 +237,8 @@ int main()
         write_passwd(passwd_path, home, invalid);
         assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", home);
     }
+    write_passwd(passwd_path, home, nologin);
+    assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", home);
 
     const std::string broken = root + "/broken";
     write_file(broken, "#!/no/such/interpreter\n", 0755);
