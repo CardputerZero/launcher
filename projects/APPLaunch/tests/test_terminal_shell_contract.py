@@ -25,6 +25,7 @@ assert 'exec "$shell" -i' in MODEL
 assert "shopt -s execfail" in MODEL
 assert 'export SHELL="$shell"' in MODEL
 assert "export SHELL=/bin/bash" in MODEL
+assert 'if [ -n "$shell" ] && { [ ! -f "$shell" ] || [ ! -x "$shell" ]; }; then' in MODEL
 assert "exec bash --rcfile ~/.bashrc -i" in MODEL
 assert "exec bash -i" in MODEL
 assert "SHELL:-" not in MODEL
