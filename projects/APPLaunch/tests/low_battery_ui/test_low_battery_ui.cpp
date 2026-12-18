@@ -8,11 +8,11 @@
 #include "../../main/ui/ui_screensaver.cpp"
 #include "../../../../ext_components/cp0_lvgl/src/cp0_keyboard_queue.h"
 #include "cp0_esc_state.h"
+#include "lvgl/src/indev/lv_indev_private.h"
 #ifdef TEST_SDL_BACKEND
 #include <SDL.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "lvgl/src/indev/lv_indev_private.h"
 #include "lvgl/src/drivers/sdl/lv_sdl_window.h"
 #include "lvgl/src/drivers/sdl/lv_sdl_mouse.h"
 #include "lvgl/src/drivers/sdl/lv_sdl_private.h"
@@ -1574,6 +1574,8 @@ static void test_wallpaper_override()
     wallpaper_exists_path.clear();
 }
 
+static void test_pointer_anim_cb(void *, int32_t) {}
+
 #ifdef TEST_SDL_BACKEND
 static int sdl_driver_mouse_presses;
 static int sdl_driver_mouse_releases;
@@ -1693,6 +1695,7 @@ static void test_sdl_keyboard_handover_first_key()
     assert(cp0_keyboard_queue_push(&press) == 0);
     lv_indev_read(indev);
     assert(sdl_key_press_events == 1);
+    assert(lv_obj_has_state(button, LV_STATE_PRESSED));
 
     lv_indev_set_group(indev, nullptr);
     LVGL_RUN_FLAGE = 0;
@@ -1702,8 +1705,11 @@ static void test_sdl_keyboard_handover_first_key()
     release.key_state = KBD_KEY_RELEASED;
     assert(cp0_keyboard_queue_push(&release) == 0);
     lv_indev_set_group(indev, group);
+    lv_indev_wait_release(indev);
     cp0_keyboard_queue_clear();
     cp0_keyboard_discard_pending_events();
+    assert(indev->wait_until_release == 0);
+    assert(!lv_obj_has_state(button, LV_STATE_PRESSED));
     LVGL_RUN_FLAGE = 1;
 
     const int before_next_press = sdl_key_press_events;
@@ -1762,7 +1768,20 @@ static void test_sdl_pointer_handover_first_click()
 
     lv_tick_inc(5000);
     sdl_pointer_is_down = false;
+    lv_indev_wait_release(indev);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, indev);
+    lv_anim_set_exec_cb(&anim, test_pointer_anim_cb);
+    lv_anim_set_values(&anim, 0, 10);
+    lv_anim_set_duration(&anim, 1000);
+    lv_anim_t *started = lv_anim_start(&anim);
+    assert(started != nullptr);
+    indev->scroll_throw_anim = started;
     cp0_keyboard_discard_pending_events();
+    assert(indev->wait_until_release == 0);
+    assert(indev->scroll_throw_anim == nullptr);
+    assert(lv_anim_get(indev, test_pointer_anim_cb) == nullptr);
     assert(sdl_pointer_long_events == 0);
     assert(sdl_pointer_click_events == 0);
     assert(!lv_obj_has_state(button, LV_STATE_PRESSED));
@@ -1821,10 +1840,14 @@ static void test_device_keyboard_handover_first_key()
     assert(cp0_keyboard_queue_push(&press) == 0);
     lv_indev_read(indev);
     assert(device_key_press_events == 1);
+    assert(lv_obj_has_state(button, LV_STATE_PRESSED));
 
     LVGL_RUN_FLAGE = 0;
     cp0_keyboard_queue_clear();
+    lv_indev_wait_release(indev);
     test_device_keyboard_discard_pending_events();
+    assert(indev->wait_until_release == 0);
+    assert(!lv_obj_has_state(button, LV_STATE_PRESSED));
     LVGL_RUN_FLAGE = 1;
     lv_indev_read(indev);
     assert(device_key_click_events == 0);
@@ -1891,7 +1914,20 @@ static void test_device_pointer_handover_first_click()
 
     lv_tick_inc(5000);
     device_pointer_is_down = false;
+    lv_indev_wait_release(indev);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, indev);
+    lv_anim_set_exec_cb(&anim, test_pointer_anim_cb);
+    lv_anim_set_values(&anim, 0, 10);
+    lv_anim_set_duration(&anim, 1000);
+    lv_anim_t *started = lv_anim_start(&anim);
+    assert(started != nullptr);
+    indev->scroll_throw_anim = started;
     test_device_keyboard_discard_pending_events();
+    assert(indev->wait_until_release == 0);
+    assert(indev->scroll_throw_anim == nullptr);
+    assert(lv_anim_get(indev, test_pointer_anim_cb) == nullptr);
     assert(device_pointer_long_events == 0);
     assert(device_pointer_click_events == 0);
     assert(!lv_obj_has_state(button, LV_STATE_PRESSED));

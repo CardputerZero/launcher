@@ -298,7 +298,7 @@ sdl_keyboard_reset = strip_comments(
     function_body(SDL_KEYBOARD, "static void cp0_sdl_reset_keyboard_indev_state(void)")
 )
 assert "lv_indev_reset(indev, NULL);" in sdl_keyboard_reset
-assert "LV_EVENT_INDEV_RESET" in sdl_keyboard_reset
+assert "if (focused) lv_obj_send_event(focused, LV_EVENT_INDEV_RESET, indev);" in sdl_keyboard_reset
 DEVICE_INPUT = (
     ROOT / "../../ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c"
 ).read_text()
@@ -308,7 +308,7 @@ device_reset = strip_comments(
 assert "LV_INDEV_TYPE_POINTER" in device_reset
 assert "lv_indev_reset(indev, NULL);" in device_reset
 assert "lv_indev_reset(it, NULL);" in device_reset
-assert "LV_EVENT_INDEV_RESET" in device_reset
+assert "if (focused) lv_obj_send_event(focused, LV_EVENT_INDEV_RESET, indev);" in device_reset
 assert "it->pointer.act_obj = NULL;" in device_reset
 assert "indev->wait_until_release = 0;" in device_reset
 for token in (
