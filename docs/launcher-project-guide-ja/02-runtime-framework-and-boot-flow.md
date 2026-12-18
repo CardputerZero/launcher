@@ -83,7 +83,7 @@ int main(void)
 `after_resource_init` が `cp0_signal_settings_api` でバックライト GPIO
 設定を要求し、`launcher_media_controls::restore_startup_backlight()` で通常の輝度を復元し、その結果をログに記録します。
 
-削除されたのは画像が跳ね回るスクリーンセーバーだけで、ロック画面は残っています。`ui_screensaver_*` は既存の呼び出し元との互換性のために維持している名前です。Screen -> DarkTime は自動ロックまでの待機時間を設定し、TAB の 3 秒長押しでもロックできます。Never は自動ロックだけを無効にします。Screen -> Lock PIN（既定は無効）が有効な場合、初期化直後に黒いロック画面へ入り、ウェイク用のキー入力後に 6 桁 PIN が必要です。`launcher_ui::deinit()` は `ui_screensaver_deinit()` も呼び出します。
+削除されたのは画像が跳ね回るスクリーンセーバーだけで、ロック画面は残っています。`ui_screensaver_*` は既存の呼び出し元との互換性のために維持している名前です。Screen -> DarkTime は自動ロックまでの待機時間を設定し、TAB の 3 秒長押しでもロックできます。Never は自動ロックだけを無効にします。`launcher_ui::deinit()` は `ui_screensaver_deinit()` も呼び出します。
 
 `ui_init()` が戻った後、コードはすぐに次を実行します。
 

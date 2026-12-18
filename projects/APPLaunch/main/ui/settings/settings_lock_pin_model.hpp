@@ -61,6 +61,7 @@ public:
     bool cancel_input();
     bool take_save_request(std::string &record);
     void finish_save(bool ok);
+    void finish_save_timeout();
 
 private:
     void clear_input_state();

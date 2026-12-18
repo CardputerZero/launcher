@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "../../main/ui/settings/settings_lock_pin_page.hpp"
 #include "../../main/ui/model/lockscreen_pin.hpp"
+#include "../../main/ui/esc_hold_hint_controller.h"
 #include "hal_lvgl_bsp.h"
 #include "input_keys.h"
 
@@ -25,11 +26,23 @@ static bool save_reply_weird = false;
 static bool throw_config = false;
 static int get_calls = 0;
 static int save_calls = 0;
+static bool esc_home_enabled = true;
 
 extern "C" void cp0_keyboard_set_lvgl_keypad_intercept(int value) { intercept = value; }
 extern "C" int cp0_keyboard_get_lvgl_keypad_intercept() { return intercept; }
 extern "C" void cp0_keyboard_set_input_context(cp0_keyboard_input_context_t value) { input_context = value; }
 extern "C" cp0_keyboard_input_context_t cp0_keyboard_get_input_context() { return input_context; }
+
+EscHoldHintController &esc_hold_hint_controller()
+{
+    static EscHoldHintController controller;
+    return controller;
+}
+bool EscHoldHintController::handle(const key_item *) { return false; }
+void EscHoldHintController::clear_hint_ownership() {}
+void EscHoldHintController::set_return_home_enabled(bool enabled) { esc_home_enabled = enabled; }
+void EscHoldHintController::set_force_home_callback(ForceHomeCallback, void *) {}
+void EscHoldHintController::shutdown() {}
 
 static std::string record_for(const char *pin)
 {
@@ -191,9 +204,11 @@ int main()
         assert(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Confirm new PIN");
         type_pin("654321");
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        assert(!esc_home_enabled);
         assert(!lock_page->keyboard_mode_saved_);
         assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
         pump(*lock_page);
+        assert(esc_home_enabled);
         assert(save_calls == 1);
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
         assert(lock_page->model_.enabled());
@@ -220,7 +235,9 @@ int main()
         type_pin("123123");
         type_pin("123123");
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        assert(!esc_home_enabled);
         pump(*lock_page);
+        assert(esc_home_enabled);
         assert(save_calls == 3);
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
         assert(!lock_page->model_.enabled());
@@ -324,6 +341,26 @@ int main()
         page.reset();
         assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
         keyboard_key(KEY_1, '1');
+    }
+
+    {
+        config_record = record_for("123456");
+        get_fails = false;
+        save_fails = false;
+        save_reply_weird = false;
+        auto page = settings_lock_pin_page_factory(
+            lv_screen_active(), tree.begin(), [] {});
+        auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
+        pump(*lock_page);
+        native_key(*lock_page, LV_KEY_DOWN);
+        native_key(*lock_page, LV_KEY_ENTER);
+        type_pin("123456");
+        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        assert(!esc_home_enabled);
+        page.reset();
+        assert(esc_home_enabled);
+        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
+        config_record.clear();
     }
 
     cp0_keyboard_set_lvgl_keypad_intercept(0);

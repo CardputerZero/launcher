@@ -40,8 +40,9 @@ then TAB and ENTER unlock it when Lock PIN is off. Settings -> Screen -> Lock PI
 (`v1$<32 hex salt>$<64 hex sha256>`) under `lockscreen_pin` in the shared
 `~/.config/cardputerzero/config.json`; changing or turning it off requires the
 current PIN, and an enabled PIN locks the screen immediately on launcher startup.
-Invalid or unreadable PIN configuration is treated as off with a warning log
-(fail-open). This is an interface lock only: anyone with SSH or SD-card access
+Missing or empty configuration means off; an invalid stored record or a failed
+read logs a warning and is treated as off (fail-open). This is an interface lock
+only: anyone with SSH or SD-card access
 can edit the configuration to bypass it, and there is no in-UI recovery flow
 (remove the key via SSH/SD or reflash). The wallpaper `lockscreen.png` and four lock
 sounds remain required assets; a per-user

@@ -212,5 +212,20 @@ int main()
     failing_maker.finish_save(false);
     assert(failing_maker.enabled());
     assert(failing_maker.status_error());
+
+    LockPinSettingsModel timeout_model;
+    timeout_model.finish_load(true, "");
+    assert(timeout_model.select_set());
+    type_digits(timeout_model, "123456");
+    type_digits(timeout_model, "123456");
+    assert(timeout_model.step() == Step::Saving);
+    assert(timeout_model.take_save_request(no_save));
+    timeout_model.finish_save_timeout();
+    assert(timeout_model.step() == Step::Menu);
+    assert(!timeout_model.enabled());
+    assert(timeout_model.status_error());
+    assert(timeout_model.status() == "Lock PIN save result unknown");
+    assert(!timeout_model.take_save_request(no_save));
+    timeout_model.finish_save_timeout();
     return 0;
 }
