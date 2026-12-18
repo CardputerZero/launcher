@@ -257,6 +257,14 @@ static void test_pin_lock()
     lock_key(KEY_5, KBD_KEY_RELEASED);
     assert(s_lock.pin_digits_entered() == 5);
 
+    lock_key(KEY_DELETE);
+    lock_key(KEY_DELETE, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 4);
+    assert(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
+    lock_key(KEY_5);
+    lock_key(KEY_5, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 5);
+
     lock_key(KEY_9);
     lock_key(KEY_9, KBD_KEY_RELEASED);
     assert(s_lock.state() == LockscreenState::PinEntry);
