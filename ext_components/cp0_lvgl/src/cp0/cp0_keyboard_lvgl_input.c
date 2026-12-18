@@ -150,6 +150,11 @@ void cp0_keyboard_reset_lvgl_input_state(void)
 {
     lv_indev_t *indev = keypad_lifecycle.handle;
     if (indev) {
+        lv_indev_reset(indev, NULL);
+        if (indev->group) {
+            lv_obj_t *focused = lv_group_get_focused(indev->group);
+            if (focused) lv_obj_send_event(focused, LV_EVENT_INDEV_RESET, indev);
+        }
         indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
         indev->keypad.last_key = 0;
         indev->state = LV_INDEV_STATE_RELEASED;
@@ -160,6 +165,11 @@ void cp0_keyboard_reset_lvgl_input_state(void)
     for (lv_indev_t *it = lv_indev_get_next(NULL); it != NULL;
          it = lv_indev_get_next(it)) {
         if (lv_indev_get_type(it) != LV_INDEV_TYPE_POINTER) continue;
+        lv_indev_reset(it, NULL);
+        if (it->scroll_throw_anim) {
+            lv_anim_delete(it, NULL);
+            it->scroll_throw_anim = NULL;
+        }
         it->state = LV_INDEV_STATE_RELEASED;
         it->prev_state = LV_INDEV_STATE_RELEASED;
         it->pr_timestamp = 0;

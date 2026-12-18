@@ -82,8 +82,9 @@ void cp0_keyboard_resume_from_handover(void);
  * input was paused or cleared. */
 bool cp0_keyboard_take_discarded_shift(void);
 /* Drop queued window-layer keyboard/text/mouse events while the UI was paused
- * and reset LVGL keyboard (device and SDL) and SDL pointer input state;
- * non-input window events stay queued. */
+ * and reset LVGL keyboard and pointer input state (device and SDL); the SDL
+ * backend also resets the SDL mouse driver's pressed state. Non-input window
+ * events stay queued. */
 void cp0_keyboard_discard_pending_events(void);
 const char *kbd_state_name(int state);
 void kbd_dump_keymap_table(void);

@@ -282,10 +282,23 @@ sdl_pointer_reset = strip_comments(
     function_body(SDL_KEYBOARD, "static void cp0_sdl_reset_pointer_indev_state(void)")
 )
 assert "LV_INDEV_TYPE_POINTER" in sdl_pointer_reset
+assert "lv_indev_reset(indev, NULL);" in sdl_pointer_reset
 assert "indev->pointer.pressed = 0;" in sdl_pointer_reset
 assert "indev->pointer.act_obj = NULL;" in sdl_pointer_reset
+assert "if (sdl_mouse_indev == NULL || sdl_mouse_window == NULL) return;" in sdl_pointer_reset
+assert "SDL_zero(event);" in sdl_pointer_reset
+assert "event.type = SDL_WINDOWEVENT;" in sdl_pointer_reset
+assert "event.window.windowID = SDL_GetWindowID(sdl_mouse_window);" in sdl_pointer_reset
 assert "event.window.event = SDL_WINDOWEVENT_LEAVE;" in sdl_pointer_reset
 assert "lv_sdl_mouse_handler(&event);" in sdl_pointer_reset
+sdl_init = strip_comments(function_body(SDL_KEYBOARD, "void init_sdl_input(void)"))
+assert "sdl_mouse_window = lv_sdl_window_get_window(display);" in sdl_init
+assert "sdl_mouse_indev = lv_sdl_mouse_create();" in sdl_init
+sdl_keyboard_reset = strip_comments(
+    function_body(SDL_KEYBOARD, "static void cp0_sdl_reset_keyboard_indev_state(void)")
+)
+assert "lv_indev_reset(indev, NULL);" in sdl_keyboard_reset
+assert "LV_EVENT_INDEV_RESET" in sdl_keyboard_reset
 DEVICE_INPUT = (
     ROOT / "../../ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c"
 ).read_text()
@@ -293,6 +306,9 @@ device_reset = strip_comments(
     function_body(DEVICE_INPUT, "void cp0_keyboard_reset_lvgl_input_state(void)")
 )
 assert "LV_INDEV_TYPE_POINTER" in device_reset
+assert "lv_indev_reset(indev, NULL);" in device_reset
+assert "lv_indev_reset(it, NULL);" in device_reset
+assert "LV_EVENT_INDEV_RESET" in device_reset
 assert "it->pointer.act_obj = NULL;" in device_reset
 assert "indev->wait_until_release = 0;" in device_reset
 for token in (

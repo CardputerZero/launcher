@@ -8,6 +8,16 @@
 #include "../../main/ui/ui_screensaver.cpp"
 #include "../../../../ext_components/cp0_lvgl/src/cp0_keyboard_queue.h"
 #include "cp0_esc_state.h"
+#ifdef TEST_SDL_BACKEND
+#include <SDL.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "lvgl/src/indev/lv_indev_private.h"
+#include "lvgl/src/drivers/sdl/lv_sdl_window.h"
+#include "lvgl/src/drivers/sdl/lv_sdl_mouse.h"
+#include "lvgl/src/drivers/sdl/lv_sdl_private.h"
+extern "C" void init_sdl_input(void);
+#endif
 
 extern "C" void test_keyboard_read(lv_indev_t *, lv_indev_data_t *);
 #ifdef TEST_SDL_BACKEND
@@ -1565,6 +1575,87 @@ static void test_wallpaper_override()
 }
 
 #ifdef TEST_SDL_BACKEND
+static int sdl_driver_mouse_presses;
+static int sdl_driver_mouse_releases;
+static int sdl_driver_mouse_clicks;
+static int sdl_driver_mouse_long_presses;
+
+static void count_sdl_driver_mouse_events(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) ++sdl_driver_mouse_presses;
+    if (code == LV_EVENT_RELEASED) ++sdl_driver_mouse_releases;
+    if (code == LV_EVENT_CLICKED) ++sdl_driver_mouse_clicks;
+    if (code == LV_EVENT_LONG_PRESSED) ++sdl_driver_mouse_long_presses;
+}
+
+static int run_sdl_driver_mouse_handover_test()
+{
+    setenv("SDL_VIDEODRIVER", "dummy", 1);
+    setenv("SDL_RENDER_DRIVER", "software", 1);
+    lv_init();
+    lv_display_t *disp = lv_sdl_window_create(320, 170);
+    if (!disp) return 2;
+    init_sdl_input();
+    lv_obj_t *button = lv_button_create(lv_screen_active());
+    if (!button) return 3;
+    lv_obj_set_pos(button, 0, 0);
+    lv_obj_set_size(button, 100, 60);
+    lv_obj_add_event_cb(button, count_sdl_driver_mouse_events, LV_EVENT_ALL, nullptr);
+    lv_obj_update_layout(button);
+    lv_indev_t *mouse = nullptr;
+    for (lv_indev_t *it = lv_indev_get_next(nullptr); it != nullptr;
+         it = lv_indev_get_next(it)) {
+        if (lv_indev_get_type(it) == LV_INDEV_TYPE_POINTER) {
+            mouse = it;
+            break;
+        }
+    }
+    if (!mouse) return 4;
+    SDL_Window *window = lv_sdl_window_get_window(disp);
+    if (!window) return 5;
+    const Uint32 window_id = SDL_GetWindowID(window);
+
+    auto send_button = [&](Uint32 type) {
+        SDL_Event ev{};
+        ev.type = type;
+        ev.button.button = SDL_BUTTON_LEFT;
+        ev.button.windowID = window_id;
+        ev.button.clicks = 1;
+        ev.button.x = 20;
+        ev.button.y = 20;
+        lv_sdl_mouse_handler(&ev);
+    };
+
+    send_button(SDL_MOUSEBUTTONDOWN);
+    if (sdl_driver_mouse_presses != 1 || !lv_obj_has_state(button, LV_STATE_PRESSED)) return 6;
+    cp0_keyboard_discard_pending_events();
+    if (sdl_driver_mouse_presses != 1 || sdl_driver_mouse_clicks != 0 ||
+        sdl_driver_mouse_long_presses != 0 ||
+        lv_obj_has_state(button, LV_STATE_PRESSED) ||
+        mouse->state != LV_INDEV_STATE_RELEASED || mouse->pointer.act_obj != nullptr)
+        return 7;
+    lv_indev_read(mouse);
+    if (sdl_driver_mouse_presses != 1 || sdl_driver_mouse_long_presses != 0 ||
+        sdl_driver_mouse_clicks != 0)
+        return 8;
+    send_button(SDL_MOUSEBUTTONDOWN);
+    if (sdl_driver_mouse_presses != 2 || sdl_driver_mouse_long_presses != 0) return 9;
+    send_button(SDL_MOUSEBUTTONUP);
+    if (sdl_driver_mouse_clicks != 1 || sdl_driver_mouse_releases != 1) return 10;
+    return 0;
+}
+
+static void test_sdl_mouse_driver_handover_first_click()
+{
+    const pid_t pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) _exit(run_sdl_driver_mouse_handover_test());
+    int status = 0;
+    assert(waitpid(pid, &status, 0) == pid);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 static int sdl_key_press_events;
 static int sdl_key_click_events;
 
@@ -1674,6 +1765,7 @@ static void test_sdl_pointer_handover_first_click()
     cp0_keyboard_discard_pending_events();
     assert(sdl_pointer_long_events == 0);
     assert(sdl_pointer_click_events == 0);
+    assert(!lv_obj_has_state(button, LV_STATE_PRESSED));
 
     sdl_pointer_is_down = true;
     lv_indev_read(indev);
@@ -1754,11 +1846,75 @@ static void test_device_keyboard_handover_first_key()
     lv_group_delete(group);
     lv_obj_delete(button);
 }
+
+static int device_pointer_press_events;
+static int device_pointer_click_events;
+static int device_pointer_long_events;
+static bool device_pointer_is_down;
+
+static void test_device_pointer_read(lv_indev_t *, lv_indev_data_t *data)
+{
+    data->point.x = 20;
+    data->point.y = 20;
+    data->state = device_pointer_is_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void count_device_pointer_events(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) ++device_pointer_press_events;
+    if (code == LV_EVENT_CLICKED) ++device_pointer_click_events;
+    if (code == LV_EVENT_LONG_PRESSED) ++device_pointer_long_events;
+}
+
+static void test_device_pointer_handover_first_click()
+{
+    lv_obj_t *button = lv_button_create(lv_screen_active());
+    assert(button != nullptr);
+    lv_obj_set_pos(button, 0, 0);
+    lv_obj_set_size(button, 100, 60);
+    lv_obj_add_event_cb(button, count_device_pointer_events, LV_EVENT_ALL, nullptr);
+    lv_obj_update_layout(button);
+    lv_indev_t *indev = lv_indev_create();
+    assert(indev != nullptr);
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, test_device_pointer_read);
+    lv_indev_set_mode(indev, LV_INDEV_MODE_EVENT);
+
+    device_pointer_press_events = 0;
+    device_pointer_click_events = 0;
+    device_pointer_long_events = 0;
+    device_pointer_is_down = true;
+    lv_indev_read(indev);
+    assert(device_pointer_press_events == 1);
+    assert(lv_obj_has_state(button, LV_STATE_PRESSED));
+
+    lv_tick_inc(5000);
+    device_pointer_is_down = false;
+    test_device_keyboard_discard_pending_events();
+    assert(device_pointer_long_events == 0);
+    assert(device_pointer_click_events == 0);
+    assert(!lv_obj_has_state(button, LV_STATE_PRESSED));
+
+    device_pointer_is_down = true;
+    lv_indev_read(indev);
+    assert(device_pointer_press_events == 2);
+    assert(device_pointer_long_events == 0);
+    device_pointer_is_down = false;
+    lv_indev_read(indev);
+    assert(device_pointer_click_events == 1);
+
+    lv_indev_delete(indev);
+    lv_obj_delete(button);
+}
 #endif
 
 int main()
 {
     using namespace launcher_battery_ui;
+#ifdef TEST_SDL_BACKEND
+    test_sdl_mouse_driver_handover_first_click();
+#endif
     lv_init();
     auto *display = lv_display_create(320, 170);
     assert(display);
@@ -1970,6 +2126,7 @@ int main()
     test_sdl_pointer_handover_first_click();
 #else
     test_device_keyboard_handover_first_key();
+    test_device_pointer_handover_first_click();
 #endif
     lv_display_delete(display);
     lv_deinit();

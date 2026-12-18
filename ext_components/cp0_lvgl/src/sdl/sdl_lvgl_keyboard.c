@@ -405,6 +405,11 @@ static void cp0_sdl_reset_keyboard_indev_state(void)
     for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
          indev = lv_indev_get_next(indev)) {
         if (lv_indev_get_read_cb(indev) != cp0_sdl_keyboard_read) continue;
+        lv_indev_reset(indev, NULL);
+        if (indev->group) {
+            lv_obj_t *focused = lv_group_get_focused(indev->group);
+            if (focused) lv_obj_send_event(focused, LV_EVENT_INDEV_RESET, indev);
+        }
         indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
         indev->keypad.last_key = 0;
         indev->state = LV_INDEV_STATE_RELEASED;
@@ -419,6 +424,11 @@ static void cp0_sdl_reset_pointer_indev_state(void)
     for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
          indev = lv_indev_get_next(indev)) {
         if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) continue;
+        lv_indev_reset(indev, NULL);
+        if (indev->scroll_throw_anim) {
+            lv_anim_delete(indev, NULL);
+            indev->scroll_throw_anim = NULL;
+        }
         indev->state = LV_INDEV_STATE_RELEASED;
         indev->prev_state = LV_INDEV_STATE_RELEASED;
         indev->pr_timestamp = 0;

@@ -265,10 +265,11 @@ input group. It is called from the callback wired in `main/src/main.cpp`.
   sticky Shift state. After the runner restores `LVGL_RUN_FLAGE=1` it calls
   `cp0_keyboard_resume_from_handover()` (and `Launch::launch_Exec()` does the
   same after its manual restore) so the restore-window ESC suppression ends
-  before any next key; device and SDL backends both reset the LVGL keyboard
-  input device state in `cp0_keyboard_discard_pending_events()`, and the SDL
-  backend also resets LVGL pointer state and the SDL mouse driver's pressed
-  state so a dropped release does not leave the pointer stuck down. On SDL,
+  before any next key; device and SDL backends both reset the LVGL keyboard and
+  pointer input device state in `cp0_keyboard_discard_pending_events()` (sending
+  `LV_EVENT_INDEV_RESET` to pressed objects), and the SDL backend also resets
+  the SDL mouse driver's pressed state so a dropped release does not leave the
+  pointer stuck down. On SDL,
   discarded key presses also swallow later repeat, release, text and mouse
   events across the pause boundary while keeping window/quit events. A key
   pressed during a deep-sleep takeover does not wake the panel; after release

@@ -106,7 +106,7 @@ void cp0_keyboard_discard_pending_events(void);
 - `cp0_keyboard_set_external_handover(true)` 在页面交给外部程序时调用：复位 ESC 看门狗状态，并抑制接管期间及接管前已按住 ESC 的重复/松开事件继续更新它；调用 `false` 后如果 runner 还没恢复 `LVGL_RUN_FLAGE=1`，恢复瞬间窗口内的按键仍被抑制，恢复后新按下的 ESC 仍照常更新。显式启动外部应用时保持 `false`，自动化注入的 ESC 状态继续生效。
 - `cp0_keyboard_resume_from_handover()` 在 runner 恢复 `LVGL_RUN_FLAGE=1` 后调用，结束接管后的恢复抑制窗口，使恢复后即使先启动显式外部应用且没有新按键到达，自动化注入的 ESC 状态也能更新。若未调用，恢复窗口内下一次在 `LVGL_RUN_FLAGE=1` 时推入的按键也会结束该窗口。
 - `cp0_keyboard_take_discarded_shift()` 读取并清除“暂停或清队列时丢弃了 Shift 按下/松开”的标志；返回 `true` 时调用方应清除终端的粘滞 Shift 状态。
-- `cp0_keyboard_discard_pending_events()` 丢弃平台窗口层排队的键盘/文本/鼠标事件但保留窗口关闭/退出事件；设备端和 SDL 后端同时清除 LVGL 键盘输入设备的按下状态，SDL 后端还清除 LVGL 指针输入设备的按下/活动对象状态和 SDL 鼠标驱动的按下状态，避免恢复后的第一次按键被当成持续按住或鼠标卡在按下状态。
+- `cp0_keyboard_discard_pending_events()` 丢弃平台窗口层排队的键盘/文本/鼠标事件但保留窗口关闭/退出事件；设备端和 SDL 后端同时清除 LVGL 键盘和指针输入设备的按下/活动对象状态，并向被按下的对象发送 `LV_EVENT_INDEV_RESET`；SDL 后端还清除 SDL 鼠标驱动的按下状态，避免恢复后的第一次按键被当成持续按住或鼠标卡在按下状态。
 
 ### 网络和 Wi-Fi
 
