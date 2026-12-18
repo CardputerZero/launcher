@@ -1037,6 +1037,37 @@ static void test_external_handover_idempotence()
     assert(backlight_raw == 128);
 }
 
+/* Hand-over time is not excluded from the low-battery shutdown countdown: it
+ * still expires on time after the external program releases the screen. */
+static void test_external_handover_does_not_freeze_low_battery_shutdown()
+{
+    using namespace launcher_battery_ui;
+    shutdown_warning();
+    reset_power_stage();
+    reset_backlight_counters(128);
+    screensaver_timeout = "0";
+    set_battery(30);
+    init_warning();
+    assert(!visible());
+
+    set_battery(3);
+    advance(3000);
+    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    assert(std::strcmp(lv_label_get_text(countdown_label), "Power off in 15s") == 0);
+    const int shutdown_before = shutdown_calls;
+
+    ui_screensaver_external_handover_begin();
+    assert(s_handover.active);
+    hold_screen(16000);
+    ui_screensaver_external_handover_end();
+    assert(!s_handover.active);
+    launcher_battery_ui::timer_cb(launcher_battery_ui::warning_timer);
+    assert(shutdown_calls == shutdown_before + 1);
+
+    shutdown_warning();
+    set_battery(80);
+}
+
 /* The explicit external-app path (ui_screensaver_set_foreground) keeps its
  * semantics: clear the lock, restore the panel and restart the idle interval. */
 static void test_explicit_foreground_path_unchanged()
@@ -1553,6 +1584,7 @@ int main()
     test_external_handover_lock_states();
     test_external_handover_deep_sleep();
     test_external_handover_idempotence();
+    test_external_handover_does_not_freeze_low_battery_shutdown();
     test_explicit_foreground_path_unchanged();
     test_external_handover_deinit_clears_snapshot();
     shutdown_warning();

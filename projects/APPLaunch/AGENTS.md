@@ -240,7 +240,9 @@ input group. It is called from the callback wired in `main/src/main.cpp`.
 
 - `ui_screensaver_external_handover_begin()` (`ui_screensaver.cpp`) snapshots the
   lock-screen active flag/state, foreground flag, deep-sleep stage, status pause,
-  raw backlight (`launcher_media_controls::capture_backlight_raw()`),
+  raw working backlight (`launcher_media_controls::working_backlight_raw()`,
+  read from the persisted brightness config rather than hardware so an external
+  program's pre-lock backlight change is not captured),
   screen-off backlight value and black-panel timestamp into
   `ExternalHandoverSnapshot`, then pauses the lock-screen timer
   (`lv_timer_pause`). It also hides and cancels a pending TAB long-press

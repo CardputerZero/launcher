@@ -138,6 +138,10 @@ assert "int add_named(const std::vector<std::string> &names)" in PLAYER_HEADER
 assert 'command == "RegisterSystemSounds"' in CONTRACT
 assert "void RegisterSystemSounds" in AUDIO_DEVICE
 
+# A release dropped during hand-over must not leave Shift stuck in the terminal.
+RENDERER = (ROOT / "main/ui/page_app/ui_app_st_renderer.cpp").read_text()
+assert "if ((key->mods & KBD_MOD_SHIFT) == 0) shift_down_ = false;" in RENDERER
+
 # The panel is driven dark on entry and restored on every exit path, including
 # teardown and the object-delete callbacks.
 assert "suspend_screen_off_backlight()" in SOURCE
