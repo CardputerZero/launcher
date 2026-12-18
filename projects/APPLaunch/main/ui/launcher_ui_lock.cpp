@@ -189,11 +189,11 @@ int open_lock_file(const std::string &path)
     }
     // O_NOFOLLOW keeps a planted symlink in /tmp from redirecting the token;
     // O_CREAT lets the first user create the file.
-    int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
+    int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0644);
     if (fd < 0 && (errno == EACCES || errno == EROFS)) {
         // A writer running as another user may have created the file with
         // restrictive permissions; flock() works on a read-only fd too.
-        fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
     }
     if (fd < 0) return -1;
     struct stat info {};

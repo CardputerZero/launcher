@@ -973,8 +973,10 @@ extern "C" void ui_screensaver_external_handover_end(void)
                 SLOGW("[POWER] cpufreq powersave unavailable while restoring the hand-over snapshot");
         } catch (...) {
         }
-        if (!current_backlight_known || current_backlight != 0)
-            launcher_media_controls::restore_backlight_raw(0);
+        const int deep_sleep_backlight = screen_off_suspended ? 0 : snapshot.backlight_raw;
+        if (deep_sleep_backlight >= 0 &&
+            (!current_backlight_known || current_backlight != deep_sleep_backlight))
+            launcher_media_controls::restore_backlight_raw(deep_sleep_backlight);
         if (cp0_status_pause_get() == 0)
             cp0_status_pause_set(1);
         if (cp0_status_led_suspend() != 0)

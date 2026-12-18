@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import errno
 import fcntl
+import math
 import os
 import signal
 import stat
@@ -73,6 +74,8 @@ PROC_LOCKS = "/proc/locks"
 
 _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+_O_EXCL = getattr(os, "O_EXCL", 0)
 
 _fallback_warned = False
 
@@ -162,15 +165,22 @@ def resolve_lock_path(
 def _open_lock_file(path: str) -> int:
     if not path:
         raise LockError("empty lock path")
-    flags = os.O_RDWR | os.O_CREAT | _O_CLOEXEC | _O_NOFOLLOW
+    flags = os.O_RDWR | os.O_CREAT | _O_CLOEXEC | _O_NOFOLLOW | _O_NONBLOCK
+    created = False
     try:
-        fd = os.open(path, flags, 0o644)
+        try:
+            fd = os.open(path, flags | _O_EXCL, 0o644)
+            created = True
+        except OSError as error:
+            if error.errno != errno.EEXIST:
+                raise
+            fd = os.open(path, flags, 0o644)
     except OSError as error:
         if error.errno in (errno.EACCES, errno.EROFS):
             # Another user may have created the file with restrictive
             # permissions; flock() works on a read-only fd too.
             try:
-                fd = os.open(path, os.O_RDONLY | _O_CLOEXEC | _O_NOFOLLOW)
+                fd = os.open(path, os.O_RDONLY | _O_CLOEXEC | _O_NOFOLLOW | _O_NONBLOCK)
             except OSError as fallback_error:
                 raise LockError(f"cannot open lock file {path}: {fallback_error.strerror}") from fallback_error
         else:
@@ -184,7 +194,7 @@ def _open_lock_file(path: str) -> int:
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
         raise LockError(f"lock path {path} is not a regular file")
-    if info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) != 0o644:
+    if created and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) != 0o644:
         try:
             os.fchmod(fd, 0o644)
         except OSError:
@@ -374,8 +384,8 @@ def _cmd_hold(args: argparse.Namespace) -> int:
     if path is None:
         return 2
     seconds = args.seconds
-    if seconds is not None and seconds < 0:
-        print("ui_lock: --seconds must be >= 0", file=sys.stderr)
+    if seconds is not None and (not math.isfinite(seconds) or seconds < 0):
+        print("ui_lock: --seconds must be a finite number >= 0", file=sys.stderr)
         return 2
 
     stop_signum: int | None = None
@@ -551,7 +561,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     status_parser = subparsers.add_parser(
         "status",
-        help="probe the token without taking it (exit 0 unlocked, 1 held, 2 error)",
+        help=(
+            "briefly probe the token; may cause one pause/resume on the launcher, do not poll tightly "
+            "(exit 0 unlocked, 1 held, 2 error)"
+        ),
         description=(
             "Probe the token nonblocking. Prints `unlocked PATH` and exits 0 when free; "
             "prints `locked PATH holder pid=PID|unknown` and exits 1 when held; exits 2 on error."

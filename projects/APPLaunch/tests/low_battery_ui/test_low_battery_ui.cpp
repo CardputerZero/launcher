@@ -1068,6 +1068,53 @@ static void test_external_handover_does_not_freeze_low_battery_shutdown()
     set_battery(80);
 }
 
+/* If suspending the backlight failed before deep sleep, a deep-sleep hand-over
+ * restores the working backlight instead of forcing 0 with no saved value. */
+static void test_external_handover_deep_sleep_failed_backlight_suspend()
+{
+    set_battery(80);
+    advance(3000);
+    assert(!visible());
+    reset_power_stage();
+    reset_backlight_counters(128);
+    screensaver_timeout = "0";
+    panel_sleep_time = "10";
+    fail_backlight_write = true;
+
+    enter_lockscreen();
+    assert(ui_screensaver_is_active() && s_lock.state() == LockscreenState::Locked);
+    assert(s_screen_off_backlight_raw < 0 && backlight_raw == 128);
+    hold_screen(10000);
+    ::timer_cb(s_timer);
+    assert(s_deep_asleep && lvgl_idle && panel_blanked == 1 && cpufreq_powersave == 1);
+    assert(backlight_raw == 128);
+
+    const int restores_before = backlight_restores;
+    ui_screensaver_external_handover_begin();
+    assert(s_handover.active && s_handover.deep_asleep && s_handover.backlight_raw == 128);
+    panel_blanked = 0;
+    cpufreq_powersave = 0;
+    status_led_suspended = 0;
+    backlight_raw = 200;
+    hold_screen(5000);
+    fail_backlight_write = false;
+
+    ui_screensaver_external_handover_end();
+    assert(!s_handover.active && s_deep_asleep && lvgl_idle);
+    assert(panel_blanked == 1 && cpufreq_powersave == 1);
+    assert(backlight_raw == 128 && backlight_restores == restores_before + 1);
+    assert(s_screen_off_backlight_raw < 0 && status_pause == 1 && status_led_suspended == 1);
+
+    key(KEY_ESC, KBD_KEY_PRESSED, true);
+    assert(!s_deep_asleep && !lvgl_idle && panel_blanked == 0);
+    assert(backlight_raw == 128);
+    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    key(KEY_ESC, KBD_KEY_RELEASED, true);
+    unlock_screensaver_from_pending_unlock();
+    assert(!ui_screensaver_is_active());
+    panel_sleep_time = "30";
+}
+
 /* The explicit external-app path (ui_screensaver_set_foreground) keeps its
  * semantics: clear the lock, restore the panel and restart the idle interval. */
 static void test_explicit_foreground_path_unchanged()
@@ -1585,6 +1632,7 @@ int main()
     test_external_handover_deep_sleep();
     test_external_handover_idempotence();
     test_external_handover_does_not_freeze_low_battery_shutdown();
+    test_external_handover_deep_sleep_failed_backlight_suspend();
     test_explicit_foreground_path_unchanged();
     test_external_handover_deinit_clears_snapshot();
     shutdown_warning();

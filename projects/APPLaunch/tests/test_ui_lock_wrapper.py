@@ -195,18 +195,24 @@ class UiLockWrapperTest(unittest.TestCase):
             finally:
                 os.umask(old_umask)
 
+            # Opening an existing file must not change its permissions.
+            existing_file = root / "existing.lock"
+            existing_file.write_text("", encoding="utf-8")
+            existing_file.chmod(0o600)
+            fd = module._open_lock_file(str(existing_file))
+            try:
+                self.assertEqual(os.fstat(fd).st_mode & 0o777, 0o600)
+            finally:
+                os.close(fd)
+
             # Root hold/run refuses a missing or empty --lock.
             with mock.patch.object(module.os, "geteuid", return_value=0):
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertIsNone(
-                        module._resolve_cli_lock_path(
-                            SimpleNamespace(lock=None), require_explicit_if_root=True
-                        )
+                        module._resolve_cli_lock_path(SimpleNamespace(lock=None), require_explicit_if_root=True)
                     )
                     self.assertIsNone(
-                        module._resolve_cli_lock_path(
-                            SimpleNamespace(lock=""), require_explicit_if_root=True
-                        )
+                        module._resolve_cli_lock_path(SimpleNamespace(lock=""), require_explicit_if_root=True)
                     )
 
     def test_status_free_locked_and_error(self):
@@ -244,6 +250,13 @@ class UiLockWrapperTest(unittest.TestCase):
             completed = run_wrapper(["status", "--lock", str(directory_path)])
             self.assertEqual(completed.returncode, 2)
             self.assertIn("ui_lock:", completed.stderr)
+
+            # A read-only FIFO must be rejected promptly instead of blocking in open().
+            fifo_path = Path(temporary_directory) / "fifo.lock"
+            os.mkfifo(fifo_path, 0o444)
+            completed = run_wrapper(["status", "--lock", str(fifo_path)], timeout=2.0)
+            self.assertEqual(completed.returncode, 2, completed)
+            self.assertIn("not a regular file", completed.stderr)
 
     def test_hold_prints_held_released_and_status_sees_holder(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -311,6 +324,12 @@ class UiLockWrapperTest(unittest.TestCase):
                     if holder.poll() is None:
                         holder.kill()
                         holder.wait(timeout=5)
+
+            # Non-finite or negative durations are rejected before taking the lock.
+            for bad_seconds in ("nan", "inf", "-inf", "-1"):
+                completed = run_wrapper(["hold", "--lock", str(lock_path), "--seconds", bad_seconds])
+                self.assertEqual(completed.returncode, 2, completed)
+                self.assertIn("--seconds", completed.stderr)
 
             # Timed hold returns by itself and leaves the token free.
             completed = run_wrapper(["hold", "--lock", str(lock_path), "--seconds", "0.2"])
@@ -559,9 +578,7 @@ class UiLockWrapperTest(unittest.TestCase):
                 ")\n"
                 f"open({str(pid_file)!r}, 'w', encoding='utf-8').write(str(child.pid))\n"
             )
-            completed = run_wrapper(
-                ["run", "--lock", str(lock_path), "--", sys.executable, "-c", background_code]
-            )
+            completed = run_wrapper(["run", "--lock", str(lock_path), "--", sys.executable, "-c", background_code])
             self.assertEqual(completed.returncode, 0, completed)
             background_pid = int(pid_file.read_text(encoding="utf-8"))
             try:
