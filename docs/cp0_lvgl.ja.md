@@ -47,7 +47,7 @@ void cp0_lvgl_wake();
 
 runner は 1 プロセスにつき成功する実行を 1 回だけ許可します。順序は `lv_init`、`after_lvgl_init`、`cp0_lvgl_init`、`after_resource_init`、`setup`、LVGL timer loop、`teardown`、サービス解放です。`setup` が false、例外、または display 作成失敗の場合は 1 を返します。`should_quit` が true になると終了し、`cp0_lvgl_wake()` は次の timer を待つ loop を起こします。
 
-フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります（デバイスでは `wake_on_keyboard_input` があればキーボードまたは `cp0_lvgl_wake()` まで無期限に待ちます（ただし `pause_retry_ms` が正の有界再試行間隔を返す場合、例えばゲートの wake 待機スレッド作成に失敗した場合はその間隔で再確認）。なければ 200 ms 後に再試行。SDL バックエンドは 100 ms 後に再試行。`wake_on_keyboard_input` が false のとき `pause_retry_ms` は使われず、デバイスでは常に 200 ms 後に再試行します。true のときは通常キーボードまたは `cp0_lvgl_wake()` まで無期限に待ち、`pause_retry_ms` が正の値を返す場合（例えば待機スレッドの作成失敗やロックファイルのオープン失敗で 1000 ms を返す場合）だけ有界の時間付き再試行に切り替えます）。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を保留します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです（APPLaunch の C2 ブロッキング flock 待機スレッドも含み、そのスレッドは APPLaunch の `main.cpp` で注入したコールバックから `cp0_lvgl_wake()` を呼びます。`cp0_lvgl_wake()` は semaphore を post するだけです）。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
+フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります。デバイスでは `wake_on_keyboard_input` が有効ならキーボードまたは `cp0_lvgl_wake()` まで待ちます。`pause_retry_ms` が正の値（例えば待機スレッドの作成失敗やロックファイルのオープン失敗で 1000 ms）を返す場合は、その時間だけ待ってから再試行します。`wake_on_keyboard_input` が false のときデバイスは `pause_retry_ms` を使わず常に 200 ms 後に再試行し、SDL バックエンドは常に 100 ms 後に再試行します。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を保留します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです（APPLaunch の C2 ブロッキング flock 待機スレッドも含み、そのスレッドは APPLaunch の `main.cpp` で注入したコールバックから `cp0_lvgl_wake()` を呼びます。`cp0_lvgl_wake()` は semaphore を post するだけです）。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
 
 runner の再描画 (C4): 初回フレームだけが runner の同期的な `lv_refr_now()` で、しかも runner が idle でない場合に限ります。pause からの復帰、idle 待機、`LV_NO_TIMER_READY` は `pending_full_repaint` を立てるだけにし、次のアクティブな反復で `request_full_repaint()`（`lv_obj_invalidate(lv_screen_active())` と `lv_timer_ready(lv_display_get_refr_timer())`）を呼んで、LVGL タイマー有効のまま `lv_timer_handler()` 内で画面全体を再描画します。idle 中やタイマー無効中に runner ループから同期的に描画してはいけません。この契約は `projects/APPLaunch/tests/test_runner_refresh_contract.py` で固定されています。
 
@@ -80,13 +80,15 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ```c
 void cp0_keyboard_set_external_handover(bool active);
+void cp0_keyboard_resume_from_handover(void);
 bool cp0_keyboard_take_discarded_shift(void);
 void cp0_keyboard_discard_pending_events(void);
 ```
 
 - `cp0_keyboard_set_external_handover(true)` は外部プログラムへページを引き渡すときに呼びます。ESC ウォッチドッグ状態をリセットし、引き継ぎ中および引き継ぎ前から押され続けている ESC のリピート・解放による更新を抑止します。`false` に戻しても runner がまだ `LVGL_RUN_FLAGE=1` を復元していない復帰直後の窓ではキーを抑止し続け、復帰後に新しく押した ESC は通常どおり更新されます。外部アプリを明示的に起動する経路では `false` のままにし、自動入力の ESC 状態更新を維持します。
+- `cp0_keyboard_resume_from_handover()` は runner が `LVGL_RUN_FLAGE=1` を復元した後に呼び、引き継ぎ後の抑止窓を終了します。これにより復帰後に新しいキーなしで明示的な外部アプリを起動しても、自動入力の ESC 状態が更新されます。呼ばない場合も、`LVGL_RUN_FLAGE=1` の状態で次にキーが push された時点で窓は終了します。
 - `cp0_keyboard_take_discarded_shift()` は一時停止・キュー消去で Shift の押下/解放を破棄した記録を読み取ってクリアします。`true` を返した場合、呼び出し側は固定 Shift 状態を消してください。
-- `cp0_keyboard_discard_pending_events()` はウィンドウ層に残ったキーボード/テキストイベントを破棄し、ウィンドウ終了・終了イベントは残します。SDL バックエンドでは LVGL キーパッド入力デバイスの押下状態もリセットし、解放が失われた後の最初の新しいキーが連打として扱われないようにします。
+- `cp0_keyboard_discard_pending_events()` はウィンドウ層に残ったキーボード/テキスト/マウスイベントを破棄し、ウィンドウ終了・終了イベントは残します。デバイスおよび SDL バックエンドでは LVGL キーパッド入力デバイスの押下状態もリセットし、解放が失われた後の最初の新しいキーが連打として扱われないようにします。
 
 ### ネットワークと Wi-Fi
 

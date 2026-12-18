@@ -528,6 +528,7 @@ void cp0_keyboard_set_external_handover(bool active)
     web_external_handover.store(active, std::memory_order_release);
     if (active) cp0_esc_state_reset();
 }
+void cp0_keyboard_resume_from_handover(void) {}
 bool cp0_keyboard_take_discarded_shift(void) { return false; }
 void cp0_keyboard_discard_pending_events(void) {}
 void *keyboard_read_thread(void *) { return nullptr; }

@@ -126,9 +126,39 @@ def test_page_ui_lock_wrapper_is_required_in_applaunch_package():
         sys.modules.pop(spec.name, None)
 
 
+def test_page_ui_lock_wrapper_is_absent_from_other_packages():
+    import importlib.util
+
+    packager_path = REPOSITORY_ROOT / "scripts/debian_packager.py"
+    spec = importlib.util.spec_from_file_location("applaunch_debian_packager_other", packager_path)
+    assert spec is not None and spec.loader is not None
+    packager = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = packager
+    try:
+        spec.loader.exec_module(packager)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            src_dir = root / "dist"
+            (src_dir / "bin").mkdir(parents=True)
+            (src_dir / "bin/ui_lock.py").write_text("# decoy\n", encoding="utf-8")
+            package_root = root / "package"
+            (package_root / "usr/share/OtherApp/bin").mkdir(parents=True)
+            config = packager.PackageConfig(
+                package_name="otherapp",
+                app_name="OtherApp",
+                bin_name="OtherApp",
+            )
+            copied = packager._copy_optional_binaries(src_dir, package_root, config)
+            assert "ui_lock.py" not in copied, copied
+            assert list(package_root.rglob("ui_lock.py")) == []
+    finally:
+        sys.modules.pop(spec.name, None)
+
+
 if __name__ == "__main__":
     test_release_aggregation_validates_preinstalled_desktop_identity()
     test_identity_verifier_accepts_matching_desktop_defaults()
     test_identity_verifier_rejects_desktop_drift()
     test_page_ui_lock_wrapper_is_installed_in_applaunch_package()
     test_page_ui_lock_wrapper_is_required_in_applaunch_package()
+    test_page_ui_lock_wrapper_is_absent_from_other_packages()

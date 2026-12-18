@@ -141,8 +141,11 @@ assert "void RegisterSystemSounds" in AUDIO_DEVICE
 # A release dropped during hand-over must not leave Shift stuck in the terminal,
 # while explicit modifier sequences still keep Shift state across PageUp/PageDown.
 RENDERER = (ROOT / "main/ui/page_app/ui_app_st_renderer.cpp").read_text()
-assert "STKeyEncoder::next_shift_state(" in RENDERER
-assert "cp0_keyboard_take_discarded_shift()" in RENDERER
+assert re.search(
+    r"shift_down_\s*=\s*STKeyEncoder::next_shift_state\(\s*shift_down_\s*,\s*"
+    r"cp0_keyboard_take_discarded_shift\(\)\s*,\s*key->key_code\s*,\s*key->key_state\s*\)\s*;",
+    RENDERER,
+), "terminal Shift state must consume cp0_keyboard_take_discarded_shift() in next_shift_state"
 
 # The panel is driven dark on entry and restored on every exit path, including
 # teardown and the object-delete callbacks.
@@ -248,6 +251,10 @@ for forbidden in (
 # status pause and black-panel timer, and freezes the screensaver timer.
 assert "cp0_keyboard_set_external_handover(true);" in handover_begin_code
 assert "cp0_keyboard_set_external_handover(false);" in handover_end_code
+launch_code = strip_comments(LAUNCH)
+assert launch_code.index("LVGL_RUN_FLAGE = 1;") < launch_code.index(
+    "cp0_keyboard_resume_from_handover();"
+)
 for token in (
     "s_model.active()",
     "s_lock.state()",

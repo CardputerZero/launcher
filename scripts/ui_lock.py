@@ -548,8 +548,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "  ui_lock.py run -- ./my_fullscreen_app --some-option\n"
             "\n"
             "Notes:\n"
-            "  Avoid keeping many ui_lock.py processes queued at the same time:\n"
-            "  each Python process uses roughly 14 MB RSS.\n"
+            "  Run one ui_lock.py wrapper per user at a time; each Python process\n"
+            "  uses roughly 14 MB RSS (10 concurrent wrappers are about 138 MB).\n"
             "  status takes a brief probe lock; do not poll it in a tight loop.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

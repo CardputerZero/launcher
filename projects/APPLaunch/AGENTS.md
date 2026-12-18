@@ -262,10 +262,15 @@ input group. It is called from the callback wired in `main/src/main.cpp`.
   ESC watchdog state and handover begin resets it; with the flag off (for
   example an explicit external app launch) dropped ESC keys still update the
   ESC state as before. A discarded Shift press/release clears the terminal's
-  sticky Shift state. On SDL, discarded key presses also swallow later repeat,
-  release and text events across the pause boundary while keeping window/quit
-  events. A key pressed during a deep-sleep takeover does not wake the panel;
-  after release the launcher stays in deep sleep until the next key press.
+  sticky Shift state. After the runner restores `LVGL_RUN_FLAGE=1` it calls
+  `cp0_keyboard_resume_from_handover()` (and `Launch::launch_Exec()` does the
+  same after its manual restore) so the restore-window ESC suppression ends
+  before any next key; device and SDL backends both reset the LVGL keyboard
+  input device state in `cp0_keyboard_discard_pending_events()`. On SDL,
+  discarded key presses also swallow later repeat, release, text and mouse
+  events across the pause boundary while keeping window/quit events. A key
+  pressed during a deep-sleep takeover does not wake the panel; after release
+  the launcher stays in deep sleep until the next key press.
 - `ui_screensaver_external_handover_end()` shifts every stored timestamp by the
   takeover duration (`ScreensaverModel::shift_timestamps`,
   `LockscreenStateModel::shift_timestamps`) so idle/lock/black-panel countdowns
@@ -323,6 +328,9 @@ launcher_ui_lock::instance().set_callback(
 launcher_ui_lock::instance().set_wake_callback([] { cp0_lvgl_wake(); });
 options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
 options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
+options.pause_retry_ms = []() -> std::uint32_t {
+    return launcher_ui_lock::instance().waiter_retry_required() ? 1000u : 0u;
+};
 ```
 
 `teardown` calls `launcher_ui_lock::instance().shutdown()` before

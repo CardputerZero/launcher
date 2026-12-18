@@ -23,6 +23,23 @@ int main()
     event.text.windowID = 1;
     event.text.text[0] = 'x';
     assert(SDL_PushEvent(&event) == 1);
+    event = SDL_Event{};
+    event.type = SDL_MOUSEMOTION;
+    event.motion.windowID = 1;
+    assert(SDL_PushEvent(&event) == 1);
+    event = SDL_Event{};
+    event.type = SDL_MOUSEBUTTONDOWN;
+    event.button.windowID = 1;
+    assert(SDL_PushEvent(&event) == 1);
+    event = SDL_Event{};
+    event.type = SDL_MOUSEBUTTONUP;
+    event.button.windowID = 1;
+    assert(SDL_PushEvent(&event) == 1);
+    event = SDL_Event{};
+    event.type = SDL_MOUSEWHEEL;
+    event.wheel.windowID = 1;
+    assert(SDL_PushEvent(&event) == 1);
+    event = SDL_Event{};
     event.type = SDL_WINDOWEVENT;
     event.window.windowID = 1;
     event.window.event = SDL_WINDOWEVENT_CLOSE;
@@ -70,12 +87,9 @@ int main()
     event.key.windowID = 1;
     event.key.keysym.scancode = SDL_SCANCODE_RETURN;
     assert(SDL_PushEvent(&event) == 1);
-    int leaked = 0;
     while (SDL_PollEvent(&event)) {
-        if (cp0_sdl_keyboard_event_discarded(&state, &event)) continue;
-        ++leaked;
+        assert(cp0_sdl_keyboard_event_discarded(&state, &event) == 1);
     }
-    assert(leaked == 0);
 
     event = SDL_Event{};
     event.type = SDL_KEYDOWN;

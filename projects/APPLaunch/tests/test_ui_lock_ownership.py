@@ -94,6 +94,7 @@ for path in RUNNER_FILES:
         )
 
 runner_header = read(RUNNER_FILES[1])
+assert "#include <cstdint>" in runner_header
 assert "update_gate" in runner_header
 assert "before_sleep" in runner_header
 assert "pause_retry_ms" in runner_header
@@ -103,6 +104,11 @@ assert (
 )
 runner_source = read(RUNNER_FILES[0])
 assert runner_source.count("cp0_keyboard_discard_pending_events();") >= 2
+device_keyboard_source = read(COMPONENT / "src/cp0/cp0_lvgl_keyboard.c")
+discard_start = device_keyboard_source.index("void cp0_keyboard_discard_pending_events(void)")
+discard_body = device_keyboard_source[discard_start:]
+discard_body = discard_body[: discard_body.index("}") + 1]
+assert "cp0_keyboard_reset_lvgl_input_state();" in discard_body
 # Comments must say the shared component implements no screen ownership/UI lock.
 assert "screen ownership" in runner_header.lower()
 assert "ui lock" in runner_header.lower()
@@ -328,7 +334,12 @@ assert "launcher_ui_lock::instance()" in MAIN
 assert ".set_callback(" in MAIN
 assert "options.update_gate" in MAIN
 assert "options.before_sleep" in MAIN
-assert "options.pause_retry_ms" in MAIN
+assert re.search(
+    r"options\.pause_retry_ms\s*=\s*\[\s*\]\s*\(\s*\)\s*->\s*std::uint32_t\s*\{\s*"
+    r"return\s+launcher_ui_lock::instance\(\)\.waiter_retry_required\(\)\s*\?\s*"
+    r"1000u\s*:\s*0u\s*;\s*\};",
+    MAIN,
+), "main.cpp pause_retry_ms must return 1000 ms only while waiter_retry_required()"
 assert "waiter_retry_required" in MAIN
 assert ".begin_frame()" in MAIN
 assert ".end_frame()" in MAIN

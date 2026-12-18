@@ -20,6 +20,13 @@ void test_keyboard_read(lv_indev_t *indev, lv_indev_data_t *data)
 #endif
 }
 
+#ifndef TEST_SDL_BACKEND
+void test_device_keyboard_discard_pending_events(void)
+{
+    cp0_keyboard_reset_lvgl_input_state();
+}
+#endif
+
 #ifdef TEST_SDL_BACKEND
 lv_indev_t *test_sdl_keyboard_indev_create(void)
 {

@@ -13,6 +13,9 @@ extern "C" void test_keyboard_read(lv_indev_t *, lv_indev_data_t *);
 #ifdef TEST_SDL_BACKEND
 extern "C" lv_indev_t *test_sdl_keyboard_indev_create(void);
 extern "C" void test_sdl_keyboard_indev_destroy(lv_indev_t *);
+#else
+extern "C" void cp0_keyboard_create_lvgl_input_devices(void);
+extern "C" void test_device_keyboard_discard_pending_events(void);
 #endif
 
 /* ui_screensaver.cpp announces the idle TAB hold through the shared launcher
@@ -558,6 +561,7 @@ static void test_screensaver_black_is_independent_of_backlight()
     assert(s_lock.state() == LockscreenState::PendingUnlock);
     assert(!s_panel.black && s_panel.y == AppPageRoot::kTopBarHeightPx);
     unlock_screensaver_from_pending_unlock();
+    assert(status_pause == 0 && !status_led_suspended && !status_led_hw_off);
 }
 
 /* Page UI lock hand-over (C3) helpers ------------------------------------- */
@@ -1229,6 +1233,7 @@ static void test_external_handover_deep_sleep_failed_backlight_suspend()
     key(KEY_ESC, KBD_KEY_RELEASED, true);
     unlock_screensaver_from_pending_unlock();
     assert(!ui_screensaver_is_active());
+    assert(status_pause == 0 && !status_led_suspended && !status_led_hw_off);
     panel_sleep_time = "30";
 }
 
@@ -1622,6 +1627,74 @@ static void test_sdl_keyboard_handover_first_key()
     lv_group_delete(group);
     lv_obj_delete(button);
 }
+#else
+static int device_key_press_events;
+static int device_key_click_events;
+
+static void count_device_key_events(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) ++device_key_press_events;
+    if (code == LV_EVENT_CLICKED) ++device_key_click_events;
+}
+
+static void test_device_keyboard_handover_first_key()
+{
+    cp0_keyboard_create_lvgl_input_devices();
+    lv_indev_t *indev = nullptr;
+    for (lv_indev_t *it = lv_indev_get_next(nullptr); it != nullptr;
+         it = lv_indev_get_next(it)) {
+        if (lv_indev_get_type(it) == LV_INDEV_TYPE_KEYPAD) {
+            indev = it;
+            break;
+        }
+    }
+    assert(indev != nullptr);
+
+    lv_obj_t *button = lv_button_create(lv_screen_active());
+    assert(button != nullptr);
+    lv_obj_add_event_cb(button, count_device_key_events, LV_EVENT_ALL, nullptr);
+    lv_group_t *group = lv_group_create();
+    assert(group != nullptr);
+    lv_group_add_obj(group, button);
+    lv_group_focus_obj(button);
+    lv_indev_set_group(indev, group);
+
+    cp0_keyboard_queue_clear();
+    device_key_press_events = 0;
+    device_key_click_events = 0;
+    key_item press{};
+    press.key_code = KEY_ENTER;
+    press.key_state = KBD_KEY_PRESSED;
+    press.builtin = true;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    lv_indev_read(indev);
+    assert(device_key_press_events == 1);
+
+    LVGL_RUN_FLAGE = 0;
+    cp0_keyboard_queue_clear();
+    test_device_keyboard_discard_pending_events();
+    LVGL_RUN_FLAGE = 1;
+    lv_indev_read(indev);
+    assert(device_key_click_events == 0);
+
+    key_item fresh{};
+    fresh.key_code = KEY_ENTER;
+    fresh.key_state = KBD_KEY_PRESSED;
+    fresh.builtin = true;
+    assert(cp0_keyboard_queue_push(&fresh) == 0);
+    lv_indev_read(indev);
+    assert(device_key_press_events == 2);
+    fresh.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&fresh) == 0);
+    lv_indev_read(indev);
+    assert(device_key_click_events == 1);
+
+    lv_indev_set_group(indev, nullptr);
+    lv_indev_delete(indev);
+    lv_group_delete(group);
+    lv_obj_delete(button);
+}
 #endif
 
 int main()
@@ -1835,6 +1908,8 @@ int main()
     cp0_keyboard_set_key_filter(nullptr);
 #ifdef TEST_SDL_BACKEND
     test_sdl_keyboard_handover_first_key();
+#else
+    test_device_keyboard_handover_first_key();
 #endif
     lv_display_delete(display);
     lv_deinit();

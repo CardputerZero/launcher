@@ -64,6 +64,9 @@ int main(void)
     launcher_ui_lock::instance().set_wake_callback([] { cp0_lvgl_wake(); });
     options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
     options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
+    options.pause_retry_ms = []() -> std::uint32_t {
+        return launcher_ui_lock::instance().waiter_retry_required() ? 1000u : 0u;
+    };
     return cp0_lvgl_run(std::move(options));
 }
 ```

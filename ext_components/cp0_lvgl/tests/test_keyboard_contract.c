@@ -219,6 +219,44 @@ int main(void)
     assert(!cp0_keyboard_queue_has_data());
     cp0_keyboard_queue_clear();
 
+    /* A held external key already delivered before discard_external must have
+     * its later release swallowed too. */
+    struct key_item delivered_ext_press = source;
+    delivered_ext_press.key_code = KEY_A;
+    delivered_ext_press.key_state = KBD_KEY_PRESSED;
+    delivered_ext_press.builtin = false;
+    struct key_item delivered_ext_release = delivered_ext_press;
+    delivered_ext_release.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&delivered_ext_press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_A && item->key_state == KBD_KEY_PRESSED &&
+           !item->builtin);
+    free(item);
+    cp0_keyboard_queue_discard_external();
+    assert(cp0_keyboard_queue_push(&delivered_ext_release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+
+    /* Discarding a queued external Shift release must still clear the
+     * terminal's sticky Shift state. */
+    (void)cp0_keyboard_take_discarded_shift();
+    struct key_item ext_shift_press = source;
+    ext_shift_press.key_code = KEY_LEFTSHIFT;
+    ext_shift_press.key_state = KBD_KEY_PRESSED;
+    ext_shift_press.builtin = false;
+    struct key_item ext_shift_release = ext_shift_press;
+    ext_shift_release.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&ext_shift_press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_LEFTSHIFT && item->key_state == KBD_KEY_PRESSED);
+    free(item);
+    assert(cp0_keyboard_queue_push(&ext_shift_release) == 0);
+    assert(cp0_keyboard_queue_has_data());
+    cp0_keyboard_queue_discard_external();
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_keyboard_take_discarded_shift());
+    assert(!cp0_keyboard_take_discarded_shift());
+    cp0_keyboard_queue_clear();
+
     /* More than 32 distinct keys in normal use must not exhaust the
      * discarded-press tracking. */
     for (uint32_t code = 2; code <= 70; ++code) {
@@ -350,6 +388,23 @@ int main(void)
     assert(item && item->key_code == KEY_ESC && item->key_state == KBD_KEY_RELEASED);
     free(item);
     assert(cp0_esc_state_read() == KBD_KEY_RELEASED);
+    cp0_keyboard_queue_clear();
+
+    /* After the runner actually resumes, an explicit external-app launch must
+     * still receive injected ESC even before any fresh key is pushed. */
+    cp0_esc_state_reset();
+    LVGL_RUN_FLAGE = 0;
+    cp0_keyboard_set_external_handover(true);
+    cp0_keyboard_set_external_handover(false);
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_resume_from_handover();
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_PRESSED);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_keyboard_queue_push(&release) == 0);
+    assert(cp0_esc_state_read() == KBD_KEY_RELEASED);
+    LVGL_RUN_FLAGE = 1;
     cp0_keyboard_queue_clear();
 
     struct key_item held_shift_press = source;

@@ -12,6 +12,7 @@
 #include "input_keys.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
+#include "lvgl/src/indev/lv_indev_private.h"
 #include "../../../../SDK/components/utilities/include/sample_log.h"
 
 #include <stdio.h>
@@ -143,6 +144,17 @@ void cp0_keyboard_dispatch_pending(void)
     lv_indev_t *indev = keypad_lifecycle.handle;
     if (indev && cp0_keyboard_queue_has_data())
         lv_indev_read(indev);
+}
+
+void cp0_keyboard_reset_lvgl_input_state(void)
+{
+    lv_indev_t *indev = keypad_lifecycle.handle;
+    if (!indev) return;
+    indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
+    indev->keypad.last_key = 0;
+    indev->state = LV_INDEV_STATE_RELEASED;
+    indev->pr_timestamp = 0;
+    indev->long_pr_sent = 0;
 }
 
 void cp0_keyboard_create_lvgl_input_devices(void)

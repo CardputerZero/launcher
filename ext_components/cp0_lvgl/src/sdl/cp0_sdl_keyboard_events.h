@@ -85,6 +85,8 @@ static inline void cp0_sdl_discard_pending_keyboard_events_with_state(
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_KEYDOWN, SDL_TEXTINPUT) > 0) {
         cp0_sdl_keyboard_note_discarded_event(state, &event);
     }
+    while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_MOUSEMOTION, SDL_MOUSEWHEEL) > 0) {
+    }
 }
 
 static inline void cp0_sdl_discard_pending_keyboard_events(void)

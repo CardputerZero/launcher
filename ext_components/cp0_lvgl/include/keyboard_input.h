@@ -76,6 +76,7 @@ cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void);
 /* Suppress global ESC watchdog state updates while an external page takeover
  * owns the screen; enabling it resets the pending ESC state. */
 void cp0_keyboard_set_external_handover(bool active);
+void cp0_keyboard_resume_from_handover(void);
 /* Consume a pending note that a Shift press/release was discarded while
  * input was paused or cleared. */
 bool cp0_keyboard_take_discarded_shift(void);

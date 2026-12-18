@@ -242,6 +242,14 @@ void cp0_keyboard_set_external_handover(bool active)
     pthread_mutex_unlock(&keyboard_mutex);
 }
 
+void cp0_keyboard_resume_from_handover(void)
+{
+    cp0_keyboard_queue_init();
+    pthread_mutex_lock(&keyboard_mutex);
+    handover_resume_pending = false;
+    pthread_mutex_unlock(&keyboard_mutex);
+}
+
 bool cp0_keyboard_take_discarded_shift(void)
 {
     cp0_keyboard_queue_init();

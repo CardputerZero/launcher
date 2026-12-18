@@ -415,15 +415,16 @@ void suspend_screen_off_backlight() noexcept
 void release_screen_off_backlight() noexcept
 {
     deep_sleep_exit();
-    if (s_screen_off_backlight_raw < 0) return;
-    /* Waking the panel comes first so the restored frame lands on a lit panel. */
-    const int raw = s_screen_off_backlight_raw;
-    /* Clear first so a throwing backend cannot latch the panel dark. */
-    s_screen_off_backlight_raw = -1;
-    s_black_since = 0;
-    try {
-        launcher_media_controls::restore_backlight(raw);
-    } catch (...) {
+    if (s_screen_off_backlight_raw >= 0) {
+        /* Waking the panel comes first so the restored frame lands on a lit panel. */
+        const int raw = s_screen_off_backlight_raw;
+        /* Clear first so a throwing backend cannot latch the panel dark. */
+        s_screen_off_backlight_raw = -1;
+        s_black_since = 0;
+        try {
+            launcher_media_controls::restore_backlight(raw);
+        } catch (...) {
+        }
     }
     (void)cp0_status_led_restore();
     cp0_status_pause_set(0);

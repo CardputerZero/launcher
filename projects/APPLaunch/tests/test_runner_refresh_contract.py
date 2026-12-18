@@ -73,6 +73,8 @@ for forbidden in ("lv_refr_now", "lv_obj_invalidate", "request_full_repaint", "l
 # Reopening a paused gate requests a deferred full repaint (no sync render).
 resume = braced_body(loop, "if (frame_paused)")
 assert "pending_full_repaint = true;" in resume
+assert "cp0_keyboard_resume_from_handover();" in resume
+assert resume.index("LVGL_RUN_FLAGE = 1;") < resume.index("cp0_keyboard_resume_from_handover();")
 for forbidden in ("lv_refr_now", "lv_obj_invalidate", "request_full_repaint"):
     assert forbidden not in resume, forbidden
 

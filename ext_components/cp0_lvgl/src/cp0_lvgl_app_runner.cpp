@@ -350,6 +350,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
                         keyboard_pending.store(false, std::memory_order_relaxed);
 #endif
                     LVGL_RUN_FLAGE = 1;
+                    cp0_keyboard_resume_from_handover();
                     pending_full_repaint = true;
                 }
             }

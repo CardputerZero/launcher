@@ -53,7 +53,7 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 #### 帧钩子（update_gate / before_sleep）
 
-`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，除非 `pause_retry_ms` 返回正数的有界重试间隔（例如门控的唤醒等待线程创建失败时），否则 200 ms 后重试；SDL 端 100 ms 后重试。`wake_on_keyboard_input` 关闭时不会使用 `pause_retry_ms`，设备端固定 200 ms 后重试；开启时正常阻塞等待键盘或 `cp0_lvgl_wake()`，只有 `pause_retry_ms` 返回正数（例如等待线程创建失败或锁文件持续打不开时返回 1000 ms）才改为定时重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并设置待整屏重绘标志。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁（包括其阻塞 `flock` 的 C2 唤醒等待线程；该线程通过 `main.cpp` 注入的回调调用 `cp0_lvgl_wake()`，`cp0_lvgl_wake()` 只 post semaphore），其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
+`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒。设备端在 `wake_on_keyboard_input` 开启时阻塞等待键盘或 `cp0_lvgl_wake()`；如果 `pause_retry_ms` 返回正数（例如等待线程创建失败或锁文件持续打不开时返回 1000 ms），则改为等待该毫秒数后重试。`wake_on_keyboard_input` 关闭时设备端固定 200 ms 后重试，不使用 `pause_retry_ms`；SDL 端固定 100 ms 后重试。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并设置待整屏重绘标志。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁（包括其阻塞 `flock` 的 C2 唤醒等待线程；该线程通过 `main.cpp` 注入的回调调用 `cp0_lvgl_wake()`，`cp0_lvgl_wake()` 只 post semaphore），其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
 
 runner 刷新（C4）：首帧是 runner 唯一一次同步 `lv_refr_now()`（且仅在 runner 非 idle 时执行）。暂停后恢复、idle 等待和 `LV_NO_TIMER_READY` 都只设置 `pending_full_repaint`；下一活跃轮次调用 `request_full_repaint()`，即 `lv_obj_invalidate(lv_screen_active())` 加 `lv_timer_ready(lv_display_get_refr_timer())`，使整屏重绘在 `lv_timer_handler()` 内、LVGL timer 启用时执行。不要在 runner 循环中于 idle 或 timer 禁用时同步渲染。（该契约由 `projects/APPLaunch/tests/test_runner_refresh_contract.py` 固定。）
 
@@ -98,13 +98,15 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ```c
 void cp0_keyboard_set_external_handover(bool active);
+void cp0_keyboard_resume_from_handover(void);
 bool cp0_keyboard_take_discarded_shift(void);
 void cp0_keyboard_discard_pending_events(void);
 ```
 
 - `cp0_keyboard_set_external_handover(true)` 在页面交给外部程序时调用：复位 ESC 看门狗状态，并抑制接管期间及接管前已按住 ESC 的重复/松开事件继续更新它；调用 `false` 后如果 runner 还没恢复 `LVGL_RUN_FLAGE=1`，恢复瞬间窗口内的按键仍被抑制，恢复后新按下的 ESC 仍照常更新。显式启动外部应用时保持 `false`，自动化注入的 ESC 状态继续生效。
+- `cp0_keyboard_resume_from_handover()` 在 runner 恢复 `LVGL_RUN_FLAGE=1` 后调用，结束接管后的恢复抑制窗口，使恢复后即使先启动显式外部应用且没有新按键到达，自动化注入的 ESC 状态也能更新。若未调用，恢复窗口内下一次在 `LVGL_RUN_FLAGE=1` 时推入的按键也会结束该窗口。
 - `cp0_keyboard_take_discarded_shift()` 读取并清除“暂停或清队列时丢弃了 Shift 按下/松开”的标志；返回 `true` 时调用方应清除终端的粘滞 Shift 状态。
-- `cp0_keyboard_discard_pending_events()` 丢弃平台窗口层排队的键盘/文本事件但保留窗口关闭/退出事件；SDL 后端同时清除 LVGL 键盘输入设备的按下状态，避免恢复后的第一次按键被当成持续按住。
+- `cp0_keyboard_discard_pending_events()` 丢弃平台窗口层排队的键盘/文本/鼠标事件但保留窗口关闭/退出事件；设备端和 SDL 后端同时清除 LVGL 键盘输入设备的按下状态，避免恢复后的第一次按键被当成持续按住。
 
 ### 网络和 Wi-Fi
 
