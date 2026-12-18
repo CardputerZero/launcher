@@ -79,8 +79,8 @@ INIT = SOURCE[
 assert "load_pin_config();\n    if (s_lock.pin_required()) enter_lockscreen_loaded();" in INIT
 assert "lockscreen_pin::record_valid" in SOURCE
 assert "SLOGW(\"[LOCK] ignoring the invalid lockscreen PIN config\")" in SOURCE
-assert "PIN: " in SOURCE
-assert "BS=Del ESC" in SOURCE
+assert 'hint = "Enter PIN: "' in SOURCE
+assert "BS=Del" not in SOURCE
 assert "Wrong PIN" in SOURCE
 assert "s_lock.pin_required()" in SOURCE
 assert "s_lock.pin_error()" in SOURCE
