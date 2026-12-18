@@ -7,6 +7,8 @@
 #include "cp0_keyboard_hotplug_policy.h"
 
 #include <assert.h>
+#include <stdio.h>
+#include <string.h>
 
 static int external_enable_calls;
 static int external_disable_calls;
@@ -133,6 +135,19 @@ int main(void)
            CP0_KEYBOARD_DEVICE_SLOT_DUPLICATE);
     assert(cp0_keyboard_device_slot_action(32, 32, true, false) ==
            CP0_KEYBOARD_DEVICE_SLOT_REPLACE);
+
+    char builtin_sysname[16] = "event5";
+    cp0_keyboard_builtin_sysname_after_add(builtin_sysname, sizeof(builtin_sysname), true, false);
+    assert(builtin_sysname[0] == '\0');
+    assert(!cp0_keyboard_udev_is_builtin("event5", "/sys/devices/usb/1-1/input/input9/event5",
+                                         builtin_sysname, "3f804000.i2c"));
+    assert(cp0_keyboard_udev_is_builtin("event7", "/sys/devices/platform/soc/3f804000.i2c/event7",
+                                        builtin_sysname, "3f804000.i2c"));
+    snprintf(builtin_sysname, sizeof(builtin_sysname), "event5");
+    cp0_keyboard_builtin_sysname_after_add(builtin_sysname, sizeof(builtin_sysname), true, true);
+    assert(strcmp(builtin_sysname, "event5") == 0);
+    cp0_keyboard_builtin_sysname_after_add(builtin_sysname, sizeof(builtin_sysname), false, false);
+    assert(strcmp(builtin_sysname, "event5") == 0);
 
     assert(cp0_keyboard_udev_is_builtin("event5", "/sys/devices/x/event5",
                                         "event5", "3f804000.i2c"));

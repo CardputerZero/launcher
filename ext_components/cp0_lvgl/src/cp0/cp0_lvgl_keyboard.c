@@ -794,9 +794,9 @@ static bool kbd_mark_tracked_builtin(struct kbd_ctx *kc, const char *path)
     return false;
 }
 
-static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *path,
-                                               const char *udev_syspath,
-                                               const char *udev_sysname, bool builtin)
+static enum kbd_add_result kbd_add_device_path_impl(struct kbd_ctx *kc, const char *path,
+                                                    const char *udev_syspath,
+                                                    const char *udev_sysname, bool builtin)
 {
     if (!kc || !kc->li || !path || path[0] == '\0') return KBD_ADD_FAILED;
 
@@ -865,6 +865,20 @@ static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *p
           builtin || is_builtin_tca8418_device(kc, dev) ? " [tca8418]" : "");
     fflush(stdout);
     return KBD_ADD_OK;
+}
+
+static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *path,
+                                               const char *udev_syspath,
+                                               const char *udev_sysname, bool builtin)
+{
+    const enum kbd_add_result result =
+        kbd_add_device_path_impl(kc, path, udev_syspath, udev_sysname, builtin);
+    if (kc) {
+        cp0_keyboard_builtin_sysname_after_add(
+            kc->builtin_sysname, sizeof(kc->builtin_sysname), builtin,
+            result == KBD_ADD_OK || result == KBD_ADD_DUPLICATE);
+    }
+    return result;
 }
 
 static void handle_kbd_add_result(struct kbd_ctx *kc, enum kbd_add_result result,

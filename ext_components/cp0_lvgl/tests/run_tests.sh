@@ -484,6 +484,17 @@ if [ "$(uname -s)" = "Linux" ]; then
         "$root/src/cp0/cp0_keyboard_keymap.c" \
         "$root/tests/test_keyboard_device_policy.c" -lxkbcommon -o "$binary"
     "$binary"
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+        -Wno-dangling-else -Wno-sign-compare \
+        -I"$root/tests/stubs" -I"$root/include" -I"$root/src" -I"$root/src/cp0" \
+        "$root/tests/test_keyboard_first_add_failure.c" \
+        "$root/src/cp0_keyboard_text.c" \
+        "$root/src/cp0_esc_state.c" \
+        "$root/src/cp0_keyboard_queue.c" \
+        "$root/src/cp0/cp0_keyboard_keymap.c" \
+        -lxkbcommon -pthread -o "$binary"
+    "$binary"
 fi
 
 keyboard_access_wrap=""
