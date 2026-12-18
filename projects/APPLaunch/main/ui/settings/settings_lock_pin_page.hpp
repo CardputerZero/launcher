@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include "cp0_enum_cast.h"
 #include "hal_lvgl_bsp.h"
 
 #include <cstdint>
@@ -43,6 +42,7 @@ private:
 
     void enter_text_input_mode();
     void restore_text_input_mode();
+    void restore_esc_home();
     void leave_page();
     void move_menu(int delta);
     void activate_menu();
@@ -66,6 +66,7 @@ private:
     cp0_keyboard_input_context_t previous_input_context_ = KBD_INPUT_CONTEXT_NAVIGATION;
     int previous_keypad_intercept_ = 0;
     bool keyboard_mode_saved_ = false;
+    bool esc_home_disabled_ = false;
     bool page_alive_ = true;
     bool destroying_ = false;
     bool back_requested_ = false;

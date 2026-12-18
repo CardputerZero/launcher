@@ -6,11 +6,13 @@
 
 #include "settings_lock_pin_page.hpp"
 
+#include "cp0_enum_cast.h"
 #include "cp0_lvgl_app.h"
 #include "input_keys.h"
 #include "sample_log.h"
 #include "settings_fonts.hpp"
 
+#include "../esc_hold_hint_controller.h"
 #include "../keyboard_text_input.hpp"
 #include "../model/lockscreen_pin.hpp"
 
@@ -40,6 +42,8 @@ struct ConfigWaitState {
 
 constexpr std::chrono::milliseconds kConfigReadTimeout{3000};
 constexpr std::chrono::milliseconds kConfigSaveTimeout{15000};
+constexpr std::chrono::milliseconds kLoadTaskTimeout{4000};
+constexpr std::chrono::milliseconds kSaveTaskTimeout{20000};
 
 ConfigCallResult config_call(const std::list<std::string> &arguments, std::chrono::milliseconds timeout)
 {
@@ -114,6 +118,7 @@ LvSettingLockPinPage::~LvSettingLockPinPage()
     }
     keyboard_root_ = nullptr;
     restore_text_input_mode();
+    restore_esc_home();
     cancel_async_tasks();
     if (ComponensObj) {
         lv_obj_delete(ComponensObj);
@@ -243,6 +248,13 @@ void LvSettingLockPinPage::restore_text_input_mode()
     cp0_keyboard_set_input_context(previous_input_context_);
     cp0_keyboard_set_lvgl_keypad_intercept(previous_keypad_intercept_);
     keyboard_mode_saved_ = false;
+}
+
+void LvSettingLockPinPage::restore_esc_home()
+{
+    if (!esc_home_disabled_) return;
+    esc_home_disabled_ = false;
+    esc_hold_hint_controller().set_return_home_enabled(true);
 }
 
 void LvSettingLockPinPage::leave_page()
@@ -427,7 +439,10 @@ void LvSettingLockPinPage::begin_load()
         model_.finish_load(false, {});
         render();
     };
-    if (!run_async_task(std::move(callbacks)) && pending_ && request_is_current(request_generation)) {
+    DComponens::LvglComponensBase::AsyncTaskOptions load_options;
+    load_options.timeout = kLoadTaskTimeout;
+    if (!run_async_task(std::move(callbacks), load_options) && pending_ &&
+        request_is_current(request_generation)) {
         pending_ = false;
         model_.finish_load(false, {});
         render();
@@ -440,6 +455,10 @@ void LvSettingLockPinPage::begin_save(const std::string &record)
     pending_ = true;
     ++generation_;
     const std::uint64_t request_generation = generation_;
+    if (!esc_home_disabled_) {
+        esc_hold_hint_controller().set_return_home_enabled(false);
+        esc_home_disabled_ = true;
+    }
     render();
 
     DComponens::LvglComponensBase::AsyncTaskCallbacks<LockPinWriteResult> callbacks;
@@ -449,6 +468,7 @@ void LvSettingLockPinPage::begin_save(const std::string &record)
                                 const LockPinWriteResult &result) {
         if (!request_is_current(request_generation)) return;
         pending_ = false;
+        restore_esc_home();
         model_.finish_save(result.ok);
         render();
     };
@@ -456,26 +476,30 @@ void LvSettingLockPinPage::begin_save(const std::string &record)
                                                         std::exception_ptr) {
         if (!request_is_current(request_generation)) return;
         pending_ = false;
+        restore_esc_home();
         model_.finish_save(false);
         render();
     };
     callbacks.on_timeout = [this, request_generation](DComponens::LvglComponensBase::AsyncTaskContext &) {
         if (!request_is_current(request_generation)) return;
         pending_ = false;
-        model_.finish_save(false);
+        restore_esc_home();
+        model_.finish_save_timeout();
         render();
     };
     callbacks.on_schedule_failed = [this, request_generation](DComponens::LvglComponensBase::AsyncTaskContext &) {
         if (!request_is_current(request_generation)) return;
         pending_ = false;
+        restore_esc_home();
         model_.finish_save(false);
         render();
     };
     DComponens::LvglComponensBase::AsyncTaskOptions save_options;
-    save_options.timeout = kConfigSaveTimeout;
+    save_options.timeout = kSaveTaskTimeout;
     if (!run_async_task(std::move(callbacks), save_options) && pending_ &&
         request_is_current(request_generation)) {
         pending_ = false;
+        restore_esc_home();
         model_.finish_save(false);
         render();
     }

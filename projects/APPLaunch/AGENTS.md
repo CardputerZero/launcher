@@ -284,9 +284,10 @@ key, or a lock transition clears the hold hint. Repeats must not restart the hol
 
 `model/lockscreen_state_model.hpp` owns the four states: full-screen black,
 visible wallpaper waiting for TAB, armed waiting for ENTER (or keypad ENTER), and
-PIN entry. Only a fresh press changes state. Any fresh press wakes black to the
-wallpaper; TAB then arms and ENTER confirms. ESC from a visible state returns to
-black; another key in the armed state returns to waiting for TAB. Press/repeat
+PIN entry. Only a fresh press changes state. While Lock PIN is off, any fresh
+press wakes black to the wallpaper; TAB then arms and ENTER confirms. ESC from a
+visible state returns to black; another key in the armed state returns to waiting
+for TAB. Press/repeat
 activity resets the 10-second visible-state timeout; release does not. All
 lock-state events and the 350 ms exit animation consume keys. Low-battery UI
 remains hidden until `ui_screensaver_is_active()` becomes false, including that
@@ -297,8 +298,9 @@ salted SHA-256 record format `v1$<32 hex salt>$<64 hex sha256>` stored under
 `lockscreen_pin` in `~/.config/cardputerzero/config.json`. The setting defaults
 to off; `ui_screensaver.cpp` reloads it when entering the lock and during
 `ui_screensaver_init()`, which immediately enters the lock when a valid PIN is
-configured. Empty or invalid records (or a failed read) mean off and are logged
-without printing the value. With a PIN enabled, the waking key is not part of the
+configured. Missing or empty records mean off silently; invalid non-empty records
+and failed reads mean off and are logged without printing the value. With a PIN
+enabled, the waking key is not part of the
 PIN; digits come from `text_input::key_text`, a complete six digits verifies
 automatically, a wrong PIN clears the draft and reports blocked/show-panel,
 BACKSPACE/DELETE removes a digit, ESC returns to black, TAB/ENTER cannot skip it,

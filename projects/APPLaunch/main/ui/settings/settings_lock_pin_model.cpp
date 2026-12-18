@@ -260,3 +260,15 @@ void LockPinSettingsModel::finish_save(bool ok)
     pending_save_record_.clear();
     clear_input_state();
 }
+
+void LockPinSettingsModel::finish_save_timeout()
+{
+    if (step_ != Step::Saving) return;
+    step_ = Step::Menu;
+    status_ = "Lock PIN save result unknown";
+    status_error_ = true;
+    purpose_ = Purpose::None;
+    pending_save_ = false;
+    pending_save_record_.clear();
+    clear_input_state();
+}

@@ -72,6 +72,11 @@ assert "void load_pin_config()" in SOURCE
 assert "s_lock.set_pin_record(" in SOURCE
 assert "void enter_lockscreen()\n{\n    load_pin_config();\n    enter_lockscreen_loaded();\n}" in SOURCE
 assert "if (s_lock.pin_required()) enter_lockscreen_loaded();" in SOURCE
+INIT = SOURCE[
+    SOURCE.index('extern "C" void ui_screensaver_init'):
+    SOURCE.index('extern "C" void ui_screensaver_deinit')
+]
+assert "load_pin_config();\n    if (s_lock.pin_required()) enter_lockscreen_loaded();" in INIT
 assert "lockscreen_pin::record_valid" in SOURCE
 assert "SLOGW(\"[LOCK] ignoring the invalid lockscreen PIN config\")" in SOURCE
 assert "Enter PIN: " in SOURCE
