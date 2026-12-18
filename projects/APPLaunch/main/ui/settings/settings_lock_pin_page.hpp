@@ -77,3 +77,4 @@ private:
 
 std::unique_ptr<DComponens::LvglComponensBase> settings_lock_pin_page_factory(
     lv_obj_t *parent, const NodeIter &page_node, std::function<void()> on_back);
+void settings_lock_pin_status_api(int cmd, void *data);

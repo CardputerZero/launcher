@@ -5,6 +5,7 @@
 #include "hal_lvgl_bsp.h"
 #include "input_keys.h"
 
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 
 decltype(cp0_signal_config_api) cp0_signal_config_api;
 decltype(cp0_signal_filesystem_api) cp0_signal_filesystem_api;
@@ -360,6 +362,30 @@ int main()
         page.reset();
         assert(esc_home_enabled);
         assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
+        config_record.clear();
+    }
+
+    {
+        config_record.clear();
+        get_fails = false;
+        bool flag = true;
+        settings_lock_pin_status_api(SettingApiReadFlag, &flag);
+        assert(!flag);
+        std::atomic_bool started{false};
+        SettingApiReadFlagTimeStartData timed = std::make_tuple(true, &started);
+        settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
+        assert(!std::get<0>(timed));
+        config_record = record_for("123456");
+        settings_lock_pin_status_api(SettingApiReadFlag, &flag);
+        assert(flag);
+        timed = std::make_tuple(false, &started);
+        settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
+        assert(std::get<0>(timed));
+        get_fails = true;
+        settings_lock_pin_status_api(SettingApiReadFlag, &flag);
+        assert(!flag);
+        get_fails = false;
+        settings_lock_pin_status_api(SettingApiActivate, nullptr);
         config_record.clear();
     }
 

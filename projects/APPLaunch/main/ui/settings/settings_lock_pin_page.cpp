@@ -576,3 +576,16 @@ std::unique_ptr<DComponens::LvglComponensBase> settings_lock_pin_page_factory(
 {
     return std::make_unique<LvSettingLockPinPage>(parent, page_node, std::move(on_back));
 }
+
+void settings_lock_pin_status_api(int cmd, void *data)
+{
+    if ((cmd == SettingApiReadFlag || cmd == SettingApiReadFlagTimeStart) && data) {
+        const LockPinReadResult result = read_lock_pin_config();
+        const bool enabled =
+            result.ok && !result.record.empty() && lockscreen_pin::record_valid(result.record);
+        if (cmd == SettingApiReadFlag)
+            *static_cast<bool *>(data) = enabled;
+        else
+            std::get<0>(*static_cast<SettingApiReadFlagTimeStartData *>(data)) = enabled;
+    }
+}

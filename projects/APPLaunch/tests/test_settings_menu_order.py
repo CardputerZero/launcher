@@ -64,6 +64,9 @@ def test_screen_keeps_lock_timeout_options():
         'SettingEntry{"Lock PIN", settings_lock_pin_page_factory, PageType::FullCustom}'
         in SETTINGS_PAGE
     )
+    assert "lock_pin->icon_enabled = true;" in SETTINGS_PAGE
+    assert "lock_pin->Componens_api.append(settings_lock_pin_status_api);" in SETTINGS_PAGE
+    assert "lock_pin->status_read_policy = SettingStatusReadPolicy::Direct;" in SETTINGS_PAGE
     timeouts = re.findall(
         r'append_child\(\s*dark_time,\s*SettingEntry\{"([^"]+)"', builder
     )
