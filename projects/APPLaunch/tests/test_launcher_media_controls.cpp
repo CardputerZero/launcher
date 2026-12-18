@@ -9,12 +9,15 @@
 #include "hal_lvgl_bsp.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <list>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,7 +31,28 @@ eventpp::CallbackList<void(std::list<std::string>, std::function<void(int, std::
 
 namespace {
 
-int sink_volume = 63;
+struct TestVolume
+{
+    TestVolume &operator=(int next)
+    {
+        value.store(next);
+        return *this;
+    }
+
+    operator int() const { return value.load(); }
+
+    std::atomic<int> value{63};
+};
+
+std::mutex audio_commands_mutex;
+std::mutex read_gate_mutex;
+std::condition_variable read_gate_cv;
+bool read_gate_enabled = false;
+bool read_entered      = false;
+bool read_release      = false;
+bool volume_read_failed = false;
+
+TestVolume sink_volume;
 int configured_volume = 80;
 int backlight_maximum = 255;
 int backlight_value = 102;
@@ -43,6 +67,7 @@ std::vector<std::string> audio_commands;
 
 std::size_t count_commands(const std::string &command)
 {
+    std::lock_guard<std::mutex> lock(audio_commands_mutex);
     return static_cast<std::size_t>(
         std::count(audio_commands.begin(), audio_commands.end(), command));
 }
@@ -74,7 +99,22 @@ int main()
            std::function<void(int, std::string)> callback) {
             assert(!arguments.empty());
             const std::string command = arguments.front();
-            audio_commands.push_back(command);
+            {
+                std::lock_guard<std::mutex> lock(audio_commands_mutex);
+                audio_commands.push_back(command);
+            }
+            if (command == "VolumeRead") {
+                if (volume_read_failed) {
+                    reply(callback, -1, "read failed");
+                    return;
+                }
+                std::unique_lock<std::mutex> lock(read_gate_mutex);
+                if (read_gate_enabled) {
+                    read_entered = true;
+                    read_gate_cv.notify_all();
+                    read_gate_cv.wait(lock, [] { return read_release; });
+                }
+            }
 
             if (command == "MuteRead") {
                 reply(callback, 0, sink_muted ? "1" : "0");
@@ -203,8 +243,168 @@ int main()
     sink_volume = 63;
     launcher_media_controls::start_volume_cache();
     assert(wait_for_cached_volume(63));
-    launcher_media_controls::stop_volume_cache();
     assert(launcher_media_controls::cached_volume() == 63);
+
+    // Returning home after an external app changes the mixer must refresh the
+    // cache. Without the refresh the next volume-down would step from 63.
+    sink_volume = 20;
+    launcher_media_controls::refresh_volume_cache();
+    assert(wait_for_cached_volume(20));
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 20);
+
+    assert(launcher_media_controls::adjust_volume(-10) == 10);
+    assert(sink_volume == 10);
+    assert(configured_volume == 10);
+    assert(launcher_media_controls::cached_volume() == 10);
+
+    // A second refresh while the first read is in flight must not join the
+    // worker; it coalesces and returns immediately.
+    launcher_media_controls::stop_volume_cache();
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = true;
+        read_entered      = false;
+        read_release      = false;
+    }
+    sink_volume = 20;
+    launcher_media_controls::start_volume_cache();
+    {
+        std::unique_lock<std::mutex> lock(read_gate_mutex);
+        assert(read_gate_cv.wait_for(lock, std::chrono::seconds(1), [] { return read_entered; }));
+    }
+    std::thread releaser([] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        {
+            std::lock_guard<std::mutex> lock(read_gate_mutex);
+            read_release = true;
+        }
+        read_gate_cv.notify_all();
+    });
+    const auto refresh_start = std::chrono::steady_clock::now();
+    launcher_media_controls::refresh_volume_cache();
+    const auto refresh_elapsed = std::chrono::steady_clock::now() - refresh_start;
+    releaser.join();
+    assert(refresh_elapsed < std::chrono::milliseconds(200));
+
+    assert(wait_for_cached_volume(20));
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = false;
+        read_release      = true;
+    }
+    read_gate_cv.notify_all();
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 20);
+
+    // A boosted mixer value above 100% must be clamped, not treated as a read
+    // failure; otherwise the refresh silently leaves the cache stale.
+    sink_volume = 120;
+    launcher_media_controls::start_volume_cache();
+    assert(wait_for_cached_volume(100));
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 100);
+
+    sink_muted = false;
+    assert(launcher_media_controls::adjust_volume(10) == 100);
+    assert(sink_volume == 100);
+    assert(configured_volume == 100);
+    assert(launcher_media_controls::cached_volume() == 100);
+
+    assert(launcher_media_controls::adjust_volume(-10) == 90);
+    assert(sink_volume == 90);
+    assert(configured_volume == 90);
+    assert(launcher_media_controls::cached_volume() == 90);
+
+    // A write during an in-flight read must not be overwritten by the stale
+    // snapshot the worker is about to publish.
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = true;
+        read_entered      = false;
+        read_release      = false;
+    }
+    sink_volume = 63;
+    const std::size_t stale_reads_before = count_commands("VolumeRead");
+    launcher_media_controls::start_volume_cache();
+    {
+        std::unique_lock<std::mutex> lock(read_gate_mutex);
+        assert(read_gate_cv.wait_for(lock, std::chrono::seconds(1), [] { return read_entered; }));
+    }
+    launcher_media_controls::update_cached_volume(50);
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = false;
+        read_release      = true;
+    }
+    read_gate_cv.notify_all();
+    const auto stale_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (count_commands("VolumeRead") < stale_reads_before + 2 &&
+           std::chrono::steady_clock::now() < stale_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 50);
+
+    // After stop_volume_cache(), a late refresh must not restart the reader.
+    {
+        const auto reads_before = count_commands("VolumeRead");
+        sink_volume = 40;
+        launcher_media_controls::refresh_volume_cache();
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        assert(count_commands("VolumeRead") == reads_before);
+        assert(launcher_media_controls::cached_volume() == 50);
+    }
+
+    // A failed read leaves the cache, mixer and saved config untouched.
+    launcher_media_controls::update_cached_volume(50);
+    sink_volume = 40;
+    const int configured_before_failed_read = configured_volume;
+    volume_read_failed = true;
+    launcher_media_controls::start_volume_cache();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    launcher_media_controls::stop_volume_cache();
+    volume_read_failed = false;
+    assert(launcher_media_controls::cached_volume() == 50);
+    assert(sink_volume == 40);
+    assert(configured_volume == configured_before_failed_read);
+
+    // A second start stops and replaces the first worker instead of assigning
+    // to a joinable std::thread.
+    launcher_media_controls::stop_volume_cache();
+    sink_volume = 63;
+    launcher_media_controls::start_volume_cache();
+    launcher_media_controls::start_volume_cache();
+    assert(wait_for_cached_volume(63));
+    launcher_media_controls::stop_volume_cache();
+
+    // A refresh requested during the first read must run another read after the
+    // first cycle settles, not be silently dropped.
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = true;
+        read_entered      = false;
+        read_release      = false;
+    }
+    sink_volume = 20;
+    launcher_media_controls::start_volume_cache();
+    {
+        std::unique_lock<std::mutex> lock(read_gate_mutex);
+        assert(read_gate_cv.wait_for(lock, std::chrono::seconds(1), [] { return read_entered; }));
+    }
+    launcher_media_controls::refresh_volume_cache();
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = false;
+        read_release      = true;
+    }
+    read_gate_cv.notify_all();
+    assert(wait_for_cached_volume(20));
+    sink_volume = 40;
+    assert(wait_for_cached_volume(40));
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 40);
 
     assert(launcher_media_controls::adjust_brightness(-10) == 30);
     assert(backlight_value == 76);

@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -26,7 +27,36 @@ LauncherMediaControlsModel model;
 /* Volume cached at launcher startup. Every successful write (and every
  * authoritative mixer read routed through update_cached_volume()) refreshes
  * it, so shortcuts and Settings render one value instead of racing the mixer. */
-std::atomic<int> g_cached_volume{-1};
+struct CachedVolume
+{
+    void store(int percent)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++generation;
+        value.store(LauncherMediaControlsModel::clamp_percent(percent));
+    }
+
+    int load() const { return value.load(); }
+
+    uint32_t current_generation() const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return generation;
+    }
+
+    void publish_if_current(int percent, uint32_t expected_generation)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (generation != expected_generation) return;
+        value.store(LauncherMediaControlsModel::clamp_percent(percent));
+    }
+
+    mutable std::mutex mutex;
+    uint32_t generation = 0;
+    std::atomic<int> value{-1};
+};
+
+CachedVolume g_cached_volume;
 
 constexpr int kStartupVolumeReadAttempts = 5;
 constexpr std::chrono::milliseconds kStartupVolumeReadInterval{400};
@@ -37,7 +67,8 @@ int read_mixer_volume()
     try {
         cp0_signal_audio_api({"VolumeRead"}, [&](int code, std::string data) {
             int parsed = 0;
-            if (code == 0 && LauncherMediaControlsModel::parse_percent(data, parsed)) volume = parsed;
+            if (code == 0 && LauncherMediaControlsModel::parse_int(data, parsed) && parsed >= 0)
+                volume = parsed;
         });
     } catch (...) {
         return -1;
@@ -74,13 +105,37 @@ public:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stop_ = false;
+            running_         = true;
+            refresh_pending_ = false;
+            enabled_         = true;
         }
-        worker_ = std::thread([this] {
-            try {
-                run();
-            } catch (...) {
-            }
-        });
+        try {
+            worker_ = std::thread([this] { worker_main(); });
+        } catch (...) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            running_ = false;
+            refresh_pending_ = false;
+        }
+    }
+
+    void refresh()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!enabled_) return;
+        if (running_) {
+            refresh_pending_ = true;
+            return;
+        }
+        if (worker_.joinable()) worker_.join();
+        stop_            = false;
+        running_         = true;
+        refresh_pending_ = false;
+        try {
+            worker_ = std::thread([this] { worker_main(); });
+        } catch (...) {
+            running_ = false;
+            refresh_pending_ = false;
+        }
     }
 
     void stop()
@@ -88,13 +143,31 @@ public:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             stop_ = true;
+            refresh_pending_ = false;
+            enabled_         = false;
         }
         wake_.notify_all();
         if (worker_.joinable())
             worker_.join();
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            running_         = false;
+            refresh_pending_ = false;
+        }
     }
 
 private:
+    void worker_main()
+    {
+        try {
+            run();
+        } catch (...) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            running_ = false;
+            refresh_pending_ = false;
+        }
+    }
+
     bool stop_requested()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -108,40 +181,57 @@ private:
         return stop_;
     }
 
-    void publish(int volume)
+    void publish(int volume, uint32_t generation)
     {
-        g_cached_volume.store(LauncherMediaControlsModel::clamp_percent(volume));
+        g_cached_volume.publish_if_current(volume, generation);
     }
 
     void run()
     {
-        int previous = -1;
-        int last_valid = -1;
-        for (int attempt = 0; attempt < kStartupVolumeReadAttempts; ++attempt) {
-            if (attempt > 0 && wait_for_next_attempt())
-                return;
-            if (stop_requested())
-                return;
+        for (;;) {
+            const uint32_t generation = g_cached_volume.current_generation();
+            bool published = false;
+            int previous   = -1;
+            int last_valid = -1;
+            for (int attempt = 0; attempt < kStartupVolumeReadAttempts; ++attempt) {
+                if (attempt > 0 && wait_for_next_attempt()) break;
+                if (stop_requested()) break;
 
-            const int volume = read_mixer_volume();
-            if (volume < 0) {
-                previous = -1;
+                const int volume = read_mixer_volume();
+                if (volume < 0) {
+                    previous = -1;
+                    continue;
+                }
+                last_valid = volume;
+                if (volume == previous) {
+                    publish(volume, generation);
+                    published = true;
+                    break;
+                }
+                previous = volume;
+            }
+            if (!published && last_valid >= 0 && !stop_requested()) publish(last_valid, generation);
+
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (stop_) {
+                running_ = false;
+                return;
+            }
+            if (refresh_pending_) {
+                refresh_pending_ = false;
                 continue;
             }
-            last_valid = volume;
-            if (volume == previous) {
-                publish(volume);
-                return;
-            }
-            previous = volume;
+            running_ = false;
+            return;
         }
-        if (last_valid >= 0 && !stop_requested())
-            publish(last_valid);
     }
 
     std::mutex mutex_;
     std::condition_variable wake_;
     bool stop_ = false;
+    bool running_         = false;
+    bool refresh_pending_ = false;
+    bool enabled_         = false;
     std::thread worker_;
 };
 
@@ -310,6 +400,15 @@ int cached_volume()
 void start_volume_cache()
 {
     g_startup_volume_cache.start();
+}
+
+void refresh_volume_cache()
+{
+#if defined(__EMSCRIPTEN__)
+    return;
+#else
+    g_startup_volume_cache.refresh();
+#endif
 }
 
 void stop_volume_cache()
