@@ -154,3 +154,14 @@ assert "scaling_governor" in PACKAGER
 assert "0664 root gpio" in PACKAGER
 assert "systemd-tmpfiles --create" in PACKAGER
 assert "TMPFILES_PATH = PurePosixPath(\"usr/lib/tmpfiles.d\")" in PACKAGER
+
+# Re-suspending an already suspended status LED must still write the hardware
+# nodes off; hand-over recovery relies on this idempotent behavior.
+_suspend_start = SETTINGS_DEVICE.index('extern "C" int cp0_status_led_suspend(void)')
+_suspend_open = SETTINGS_DEVICE.index("{", _suspend_start)
+_suspend_body, _ = brace_body(SETTINGS_DEVICE, _suspend_open)
+_suspend_write_none = _suspend_body.index('write_text_node(trigger_path.c_str(), "none")')
+assert "return 0" not in _suspend_body[:_suspend_write_none]
+assert _suspend_body.index("if (!was_suspended)") < _suspend_write_none
+assert _suspend_body.index('write_text_node(brightness_path.c_str(), "0")') > _suspend_write_none
+assert _suspend_body.index("g_status_led_suspended = true;") > _suspend_write_none

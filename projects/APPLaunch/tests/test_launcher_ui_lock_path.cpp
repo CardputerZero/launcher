@@ -35,6 +35,23 @@ using launcher_ui_lock::ScreenToken;
 
 namespace {
 
+#if defined(__linux__)
+static bool g_block_access;
+static std::string g_block_path_a;
+static std::string g_block_path_b;
+
+extern "C" int __real_access(const char *path, int mode);
+extern "C" int __wrap_access(const char *path, int mode)
+{
+    if (g_block_access && path != nullptr &&
+        (g_block_path_a == path || g_block_path_b == path)) {
+        errno = EACCES;
+        return -1;
+    }
+    return __real_access(path, mode);
+}
+#endif
+
 constexpr const char *kLockName = "M5CardputerZero-APPLaunch_fcntl.lock";
 
 std::string make_temp_dir()
@@ -226,20 +243,23 @@ void test_default_lock_path_is_not_cached(const std::string &first, const std::s
     assert(first_path != second_path);
 }
 
-void test_legacy_fallback_warning()
+void test_legacy_fallback_warning(const std::string &dir)
 {
     const std::string runtime = run_user_dir();
+#if defined(__linux__)
+    EnvGuard guard("XDG_RUNTIME_DIR");
+    set_env("XDG_RUNTIME_DIR", dir);
+    g_block_path_a = dir;
+    g_block_path_b = runtime;
+    g_block_access = true;
+#else
     if (writable_dir(runtime)) {
-        // This host has a systemd user runtime directory, so the legacy /tmp
-        // fallback is unreachable without changing the effective uid. The
-        // fallback logic is covered by scripts/ui_lock.py's injectable resolver
-        // test and by ownership contracts on the C++ warning text.
         std::printf("  runtime dir %s available: legacy fallback warning path not exercised here\n", runtime.c_str());
         return;
     }
-
     EnvGuard guard("XDG_RUNTIME_DIR");
     assert(unsetenv("XDG_RUNTIME_DIR") == 0);
+#endif
     const std::string legacy = std::string("/tmp/") + kLockName;
     std::string text;
     {
@@ -249,6 +269,9 @@ void test_legacy_fallback_warning()
         assert(launcher_ui_lock::default_lock_path() == legacy);
         text = capture.finish();
     }
+#if defined(__linux__)
+    g_block_access = false;
+#endif
     assert(count_occurrences(text, "[UI_LOCK]") == 1);
     assert(text.find("runtime dir unavailable") != std::string::npos);
     assert(text.find(legacy) != std::string::npos);
@@ -322,7 +345,7 @@ int main()
     // Run the legacy /tmp fallback check first: its one-time warning is
     // consumed by the first fallback in the process, and the invalid-XDG tests
     // below may also fall back on hosts without /run/user/<euid>.
-    test_legacy_fallback_warning();
+    test_legacy_fallback_warning(dir);
     test_xdg_runtime_dir(dir);
     test_invalid_xdg_falls_back_to_runtime_dir(dir);
     test_default_lock_path_is_not_cached(dir, second_dir);

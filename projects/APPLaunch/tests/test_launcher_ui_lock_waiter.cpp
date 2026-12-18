@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -1399,6 +1400,44 @@ void test_waiter_open_failure_backoff()
 #endif
 }
 
+void test_waiter_helper_cap()
+{
+    TempDir td;
+    Holder a(td.path);
+    assert(a.acquire_blocking());
+    PageUiLock lock(td.path, [](bool) {}, [] {});
+    assert(!lock.begin_frame());
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+
+    std::vector<std::unique_ptr<Holder>> holders;
+    std::string text;
+    {
+        CapturedStdout capture;
+        for (int i = 0; i < 5; ++i) {
+            assert(::unlink(td.path.c_str()) == 0);
+            auto holder = std::make_unique<Holder>(td.path);
+            assert(holder->acquire_blocking());
+            holders.push_back(std::move(holder));
+            assert(!lock.begin_frame());
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+        text = capture.finish();
+    }
+    std::size_t occurrences = 0;
+    std::size_t pos = 0;
+    const std::string needle = "[UI_LOCK] page UI lock wake helper limit reached";
+    while ((pos = text.find(needle, pos)) != std::string::npos) {
+        ++occurrences;
+        pos += needle.size();
+    }
+    assert(occurrences == 1);
+
+    for (auto it = holders.rbegin(); it != holders.rend(); ++it) (*it)->release();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    lock.shutdown();
+    a.release();
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -1408,6 +1447,7 @@ int main(int argc, char **argv)
     LatencyLog latencies;
     test_waiter_start_failure_recovers();
     test_waiter_open_failure_backoff();
+    test_waiter_helper_cap();
     test_no_wake_callback(argv[0]);
     test_observed_busy_release_wakes(latencies);
     test_set_wake_callback_enables_waiter();

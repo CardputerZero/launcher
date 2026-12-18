@@ -66,6 +66,10 @@ def test_shared_state_publishes_and_consumes_result_safely():
     assert "pending.load(" in publish
     assert "result_code_.store(code" in publish
     assert "result_ready_.store(true" in publish
+    code_store = publish.index("result_code_.store(code")
+    ready_store = publish.index("result_ready_.store(true")
+    assert code_store < ready_store
+    assert publish.index("std::memory_order_release", ready_store) > ready_store
 
     consume = normalized(function_body(HEADER, "bool consume_result(int &code) noexcept"))
     assert "result_ready_.exchange(false" in consume
