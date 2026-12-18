@@ -24,6 +24,8 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 WRAPPER = ROOT / "scripts/ui_lock.py"
@@ -181,6 +183,32 @@ class UiLockWrapperTest(unittest.TestCase):
             self.assertEqual(second, legacy)
             self.assertEqual(buffer.getvalue().count("[UI_LOCK]"), 1)
 
+            # An owner-created lock file is normalized to 0644 even under umask 077.
+            lock_file = root / "mode.lock"
+            old_umask = os.umask(0o077)
+            try:
+                fd = module._open_lock_file(str(lock_file))
+                try:
+                    self.assertEqual(os.fstat(fd).st_mode & 0o777, 0o644)
+                finally:
+                    os.close(fd)
+            finally:
+                os.umask(old_umask)
+
+            # Root hold/run refuses a missing or empty --lock.
+            with mock.patch.object(module.os, "geteuid", return_value=0):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertIsNone(
+                        module._resolve_cli_lock_path(
+                            SimpleNamespace(lock=None), require_explicit_if_root=True
+                        )
+                    )
+                    self.assertIsNone(
+                        module._resolve_cli_lock_path(
+                            SimpleNamespace(lock=""), require_explicit_if_root=True
+                        )
+                    )
+
     def test_status_free_locked_and_error(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             lock_path = Path(temporary_directory) / "screen.lock"
@@ -189,6 +217,11 @@ class UiLockWrapperTest(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed)
             self.assertIn("unlocked", completed.stdout)
             self.assertIn(str(lock_path), completed.stdout)
+
+            # Empty --lock is rejected instead of falling back to the default path.
+            completed = run_wrapper(["status", "--lock", ""])
+            self.assertEqual(completed.returncode, 2)
+            self.assertIn("--lock must not be empty", completed.stderr)
 
             # Missing parent directory: unusable lock path is a probe error.
             bad_path = Path(temporary_directory) / "missing" / "screen.lock"

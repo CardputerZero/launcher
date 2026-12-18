@@ -408,6 +408,17 @@ int capture_backlight_raw()
     return read_backlight_raw(maximum);
 }
 
+int working_backlight_raw()
+{
+    std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
+    const int maximum = backlight_max();
+    const int fallback_index = setup_values::brightness_step_index(
+        model.brightness_or(setup_values::kBrightnessMaxPercent));
+    const int fallback = setup_values::brightness_step_value(fallback_index, maximum);
+    const int saved = read_config_int(setup_values::kBrightnessConfigKey, fallback);
+    return saved > 0 ? std::min(saved, maximum) : fallback;
+}
+
 void restore_backlight_raw(int raw)
 {
     if (raw < 0) return;

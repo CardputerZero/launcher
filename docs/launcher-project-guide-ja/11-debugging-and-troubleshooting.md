@@ -395,7 +395,7 @@ lsof "$(python3 /usr/share/APPLaunch/bin/ui_lock.py path)"   # または fuser -
 
 チェックアウトでは `python3 scripts/ui_lock.py ...` に読み替えてください。`run` は親プロセスでトークンを保持し、SIGINT/SIGTERM/SIGHUP/SIGQUIT を子プロセスグループへ転送、最大 5 秒の猶予後に強制終了し、子が終了してからトークンを解放して子の終了ステータスまたは `128+signal` を返します。
 
-APPLaunch は毎フレーム一瞬トークンを持つため、`status` が `locked` かつ保持者 PID が APPLaunch 自身になることがありますが、これは launcher 自身で外部引き継ぎではありません。busy ログ/`status()` の保持者 PID は最初の busy 遷移時に記録され pause 中は固定です（idle 間隔なしの連鎖保持者は解放まで更新しません）。深睡/idle 中は unlocked です（C4 のデバイス連続試験でもラッパーの `status` で深睡中の空きを確認）。任意のファイル（POSIX レコードロックまたは `flock`）を調べる汎用診断には `CheckLock`（`cp0_lock_probe`、0 未ロック / >0 ロック済み（可能なら保持者 PID）/ -1 エラー）がありますが、UI ロック所有権のプリミティブではありません。C ラッパーは `holder_pid == NULL` を許可し、ネイティブ Windows SDL2 は -1、CMake エミュレーターの Win32/Web HAL stub のみ 0 を返します。`status` がエラーなら、ランタイムディレクトリ（`XDG_RUNTIME_DIR`、`/run/user/<uid>`）の存在・書き込み権限と、別ユーザー実行時に `--lock /run/user/<uid>/<name>` を渡したかを確認してください。
+APPLaunch は毎フレーム一瞬トークンを持つため、`status` が `locked` かつ保持者 PID が APPLaunch 自身になることがありますが、これは launcher 自身で外部引き継ぎではありません。busy ログ/`status()` の保持者 PID は最初の busy 遷移時に記録され pause 中は固定です（idle 間隔なしの連鎖保持者は解放まで更新しません）。深睡/idle 中は unlocked である想定です（この経路を変更したときは実機で確認してください）。`status` の探査は一瞬ロックを取るため、ランチャーの毎フレーム探査と重なると pause/resume が 1 回起きてログが残ることがあります。短い間隔で連続実行しないでください。任意のファイル（POSIX レコードロックまたは `flock`）を調べる汎用診断には `CheckLock`（`cp0_lock_probe`、0 未ロック / >0 ロック済み（可能なら保持者 PID）/ -1 エラー）がありますが、UI ロック所有権のプリミティブではありません。C ラッパーは `holder_pid == NULL` を許可し、ネイティブ Windows SDL2 は -1、CMake エミュレーターの Win32/Web HAL stub のみ 0 を返します。`status` がエラーなら、ランタイムディレクトリ（`XDG_RUNTIME_DIR`、`/run/user/<uid>`）の存在・書き込み権限と、別ユーザー実行時に `--lock /run/user/<uid>/<name>` を渡したかを確認してください。
 
 ## 7. ビルド失敗のトラブルシューティング
 

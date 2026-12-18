@@ -57,7 +57,7 @@ launcher/
 │   │   ├── *_config_defaults.mk  # 7 build profiles (see §4.1)
 │   │   ├── main/              #   main/{src,ui,ui/{animation,model,page_app,settings},include}/ + main/SConstruct
 │   │   ├── APPLaunch/         #   runtime resource tree (copied wholesale into dist/): bin share lib applications adb
-│   │   ├── tests/             #   57 .cpp test files + 27 Python source-contract tests + run_tests.sh (+ low_battery_ui/ runner)
+│   │   ├── tests/             #   57 .cpp test files + 28 Python tests (27 source contracts + wrapper behavior) + run_tests.sh (+ low_battery_ui/ runner)
 │   │   └── dist/ build/       #   artifacts (git-ignored, wholly replaced on every build)
 │   ├── ZClaw/                 # ZeroClaw chat/config frontend (SCons, 37 tests)
 │   ├── LaunchWizard/          # OOBE first-boot wizard (SCons for the GUI + CMake for pure-logic tests)
@@ -96,9 +96,9 @@ scons distclean && scons -j$(nproc)
 file dist/M5CardputerZero-APPLaunch            # expect ARM aarch64
 
 # 3. Run tests after changing code (CI unit-tests runs all three suites)
-sh projects/APPLaunch/tests/run_tests.sh          # 56 C++ + 27 Python contracts
+sh projects/APPLaunch/tests/run_tests.sh          # 56 C++ + 28 Python tests
 bash projects/APPLaunch/tests/low_battery_ui/run_tests.sh   # 1 LVGL UI .cpp (device + SDL backends)
-sh ext_components/cp0_lvgl/tests/run_tests.sh     # 85 C++ + 8 C
+sh ext_components/cp0_lvgl/tests/run_tests.sh     # 86 C++ + 8 C
 
 # 4. Build the .deb (**does not compile anything** — packages the existing dist/)
 python3 scripts/debian_packager.py
@@ -300,7 +300,7 @@ A third path hands the screen to a program APPLaunch did **not** start (SSH, sys
 - **Ownership**: the page UI lock is APPLaunch-only (namespace `launcher_ui_lock`: `ScreenToken`, `PageUiLock`, `instance()`, `default_lock_path()`). The `cp0_lvgl` runner only exposes the neutral `Cp0LvglRunOptions::update_gate` and `before_sleep` hooks; `main/src/main.cpp` wires them to `PageUiLock::begin_frame()` / `end_frame()`. Other programs built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld, LaunchWizard) never touch or use the UI lock; they simply run their own `cp0_lvgl_run()` / `cp0_lvgl_run_app()` loop. External writers and scripts should use `ui_lock.py` (stdlib Python, executable) rather than linking the C++ classes or hand-rolling shell redirections. In a repo checkout it is `scripts/ui_lock.py`; the APPLaunch `.deb` installs it as `/usr/share/APPLaunch/bin/ui_lock.py` (mode 0755, APPLaunch package only), so device commands are e.g. `python3 /usr/share/APPLaunch/bin/ui_lock.py status`.
 - **Protocol**: **whoever writes the framebuffer holds `flock(LOCK_EX)` on the token file for as long as it owns the screen**. The kernel drops the lock when the holder dies (exit, crash, `SIGKILL`, OOM), so writers need no cleanup protocol and the launcher never depends on `/proc` or pids for locking decisions.
   - `python3 scripts/ui_lock.py path` prints the resolved token path (same rules as `default_lock_path()`).
-  - `python3 scripts/ui_lock.py status` probes non-blocking: exit 0 prints `unlocked <path>`, exit 1 prints `locked <path> holder pid=<pid|unknown>`, exit 2 on error. A holder pid equal to APPLaunch is the launcher briefly holding the token around a frame, not an external takeover; in deep sleep/idle the token is free.
+  - `python3 scripts/ui_lock.py status` probes non-blocking: exit 0 prints `unlocked <path>`, exit 1 prints `locked <path> holder pid=<pid|unknown>`, exit 2 on error. A holder pid equal to APPLaunch is the launcher briefly holding the token around a frame, not an external takeover; in deep sleep/idle the token is free. The status probe briefly takes the lock: if it races a launcher frame probe, APPLaunch can pause/resume once and log it, so do not poll status tightly.
   - `python3 scripts/ui_lock.py hold [--seconds N]` holds until SIGINT/SIGTERM/SIGHUP/SIGQUIT (or N seconds) and prints `held <path> (pid=PID)` / `released <path>`.
   - `python3 scripts/ui_lock.py run -- ./my_fullscreen_app` holds the token in the parent while the child runs. It forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child process group, waits up to 5 s grace for it to exit, then kills it; it releases the token only after the child has exited, and returns the child's exit status or `128+signal` (127/126 on start errors). The lock fd is `O_CLOEXEC`, so background children never inherit it.
   - The wrapper opens `O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW` (read-only fallback on EACCES/EROFS), rejects non-regular files, uses a blocking `flock`, and after acquiring (and after any wait) compares `fstat(fd)` with `stat(path)`; a stale/replaced inode is unlocked and retried (bounded 16 attempts).
@@ -399,20 +399,20 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 
 | Scope | Command | Size (driven by that runner) | CI |
 | --- | --- | --- | --- |
-| APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 56 `.cpp` test sources + 27 Python contract tests | ✅ run |
+| APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 56 `.cpp` test sources + 28 Python tests | ✅ run |
 | APPLaunch (LVGL UI) | `bash projects/APPLaunch/tests/low_battery_ui/run_tests.sh` | 1 `.cpp` (device + SDL keyboard backend runs; needs an LVGL build; CI passes `LVGL_ROOT`) | ✅ run |
-| cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 85 `.cpp` + 8 `.c` test sources | ✅ run |
+| cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 86 `.cpp` + 8 `.c` test sources | ✅ run |
 | cp0_lvgl (Bluetooth, on-device) | `run_bluetooth_reset_test.sh`, `build_bluetooth_backend_smoke.sh` | 2 `.cpp` (need real hardware) | ❌ |
 | ZClaw | `sh projects/ZClaw/tests/run_tests.sh` | 37 | ❌ |
 | LaunchWizard | `cmake --preset dev && ctest --preset dev` | 10 | ❌ |
 | CardputerZero-Emulator | `cmake -S projects/CardputerZero-Emulator -B build/emulator -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON && cmake --build build/emulator && ctest --test-dir build/emulator --output-on-failure --no-tests=error` | 6 CTest cases | ✅ macOS/Linux (`emulator-build.yml`) |
 | Repo-root `tests/` | — | **empty directory, not an entry point** | — |
 
-The `APPLaunch` row counts files driven by `run_tests.sh`: 56 `.cpp` (including `low_battery_flow`, the four UI subdirectory tests and the source-contract compilations) plus all 27 `.py` tests. On-disk `projects/APPLaunch/tests/` holds 57 `.cpp` + 27 `.py`; only `low_battery_ui/test_low_battery_ui.cpp` is driven by its own runner. `ext_components/cp0_lvgl/tests/` holds 87 `.cpp` + 8 `.c`; `run_tests.sh` drives 85 `.cpp` + 8 `.c`, while the remaining two `.cpp` (`bluetooth_backend_smoke.cpp`, `test_bluetooth_reset.cpp`) are hardware-only. The CI `unit-tests` job runs all three suites (`run_tests.sh` for APPLaunch and cp0_lvgl, plus `bash low_battery_ui/run_tests.sh`). `low_battery_ui/run_tests.sh` is a bash script (`#!/usr/bin/env bash`, arrays and `[[`): run it with `bash` or directly, **not** `sh`; it honours `LVGL_ROOT`.
+The `APPLaunch` row counts files driven by `run_tests.sh`: 56 `.cpp` (including `low_battery_flow`, the four UI subdirectory tests and the source-contract compilations) plus all 28 `.py` tests (27 source contracts + the behavior `ui_lock.py` wrapper test). On-disk `projects/APPLaunch/tests/` holds 57 `.cpp` + 28 `.py`; only `low_battery_ui/test_low_battery_ui.cpp` is driven by its own runner. `ext_components/cp0_lvgl/tests/` holds 88 `.cpp` + 8 `.c`; `run_tests.sh` drives 86 `.cpp` + 8 `.c`, while the remaining two `.cpp` (`bluetooth_backend_smoke.cpp`, `test_bluetooth_reset.cpp`) are hardware-only. The CI `unit-tests` job runs all three suites (`run_tests.sh` for APPLaunch and cp0_lvgl, plus `bash low_battery_ui/run_tests.sh`). `low_battery_ui/run_tests.sh` is a bash script (`#!/usr/bin/env bash`, arrays and `[[`): run it with `bash` or directly, **not** `sh`; it honours `LVGL_ROOT`.
 
 Page UI lock / C2 / C3 / C4 coverage: `tests/test_ui_lock.cpp`, `tests/test_launcher_ui_lock.cpp`, `tests/test_launcher_ui_lock_waiter.cpp`, `tests/test_launcher_ui_lock_path.cpp` (C6 path resolution/recovery + C9 status; all C++ lock tests compiled with `-pthread`), `tests/test_ui_lock_ownership.py`, `tests/test_ui_lock_wrapper.py` (C7 wrapper: path/status/hold/run/CLOEXEC/inode replacement, plus termination-signal forwarding (SIGINT/SIGTERM/SIGHUP/SIGQUIT) with the token held until child exit, 8 cases), `tests/test_external_framebuffer_ownership.py`, `tests/test_runner_refresh_contract.py`, `tests/test_startup_sound_handoff_contract.py` (C4 P2 startup sound worker handoff), `tests/test_lockscreen_contract.py`, `tests/test_lockscreen_state_model.cpp`, `tests/test_screensaver_model.cpp`, `tests/test_launcher_media_controls.cpp`, and the LVGL `tests/low_battery_ui/test_low_battery_ui.cpp` C3 cases. C7 packaging coverage is `test_page_ui_lock_wrapper_is_installed_in_applaunch_package` in `tests/test_preinstalled_app_packaging.py` (APPLaunch `.deb` installs `/usr/share/APPLaunch/bin/ui_lock.py` mode 0755, APPLaunch package only). C8 probe/parser/lifecycle coverage is `ext_components/cp0_lvgl/tests/test_process_check_lock.cpp` (driven by the cp0_lvgl runner).
 
-**Key insight**: `projects/APPLaunch/tests/` contains **27 Python "source contract" tests** that `read_text()` the `.cpp`/`.h` sources directly and assert on **textual structure, call ordering, and specific strings**. Therefore:
+**Key insight**: `projects/APPLaunch/tests/` contains **27 Python "source contract" tests** plus the `ui_lock.py` behavior wrapper test (28 `.py` files total) that `read_text()` the `.cpp`/`.h` sources directly and assert on **textual structure, call ordering, and specific strings**. Therefore:
 
 - changing UI source code can break a test **without a single compile error**;
 - before refactoring, `grep projects/APPLaunch/tests/` for assertions covering the code you are about to touch;

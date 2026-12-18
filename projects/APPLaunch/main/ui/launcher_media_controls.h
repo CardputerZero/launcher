@@ -49,6 +49,10 @@ void restore_backlight(int raw);
  * hardware read and persisted-brightness fallback as suspend_backlight(),
  * without writing anything or touching the cached brightness model. */
 int capture_backlight_raw();
+/* Page UI lock hand-over: the launcher's own working raw backlight derived from
+ * the persisted brightness setting, independent of changes an external program
+ * made to the hardware before the takeover was observed. */
+int working_backlight_raw();
 /* Page UI lock hand-over: write a captured raw backlight value back.  Zero is
  * a valid target so a screen-off state can be re-asserted; negative values are
  * ignored.  Nothing is persisted and the cached brightness model is untouched. */

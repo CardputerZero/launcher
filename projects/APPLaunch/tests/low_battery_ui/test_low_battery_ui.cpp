@@ -43,6 +43,7 @@ static int previous_filter_calls;
 static int battery_reads;
 static int backlight_maximum = 255;
 static int backlight_raw = 128;
+static int brightness_config_raw = 128;
 static int backlight_suspends;
 static int backlight_restores;
 static bool fail_backlight_write;
@@ -139,11 +140,12 @@ static bool visible()
         !lv_obj_has_flag(launcher_battery_ui::overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void key(uint32_t code, int state, bool consumed)
+static void key(uint32_t code, int state, bool consumed, bool builtin = false)
 {
     key_item item{};
     item.key_code = code;
     item.key_state = state;
+    item.builtin = builtin;
     const int custom_before = custom_events;
     const int global_before = global_events;
     assert(cp0_keyboard_queue_push(&item) == 0);
@@ -673,7 +675,37 @@ static void test_external_handover_drops_stale_key_release()
     ui_screensaver_external_handover_end();
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     assert(!cp0_keyboard_queue_has_data());
+
+    // More than 32 codes and both builtin/external buckets must be swallowed.
+    ui_screensaver_external_handover_begin();
+    for (uint32_t code = 2; code <= 45; ++code) {
+        key(code, KBD_KEY_PRESSED, true, false);
+        key(code, KBD_KEY_PRESSED, true, true);
+    }
+    ui_screensaver_external_handover_end();
+    for (uint32_t code = 2; code <= 45; ++code) {
+        key(code, KBD_KEY_RELEASED, true, false);
+        key(code, KBD_KEY_RELEASED, true, true);
+    }
 }
+
+/* The hand-over snapshot must not mistake an external program's backlight
+ * change (made before the launcher observed the busy token) for the
+ * launcher's own working brightness. */
+static void test_external_handover_working_backlight()
+{
+    set_battery(80);
+    advance(3000);
+    assert(!ui_screensaver_is_active() && !s_model.active());
+    screensaver_timeout = "0";
+    backlight_raw = 200;
+    ui_screensaver_external_handover_begin();
+    assert(s_handover.active);
+    assert(s_handover.backlight_raw == 128);
+    ui_screensaver_external_handover_end();
+    assert(backlight_raw == 128);
+}
+
 
 /* Lock screen in each state (black, visible, armed): state, overlay and
  * remaining timeout survive a hand-over longer than the 10 s lock timeout. */
@@ -1347,7 +1379,14 @@ int main()
                                     std::function<void(int, std::string)> reply) {
         const std::string key =
             arguments.size() >= 2 ? *std::next(arguments.begin()) : std::string();
-        if (reply) reply(0, key == "panel_sleep_time" ? panel_sleep_time : screensaver_timeout);
+        if (reply) {
+            if (key == "panel_sleep_time")
+                reply(0, panel_sleep_time);
+            else if (key == "brightness")
+                reply(0, std::to_string(brightness_config_raw));
+            else
+                reply(0, screensaver_timeout);
+        }
     });
     cp0_signal_audio_api.append([](std::list<std::string>, std::function<void(int, std::string)> reply) {
         if (reply) reply(0, "");
@@ -1508,6 +1547,7 @@ int main()
     test_unlock_restarts_idle_timeout();
     test_screensaver_black_is_independent_of_backlight();
     test_external_handover_awake_unlocked();
+    test_external_handover_working_backlight();
     test_external_handover_drops_stale_key_release();
     test_external_handover_cancels_pending_hold();
     test_external_handover_lock_states();

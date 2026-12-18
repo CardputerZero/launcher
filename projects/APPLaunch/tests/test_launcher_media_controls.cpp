@@ -295,6 +295,8 @@ int main()
     assert(config_writes == writes_before_handover);
 
     backlight_value = 40;
+    assert(launcher_media_controls::capture_backlight_raw() == 40);
+    assert(launcher_media_controls::working_backlight_raw() == 178);
     launcher_media_controls::restore_backlight_raw(178);
     assert(backlight_value == 178);
     assert(configured_brightness == 178);

@@ -247,5 +247,32 @@ int main(void)
     assert(cp0_keyboard_queue_push(&late_release) == 0);
     assert(!cp0_keyboard_queue_has_data());
 
+    /* The same key code in the builtin and external buckets is independent. */
+    struct key_item bucket_ext_press = source;
+    bucket_ext_press.key_code = 75;
+    bucket_ext_press.key_state = KBD_KEY_PRESSED;
+    bucket_ext_press.builtin = false;
+    struct key_item bucket_builtin_press = bucket_ext_press;
+    bucket_builtin_press.builtin = true;
+    struct key_item bucket_ext_release = bucket_ext_press;
+    bucket_ext_release.key_state = KBD_KEY_RELEASED;
+    struct key_item bucket_builtin_release = bucket_builtin_press;
+    bucket_builtin_release.key_state = KBD_KEY_RELEASED;
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&bucket_ext_press) == 0);
+    LVGL_RUN_FLAGE = 1;
+    assert(cp0_keyboard_queue_push(&bucket_builtin_press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == 75 && item->key_state == KBD_KEY_PRESSED && item->builtin);
+    free(item);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_keyboard_queue_push(&bucket_ext_release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_keyboard_queue_push(&bucket_builtin_release) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == 75 && item->key_state == KBD_KEY_RELEASED && item->builtin);
+    free(item);
+    cp0_keyboard_queue_clear();
+
     return 0;
 }

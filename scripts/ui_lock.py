@@ -309,6 +309,9 @@ def _format_holder(path: str, pid: int | None) -> str:
 
 
 def _resolve_cli_lock_path(args: argparse.Namespace, *, require_explicit_if_root: bool = False) -> str | None:
+    if args.lock == "":
+        print("ui_lock: --lock must not be empty", file=sys.stderr)
+        return None
     if args.lock is None and os.geteuid() == 0:
         if require_explicit_if_root:
             print(
@@ -532,6 +535,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "  ui_lock.py status\n"
             "  ui_lock.py hold --seconds 5\n"
             "  ui_lock.py run -- ./my_fullscreen_app --some-option\n"
+            "\n"
+            "Notes:\n"
+            "  Avoid keeping many ui_lock.py processes queued at the same time:\n"
+            "  each Python process uses roughly 14 MB RSS.\n"
+            "  status takes a brief probe lock; do not poll it in a tight loop.\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

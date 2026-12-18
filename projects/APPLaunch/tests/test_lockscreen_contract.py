@@ -248,7 +248,7 @@ for token in (
     "s_screen_off_backlight_raw",
     "s_black_since",
     "cp0_status_pause_get()",
-    "capture_backlight_raw()",
+    "working_backlight_raw()",
     "lv_timer_pause(s_timer)",
     "hide_hold_hint()",
     "cancel_pending_hold()",
@@ -331,8 +331,10 @@ assert "ui_screensaver_set_foreground(1);" in LAUNCH
 # Raw backlight capture/restore helpers for the hand-over; restore_backlight()
 # keeps its non-zero-only contract.
 assert "int capture_backlight_raw();" in CONTROLS_HEADER
+assert "int working_backlight_raw();" in CONTROLS_HEADER
 assert "void restore_backlight_raw(int raw);" in CONTROLS_HEADER
 assert "int capture_backlight_raw()" in CONTROLS
+assert "int working_backlight_raw()" in CONTROLS
 assert "void restore_backlight_raw(int raw)" in CONTROLS
 assert "if (raw < 0) return;" in CONTROLS
 assert "write_backlight_raw(raw)" in CONTROLS

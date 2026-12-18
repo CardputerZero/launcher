@@ -927,7 +927,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
     snapshot.foreground = s_model.foreground();
     snapshot.deep_asleep = s_deep_asleep;
     snapshot.status_paused = cp0_status_pause_get() != 0;
-    snapshot.backlight_raw = launcher_media_controls::capture_backlight_raw();
+    snapshot.backlight_raw = launcher_media_controls::working_backlight_raw();
     snapshot.screen_off_backlight_raw = s_screen_off_backlight_raw;
     snapshot.black_since = s_black_since;
     snapshot.active = true;

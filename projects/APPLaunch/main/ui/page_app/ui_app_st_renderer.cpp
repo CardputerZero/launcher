@@ -313,6 +313,7 @@ void UISTPage::event_cb(lv_event_t *event)
         shift_down_ = key->key_state != KBD_KEY_RELEASED;
         return;
     }
+    if ((key->mods & KBD_MOD_SHIFT) == 0) shift_down_ = false;
     const bool help_key = key->key_code == KEY_HELP ||
                           key->key_code == KEY_F1 ||
                           (key->key_code == KEY_H && (key->mods & KBD_MOD_FN) != 0);
