@@ -294,7 +294,6 @@ int main()
     const int writes_before_handover = config_writes;
     backlight_value = 178;
     configured_brightness = 178;
-    assert(launcher_media_controls::capture_backlight_raw() == 178);
     assert(backlight_value == 178);
     assert(configured_brightness == 178);
     assert(config_writes == writes_before_handover);
@@ -303,12 +302,10 @@ int main()
     int hardware_raw = -1;
     assert(launcher_media_controls::try_capture_backlight_raw(&hardware_raw) && hardware_raw == 40);
     assert(!launcher_media_controls::try_capture_backlight_raw(nullptr));
-    assert(launcher_media_controls::capture_backlight_raw() == 40);
     assert(launcher_media_controls::working_backlight_raw() == 178);
     backlight_read_failed = true;
     hardware_raw = -2;
     assert(!launcher_media_controls::try_capture_backlight_raw(&hardware_raw) && hardware_raw == -2);
-    assert(launcher_media_controls::capture_backlight_raw() == 178);
     backlight_read_failed = false;
     launcher_media_controls::restore_backlight_raw(178);
     assert(backlight_value == 178);

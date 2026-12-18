@@ -407,13 +407,6 @@ void restore_backlight(int raw)
     (void)write_backlight_raw(raw);
 }
 
-int capture_backlight_raw()
-{
-    std::lock_guard<std::mutex> operation_lock(brightness_control::operation_mutex());
-    const int maximum = backlight_max();
-    return read_backlight_raw(maximum);
-}
-
 bool try_capture_backlight_raw(int *raw)
 {
     if (raw == nullptr) return false;

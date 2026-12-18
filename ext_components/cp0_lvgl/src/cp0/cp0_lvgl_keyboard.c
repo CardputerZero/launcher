@@ -79,6 +79,7 @@ void keyboard_resume(void) {
     atomic_store_explicit(&keyboard_paused_flag, false, memory_order_release);
     SLOGI("[KBD] keyboard_resume()");
 }
+void cp0_keyboard_discard_pending_events(void) {}
 #else
 void keyboard_pause(void) {
     atomic_store_explicit(&keyboard_paused_flag, true, memory_order_release);
@@ -86,6 +87,7 @@ void keyboard_pause(void) {
 void keyboard_resume(void) {
     atomic_store_explicit(&keyboard_paused_flag, false, memory_order_release);
 }
+void cp0_keyboard_discard_pending_events(void) {}
 #endif
 
 /* ============================================================

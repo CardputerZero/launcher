@@ -138,9 +138,11 @@ assert "int add_named(const std::vector<std::string> &names)" in PLAYER_HEADER
 assert 'command == "RegisterSystemSounds"' in CONTRACT
 assert "void RegisterSystemSounds" in AUDIO_DEVICE
 
-# A release dropped during hand-over must not leave Shift stuck in the terminal.
+# A release dropped during hand-over must not leave Shift stuck in the terminal,
+# while explicit modifier sequences still keep Shift state across PageUp/PageDown.
 RENDERER = (ROOT / "main/ui/page_app/ui_app_st_renderer.cpp").read_text()
-assert "if ((key->mods & KBD_MOD_SHIFT) == 0) shift_down_ = false;" in RENDERER
+assert "STKeyEncoder::next_shift_state(" in RENDERER
+assert "cp0_keyboard_take_discarded_shift()" in RENDERER
 
 # The panel is driven dark on entry and restored on every exit path, including
 # teardown and the object-delete callbacks.
@@ -337,11 +339,9 @@ assert "ui_screensaver_set_foreground(1);" in LAUNCH
 
 # Raw backlight capture/restore helpers for the hand-over; restore_backlight()
 # keeps its non-zero-only contract.
-assert "int capture_backlight_raw();" in CONTROLS_HEADER
 assert "bool try_capture_backlight_raw(int *raw);" in CONTROLS_HEADER
 assert "int working_backlight_raw();" in CONTROLS_HEADER
 assert "void restore_backlight_raw(int raw);" in CONTROLS_HEADER
-assert "int capture_backlight_raw()" in CONTROLS
 assert "bool try_capture_backlight_raw(int *raw)" in CONTROLS
 assert "int working_backlight_raw()" in CONTROLS
 assert "void restore_backlight_raw(int raw)" in CONTROLS

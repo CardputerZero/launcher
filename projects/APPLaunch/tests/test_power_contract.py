@@ -130,7 +130,11 @@ else:
         RUNNER, "if (options.wake_on_keyboard_input) {\n                        keyboard_pending.store(false,"
     )
 assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_body)
-assert not re.search(r"\bwait_for_lvgl\([^)]", paused_body)
+assert re.search(
+    r"if\s*\(\s*retry_ms\s*>\s*0\s*\)\s*wait_for_lvgl\(\s*retry_ms\s*\)\s*;\s*"
+    r"else\s*wait_for_lvgl\(\s*\)\s*;",
+    paused_body,
+)
 paused_else = re.match(r"\s*else\s*\{", pause_scope[paused_end + 1 :])
 assert paused_else
 paused_else_open = paused_end + 1 + paused_else.end() - 1

@@ -10,7 +10,7 @@
 // The default lock path moves out of /tmp: $XDG_RUNTIME_DIR/<name> when it is
 // an absolute writable directory, else /run/user/<euid>/<name> when writable,
 // else the legacy /tmp/<name> with a one-time [UI_LOCK] warning. default_lock_path()
-// reads the environment on every call (no caching); PageUiLock::instance()
+// reads the environment on every call (no caching); launcher_ui_lock::instance()
 // resolves it once at first use. This test never relies on instance() caching
 // across environment changes: it tests default_lock_path() directly and only
 // calls instance() once at the end.

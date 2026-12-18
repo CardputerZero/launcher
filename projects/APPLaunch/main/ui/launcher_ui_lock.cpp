@@ -240,6 +240,7 @@ struct WaiterControl {
     bool waiter_paused = false;
     bool shutdown = false;
     bool worker_started = false;
+    bool retry_required = false;
 
     // Persistent worker: watches one target at a time; queued targets are only
     // added while the worker is idle.
@@ -407,6 +408,19 @@ void helper_main(std::shared_ptr<WaiterControl> ctl, Target target)
 }
 
 } // namespace
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+bool start_detached_thread(std::function<void()> entry)
+{
+    try {
+        std::thread(std::move(entry)).detach();
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 
 } // namespace detail
 
@@ -585,31 +599,50 @@ void PageUiLock::arm_waiter_if_needed()
         // Without a wake callback no thread may consume a wake: keep the old
         // thread-free behavior (tests, demo, emulator).
         control->waiter_paused = false;
+        control->retry_required = false;
         return;
     }
     control->waiter_paused = true;
 
     // Already covered by the worker (in flight or queued) or a helper?
-    if (control->in_flight && detail::same_target(control->in_flight_target, target)) return;
-    for (const auto &pending : control->pending)
-        if (detail::same_target(pending, target)) return;
-    for (const auto &helper : control->helpers)
-        if (detail::same_target(helper, target)) return;
+    if (control->in_flight && detail::same_target(control->in_flight_target, target)) {
+        control->retry_required = false;
+        return;
+    }
+    for (const auto &pending : control->pending) {
+        if (detail::same_target(pending, target)) {
+            control->retry_required = false;
+            return;
+        }
+    }
+    for (const auto &helper : control->helpers) {
+        if (detail::same_target(helper, target)) {
+            control->retry_required = false;
+            return;
+        }
+    }
 
     // The worker is idle: hand it the current inode observation.
     if (!control->in_flight && control->pending.empty()) {
         control->pending.push_back(target);
         if (!control->worker_started) {
             control->worker_started = true;
+            bool started = false;
             try {
-                std::thread([control] { detail::worker_main(control); }).detach();
+                started = detail::start_detached_thread([control] { detail::worker_main(control); });
             } catch (...) {
+                started = false;
+            }
+            if (!started) {
                 control->worker_started = false;
                 control->pending.pop_back();
-                std::fprintf(stderr, "[UI_LOCK] cannot start the page UI lock wake waiter thread\n");
+                if (!control->retry_required)
+                    std::fprintf(stderr, "[UI_LOCK] cannot start the page UI lock wake waiter thread\n");
+                control->retry_required = true;
                 return;
             }
         }
+        control->retry_required = false;
         control->cv.notify_all();
         return;
     }
@@ -622,30 +655,54 @@ void PageUiLock::arm_waiter_if_needed()
             control->helper_cap_logged = true;
             std::fprintf(stderr, "[UI_LOCK] page UI lock wake helper limit reached; keeping existing watchers\n");
         }
+        control->retry_required = false;
         return;
     }
     control->helpers.push_back(target);
+    bool started = false;
     try {
-        std::thread([control, target] { detail::helper_main(control, target); }).detach();
+        started = detail::start_detached_thread(
+            [control, target] { detail::helper_main(control, target); });
     } catch (...) {
+        started = false;
+    }
+    if (started) {
+        control->retry_required = false;
+    } else {
         control->helpers.pop_back();
-        std::fprintf(stderr, "[UI_LOCK] cannot start the page UI lock wake helper thread\n");
+        if (!control->retry_required)
+            std::fprintf(stderr, "[UI_LOCK] cannot start the page UI lock wake helper thread\n");
+        control->retry_required = true;
     }
 #else
 #endif
 }
 
-void PageUiLock::disarm_waiters()
+bool PageUiLock::waiter_retry_required() const
+{
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    if (!waiters_) return false;
+    std::lock_guard<std::mutex> lk(waiters_->mu);
+    return waiters_->retry_required && !waiters_->shutdown;
+#else
+    return false;
+#endif
+}
+
+void PageUiLock::disarm_waiters(bool clear_retry)
 {
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     if (!waiters_) return;
     std::lock_guard<std::mutex> lk(waiters_->mu);
     waiters_->waiter_paused = false;
+    if (clear_retry) waiters_->retry_required = false;
     // Unstarted requests are cancelled: they were armed for a pause that is
     // already over. Waiters already blocked in flock() cannot be interrupted;
     // they see waiter_paused == false after acquiring and release silently.
     waiters_->pending.clear();
     waiters_->cv.notify_all();
+#else
+    (void)clear_retry;
 #endif
 }
 
@@ -655,6 +712,7 @@ void PageUiLock::shutdown_waiters()
     if (!waiters_) return;
     std::lock_guard<std::mutex> lk(waiters_->mu);
     waiters_->waiter_paused = false;
+    waiters_->retry_required = false;
     waiters_->shutdown = true;
     waiters_->pending.clear();
     // Clearing the callback under the mutex guarantees it cannot run after
@@ -678,7 +736,7 @@ bool PageUiLock::begin_frame()
     // resuming; one that blocks on a still-held lock sees waiter_paused after
     // acquiring. If the token is still busy below, arm_waiter_if_needed()
     // re-arms it on every busy observation (holder chains).
-    if (paused_) disarm_waiters();
+    if (paused_) disarm_waiters(false);
 
     const Acquire acquired = token_.try_acquire();
     if (acquired == Acquire::busy) {

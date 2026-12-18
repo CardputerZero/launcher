@@ -10,6 +10,7 @@
 #include "cp0_lvgl_app.h"
 #include "cp0_lvgl_app_runner.hpp"
 #include "cp0_enum_cast.h"
+#include "cp0_esc_state.h"
 #include "cp0_status_pause.h"
 #include "hal_lvgl_bsp.h"
 #include "keyboard_input.h"
@@ -919,6 +920,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
      * unexpectedly. Hide the toast while the model still owns it, then cancel. */
     hide_hold_hint();
     s_model.cancel_pending_hold();
+    cp0_esc_state_reset();
 
     ExternalHandoverSnapshot snapshot;
     snapshot.start_tick = lv_tick_get();
@@ -986,7 +988,9 @@ extern "C" void ui_screensaver_external_handover_end(void)
         lv_timer_enable(false);
     } else {
         try {
-            if (cp0_cpufreq_powersave_set(0) != 0)
+            bool cpufreq_ok = cp0_cpufreq_powersave_set(0) == 0;
+            if (cpufreq_ok && cp0_cpufreq_wake_reset() < 0) cpufreq_ok = false;
+            if (!cpufreq_ok)
                 SLOGW("[POWER] cpufreq powersave restore failed after hand-over");
             if (cp0_panel_fb_blank(0) != 0)
                 SLOGW("[POWER] panel unblank failed after hand-over");

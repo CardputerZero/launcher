@@ -254,9 +254,11 @@ input group. It is called from the callback wired in `main/src/main.cpp`.
   the lock flow or the page underneath. `cp0_keyboard_queue_push()` also
   remembers presses dropped while `LVGL_RUN_FLAGE == 0` (and keys still held when
   the queue is cleared) and swallows the matching release after resume, so a
-  key pressed during the takeover cannot launch the selected app on release. A
-  key pressed during a deep-sleep takeover does not wake the panel; after
-  release the launcher stays in deep sleep until the next key press.
+  key pressed during the takeover cannot launch the selected app on release.
+  Dropped keys do not update the global ESC watchdog state and handover begin
+  resets it; a discarded Shift press/release clears the terminal's sticky Shift
+  state. A key pressed during a deep-sleep takeover does not wake the panel;
+  after release the launcher stays in deep sleep until the next key press.
 - `ui_screensaver_external_handover_end()` shifts every stored timestamp by the
   takeover duration (`ScreensaverModel::shift_timestamps`,
   `LockscreenStateModel::shift_timestamps`) so idle/lock/black-panel countdowns
@@ -345,6 +347,11 @@ only then calls the wake callback; `main.cpp` wires that callback to
   code sits behind the POSIX guard.
 - The wake callback runs on the waiter thread and must not touch LVGL directly
   (`cp0_lvgl_wake()` only posts the semaphore).
+- If creating the waiter/helper thread fails while paused,
+  `PageUiLock::waiter_retry_required()` drives `Cp0LvglRunOptions::pause_retry_ms`
+  (1000 ms in `main.cpp`) so the device runner re-checks the gate and retries
+  waiter creation (logged once until a start succeeds); the normal path still
+  blocks with no polling.
 - `shutdown()` disarms, clears the callback under the waiter mutex and returns
   without waiting for blocked threads; blocked `flock()` calls exit silently when
   the holder releases. No callback runs after `shutdown()` returns.

@@ -123,7 +123,7 @@ inline constexpr const char *kDefaultLockFileName = "M5CardputerZero-APPLaunch_f
 //
 // The environment is read on every call and the result is not cached, so
 // tests and diagnostics observe the current runtime directory; the process-wide
-// PageUiLock::instance() resolves it once at first use.
+// launcher_ui_lock::instance() resolves it once at first use.
 std::string default_lock_path();
 
 enum class Acquire
@@ -258,11 +258,15 @@ public:
     bool owns() const { return token_.owns(); }
     const std::string &path() const { return token_.path(); }
     Status status() const;
+    // True after creating a waiter thread failed while the gate is paused; the
+    // runner should use a bounded wait and re-check the gate so a release is
+    // still observed once thread creation becomes possible again.
+    bool waiter_retry_required() const;
 
 private:
     void notify(bool locked);
     void arm_waiter_if_needed();
-    void disarm_waiters();
+    void disarm_waiters(bool clear_retry = true);
     void shutdown_waiters();
 
     ScreenToken token_;

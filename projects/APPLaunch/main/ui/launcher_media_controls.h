@@ -45,13 +45,8 @@ bool restore_startup_backlight();
 int suspend_backlight();
 void restore_backlight(int raw);
 
-/* Page UI lock hand-over: read the current raw backlight using the same
- * hardware read and persisted-brightness fallback as suspend_backlight(),
- * without writing anything or touching the cached brightness model. */
-int capture_backlight_raw();
 /* Page UI lock hand-over: read only the hardware backlight. Returns false and
- * leaves *raw untouched when the hardware read fails, so callers can tell a
- * real reading apart from capture_backlight_raw()'s persisted fallback. */
+ * leaves *raw untouched when the hardware read fails. */
 bool try_capture_backlight_raw(int *raw);
 /* Page UI lock hand-over: the launcher's own working raw backlight derived from
  * the persisted brightness setting, independent of changes an external program

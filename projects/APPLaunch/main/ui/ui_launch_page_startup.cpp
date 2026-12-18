@@ -126,6 +126,11 @@ void UILaunchPage::play_startup_sound_with_retry()
             delete context;
         }
     }
+    if (!startup_sound_timer_) {
+        SLOGW("[STARTUP] failed to create startup sound retry timer");
+        state->pending.store(false);
+        return;
+    }
 
     std::weak_ptr<StartupSoundAsyncState> weak_state = state;
     try {

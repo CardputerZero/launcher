@@ -96,6 +96,9 @@ for path in RUNNER_FILES:
 runner_header = read(RUNNER_FILES[1])
 assert "update_gate" in runner_header
 assert "before_sleep" in runner_header
+assert "pause_retry_ms" in runner_header
+runner_source = read(RUNNER_FILES[0])
+assert runner_source.count("cp0_keyboard_discard_pending_events();") >= 2
 # Comments must say the shared component implements no screen ownership/UI lock.
 assert "screen ownership" in runner_header.lower()
 assert "ui lock" in runner_header.lower()
@@ -319,6 +322,8 @@ assert "launcher_ui_lock::instance()" in MAIN
 assert ".set_callback(" in MAIN
 assert "options.update_gate" in MAIN
 assert "options.before_sleep" in MAIN
+assert "options.pause_retry_ms" in MAIN
+assert "waiter_retry_required" in MAIN
 assert ".begin_frame()" in MAIN
 assert ".end_frame()" in MAIN
 

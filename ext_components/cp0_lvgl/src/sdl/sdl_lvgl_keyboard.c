@@ -14,6 +14,7 @@
 #include "../cp0_keyboard_input_lifecycle.h"
 #include "../cp0_keyboard_queue.h"
 #include "../cp0_keyboard_text.h"
+#include "cp0_sdl_keyboard_events.h"
 
 
 #include "lvgl/src/drivers/sdl/lv_sdl_mouse.h"
@@ -396,6 +397,10 @@ volatile uint32_t LV_EVENT_KEYBOARD;
 
 void keyboard_pause(void) {}
 void keyboard_resume(void) {}
+void cp0_keyboard_discard_pending_events(void)
+{
+    cp0_sdl_discard_pending_keyboard_events();
+}
 void *keyboard_read_thread(void *argv)
 {
     (void)argv;

@@ -73,6 +73,12 @@ void cp0_keyboard_set_lvgl_keypad_intercept(int intercept);
 int cp0_keyboard_get_lvgl_keypad_intercept(void);
 void cp0_keyboard_set_input_context(cp0_keyboard_input_context_t context);
 cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void);
+/* Consume a pending note that a Shift press/release was discarded while
+ * input was paused or cleared. */
+bool cp0_keyboard_take_discarded_shift(void);
+/* Drop keyboard/text events queued by the platform windowing layer while the
+ * UI was paused; non-input window events are left queued. */
+void cp0_keyboard_discard_pending_events(void);
 const char *kbd_state_name(int state);
 void kbd_dump_keymap_table(void);
 #ifdef __cplusplus

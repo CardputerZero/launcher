@@ -604,24 +604,33 @@ std::string trim_node_text(std::string text)
 
 extern "C" int cp0_status_led_suspend(void)
 {
-    if (g_status_led_suspended) return 0;
     const std::string trigger_path = std::string(kStatusLedDir) + "/trigger";
     const std::string brightness_path = std::string(kStatusLedDir) + "/brightness";
-    std::string trigger_list;
-    int brightness = 0;
-    if (!read_text_node(trigger_path.c_str(), trigger_list) ||
-        !read_int_node(brightness_path.c_str(), brightness))
+    const bool was_suspended = g_status_led_suspended;
+    if (!was_suspended) {
+        std::string trigger_list;
+        int brightness = 0;
+        if (!read_text_node(trigger_path.c_str(), trigger_list) ||
+            !read_int_node(brightness_path.c_str(), brightness))
+            return -1;
+        g_status_led_trigger = active_trigger_token(trigger_list);
+        if (g_status_led_trigger.empty())
+            return -1;
+        g_status_led_brightness = brightness > 0 ? brightness : 0;
+    }
+    if (!write_text_node(trigger_path.c_str(), "none")) {
+        if (!was_suspended) {
+            g_status_led_trigger.clear();
+            g_status_led_brightness = 0;
+        }
         return -1;
-    g_status_led_trigger = active_trigger_token(trigger_list);
-    if (g_status_led_trigger.empty())
-        return -1;
-    g_status_led_brightness = brightness > 0 ? brightness : 0;
-    if (!write_text_node(trigger_path.c_str(), "none"))
-        return -1;
+    }
     if (!write_text_node(brightness_path.c_str(), "0")) {
-        (void)write_text_node(trigger_path.c_str(), g_status_led_trigger.c_str());
-        g_status_led_trigger.clear();
-        g_status_led_brightness = 0;
+        if (!was_suspended) {
+            (void)write_text_node(trigger_path.c_str(), g_status_led_trigger.c_str());
+            g_status_led_trigger.clear();
+            g_status_led_brightness = 0;
+        }
         return -1;
     }
     g_status_led_suspended = true;

@@ -304,13 +304,20 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
             // Input that arrived while the gate is closed does not belong to
             // this loop; drop it instead of replaying it on resume.
             cp0_keyboard_queue_clear();
+            cp0_keyboard_discard_pending_events();
 #if !defined(HAL_PLATFORM_SDL)
             if (options.wake_on_keyboard_input) {
                 keyboard_pending.store(false, std::memory_order_relaxed);
                 // Device backend: sleep until a real wake (keyboard or
-                // cp0_lvgl_wake()); nothing polls the gate.
+                // cp0_lvgl_wake()); only fall back to a bounded retry when the
+                // gate reports that its wake waiter could not be started.
                 invoke_before_sleep(options.before_sleep);
-                wait_for_lvgl();
+                const std::uint32_t retry_ms =
+                    options.pause_retry_ms ? options.pause_retry_ms() : 0;
+                if (retry_ms > 0)
+                    wait_for_lvgl(retry_ms);
+                else
+                    wait_for_lvgl();
             } else {
                 // Without the keyboard wake no event can re-check the gate, so
                 // fall back to a bounded retry instead of freezing the UI
@@ -337,6 +344,7 @@ int cp0_lvgl_run(Cp0LvglRunOptions options)
                 if (frame_paused) {
                     frame_paused = false;
                     cp0_keyboard_queue_clear();
+                    cp0_keyboard_discard_pending_events();
 #if !defined(HAL_PLATFORM_SDL)
                     if (options.wake_on_keyboard_input)
                         keyboard_pending.store(false, std::memory_order_relaxed);

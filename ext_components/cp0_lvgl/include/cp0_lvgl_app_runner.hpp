@@ -35,6 +35,11 @@ struct Cp0LvglRunOptions
     // the next event (after each update and before idle/paused waits). Lets an
     // update_gate owner release its drawing resource before sleeping.
     std::function<void()> before_sleep;
+    // Optional bounded pause wait when a closed update_gate cannot rely on a
+    // wake waiter (for example thread creation failed). Return 0 for the
+    // normal blocking wait; a positive value waits that many milliseconds and
+    // re-checks the gate.
+    std::function<std::uint32_t()> pause_retry_ms;
     bool wake_on_keyboard_input = false;
 };
 

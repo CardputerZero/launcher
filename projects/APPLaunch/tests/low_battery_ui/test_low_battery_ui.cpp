@@ -7,6 +7,7 @@
 #include "../../main/ui/ui_low_battery.cpp"
 #include "../../main/ui/ui_screensaver.cpp"
 #include "../../../../ext_components/cp0_lvgl/src/cp0_keyboard_queue.h"
+#include "cp0_esc_state.h"
 
 extern "C" void test_keyboard_read(lv_indev_t *, lv_indev_data_t *);
 
@@ -54,8 +55,10 @@ static std::string panel_sleep_time = "30";
  * the LED suspend/restore pair and hardware states are idempotent. */
 static int status_pause;
 static int status_led_suspended;
+static int status_led_hw_off;
 static int panel_blanked;
 static int cpufreq_powersave;
+static int cpufreq_saved;
 static bool lvgl_idle;
 /* The lock screen reads its per-user wallpaper override through the filesystem
  * API.  An empty text means "no override file"; exists_path is the only path
@@ -97,12 +100,17 @@ extern "C" int cp0_status_pause_get(void) { return status_pause; }
 
 extern "C" int cp0_status_led_suspend(void)
 {
-    if (status_led_suspended) return 0;
-    status_led_suspended = 1;
+    if (!status_led_suspended) status_led_suspended = 1;
+    status_led_hw_off = 1;
     return 0;
 }
 
-extern "C" void cp0_status_led_restore(void) { status_led_suspended = 0; }
+extern "C" void cp0_status_led_restore(void)
+{
+    if (!status_led_suspended) return;
+    status_led_suspended = 0;
+    status_led_hw_off = 0;
+}
 
 extern "C" int cp0_panel_fb_blank(int blank)
 {
@@ -112,8 +120,21 @@ extern "C" int cp0_panel_fb_blank(int blank)
 
 extern "C" int cp0_cpufreq_powersave_set(int enable)
 {
-    cpufreq_powersave = enable ? 1 : 0;
+    if (enable) {
+        cpufreq_saved = 1;
+        cpufreq_powersave = 1;
+    } else if (cpufreq_saved) {
+        cpufreq_saved = 0;
+        cpufreq_powersave = 0;
+    }
     return 0;
+}
+
+extern "C" int cp0_cpufreq_wake_reset(void)
+{
+    if (!cpufreq_powersave) return 0;
+    cpufreq_powersave = 0;
+    return 1;
 }
 
 void cp0_lvgl_set_idle(bool idle) { lvgl_idle = idle; }
@@ -539,8 +560,10 @@ static void reset_power_stage()
 {
     status_pause = 0;
     status_led_suspended = 0;
+    status_led_hw_off = 0;
     panel_blanked = 0;
     cpufreq_powersave = 0;
+    cpufreq_saved = 0;
     lvgl_idle = false;
 }
 
@@ -729,6 +752,7 @@ static void test_external_handover_lock_states()
         assert(s_screen_off_backlight_raw == (black ? 128 : -1));
         assert(status_pause == (black ? 1 : 0));
         assert(status_led_suspended == (black ? 1 : 0));
+        assert(status_led_hw_off == (black ? 1 : 0));
 
         std::string hint_text;
         uint32_t black_age_before = 0;
@@ -743,8 +767,10 @@ static void test_external_handover_lock_states()
             hold_screen(2000);
         }
 
+        cp0_esc_state_write(KBD_KEY_PRESSED);
         ui_screensaver_external_handover_begin();
         assert(s_handover.active && lv_timer_get_paused(s_timer));
+        assert(cp0_esc_state_read() == 0);
         // Begin preserves the lock state, overlay, backlight and status staging.
         assert(ui_screensaver_is_active() && s_model.active());
         assert(s_lock.state() == target);
@@ -753,6 +779,7 @@ static void test_external_handover_lock_states()
         assert(s_screen_off_backlight_raw == (black ? 128 : -1));
         assert(status_pause == (black ? 1 : 0));
         assert(status_led_suspended == (black ? 1 : 0));
+        assert(status_led_hw_off == (black ? 1 : 0));
         if (!black) {
             assert(std::strcmp(lv_label_get_text(s_hint), hint_text.c_str()) == 0);
             assert(!lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
@@ -762,7 +789,7 @@ static void test_external_handover_lock_states()
         // lights up the backlight, then holds the screen for 15 s.
         panel_blanked = 1;
         cpufreq_powersave = 1;
-        status_led_suspended = 0;
+        status_led_hw_off = 0;
         backlight_raw = 200;
         hold_screen(15000);
         ::timer_cb(s_timer);
@@ -784,6 +811,7 @@ static void test_external_handover_lock_states()
         assert(s_screen_off_backlight_raw == (black ? 128 : -1));
         assert(status_pause == (black ? 1 : 0));
         assert(status_led_suspended == (black ? 1 : 0));
+        assert(status_led_hw_off == (black ? 1 : 0));
         assert(panel_blanked == 0 && cpufreq_powersave == 0 && !lvgl_idle && !s_deep_asleep);
         if (!black) {
             assert(std::strcmp(lv_label_get_text(s_hint), hint_text.c_str()) == 0);
@@ -799,7 +827,7 @@ static void test_external_handover_lock_states()
             ::timer_cb(s_timer);
             assert(s_lock.state() == LockscreenState::Locked);
             assert(s_panel.black && backlight_raw == 0);
-            assert(status_pause == 1 && status_led_suspended == 1);
+            assert(status_pause == 1 && status_led_suspended == 1 && status_led_hw_off == 1);
             unlock_screensaver();
         } else {
             // The 1 s black age survives the 15 s takeover; after 29 s more the
@@ -816,7 +844,7 @@ static void test_external_handover_lock_states()
             assert(s_lock.state() == LockscreenState::PendingUnlock);
             assert(!s_deep_asleep && !lvgl_idle);
             assert(panel_blanked == 0 && cpufreq_powersave == 0);
-            assert(backlight_raw == 128 && status_pause == 0 && !status_led_suspended);
+            assert(backlight_raw == 128 && status_pause == 0 && !status_led_suspended && !status_led_hw_off);
             key(KEY_ESC, KBD_KEY_RELEASED, true);
             unlock_screensaver_from_pending_unlock();
         }
@@ -926,7 +954,7 @@ static void test_external_handover_deep_sleep()
     // and lights the backlight, then holds the screen for a minute.
     panel_blanked = 0;
     cpufreq_powersave = 0;
-    status_led_suspended = 0;
+    status_led_hw_off = 0;
     backlight_raw = 200;
     hold_screen(60000);
     ::timer_cb(s_timer);
@@ -938,7 +966,7 @@ static void test_external_handover_deep_sleep()
     assert(panel_blanked == 1 && cpufreq_powersave == 1);
     assert(backlight_raw == 0 && backlight_suspends == suspends_before + 1);
     assert(backlight_restores == restores_before);
-    assert(status_pause == 1 && status_led_suspended == 1);
+    assert(status_pause == 1 && status_led_suspended == 1 && status_led_hw_off == 1);
     assert(s_model.active() && s_lock.state() == LockscreenState::Locked);
     assert(s_panel.black && ui_screensaver_is_active());
     assert(s_screen_off_backlight_raw == 128);
@@ -950,7 +978,7 @@ static void test_external_handover_deep_sleep()
     key(KEY_ESC, KBD_KEY_PRESSED, true);
     assert(!s_deep_asleep && !lvgl_idle);
     assert(panel_blanked == 0 && cpufreq_powersave == 0);
-    assert(backlight_raw == 128 && status_pause == 0 && !status_led_suspended);
+    assert(backlight_raw == 128 && status_pause == 0 && !status_led_suspended && !status_led_hw_off);
     assert(s_screen_off_backlight_raw == -1);
     assert(s_lock.state() == LockscreenState::PendingUnlock);
     key(KEY_ESC, KBD_KEY_RELEASED, true);
@@ -1091,7 +1119,7 @@ static void test_external_handover_deep_sleep_failed_backlight_suspend()
     assert(s_handover.active && s_handover.deep_asleep && s_handover.backlight_raw == 128);
     panel_blanked = 0;
     cpufreq_powersave = 0;
-    status_led_suspended = 0;
+    status_led_hw_off = 0;
     backlight_raw = 200;
     hold_screen(5000);
     fail_backlight_write = false;
@@ -1100,7 +1128,8 @@ static void test_external_handover_deep_sleep_failed_backlight_suspend()
     assert(!s_handover.active && s_deep_asleep && lvgl_idle);
     assert(panel_blanked == 1 && cpufreq_powersave == 1);
     assert(backlight_raw == 128 && backlight_restores == restores_before + 1);
-    assert(s_screen_off_backlight_raw < 0 && status_pause == 1 && status_led_suspended == 1);
+    assert(s_screen_off_backlight_raw < 0 && status_pause == 1 && status_led_suspended == 1 &&
+           status_led_hw_off == 1);
 
     key(KEY_ESC, KBD_KEY_PRESSED, true);
     assert(!s_deep_asleep && !lvgl_idle && panel_blanked == 0);

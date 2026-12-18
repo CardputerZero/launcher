@@ -274,5 +274,31 @@ int main(void)
     free(item);
     cp0_keyboard_queue_clear();
 
+    /* Keys dropped while paused must not update the global ESC watchdog state;
+     * clearing a held Shift or dropping its release must notify the terminal. */
+    cp0_esc_state_reset();
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&press) == 0);
+    assert(cp0_esc_state_read() == 0);
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_queue_clear();
+    assert(!cp0_keyboard_take_discarded_shift());
+
+    struct key_item shift_press = source;
+    shift_press.key_code = KEY_LEFTSHIFT;
+    shift_press.key_state = KBD_KEY_PRESSED;
+    struct key_item shift_release = shift_press;
+    shift_release.key_state = KBD_KEY_RELEASED;
+    assert(cp0_keyboard_queue_push(&shift_press) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->key_code == KEY_LEFTSHIFT);
+    free(item);
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&shift_release) == 0);
+    assert(cp0_keyboard_take_discarded_shift());
+    assert(!cp0_keyboard_take_discarded_shift());
+    LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_queue_clear();
+
     return 0;
 }

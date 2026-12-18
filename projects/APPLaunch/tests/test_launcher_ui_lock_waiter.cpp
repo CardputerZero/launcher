@@ -45,6 +45,23 @@ using launcher_ui_lock::Acquire;
 using launcher_ui_lock::PageUiLock;
 using launcher_ui_lock::ScreenToken;
 
+static std::atomic<bool> fail_next_waiter_thread{false};
+
+namespace launcher_ui_lock {
+namespace detail {
+bool start_detached_thread(std::function<void()> entry)
+{
+    if (fail_next_waiter_thread.exchange(false, std::memory_order_acq_rel)) return false;
+    try {
+        std::thread(std::move(entry)).detach();
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+} // namespace detail
+} // namespace launcher_ui_lock
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -1212,6 +1229,27 @@ void test_inode_replacement_free_new(LatencyLog &latencies)
     std::printf("  old release -> reopen free new inode -> resume=%.3fms\n", latency);
 }
 
+void test_waiter_start_failure_recovers()
+{
+    TempDir td;
+    Holder holder(td.path);
+    assert(holder.acquire_nowait());
+    std::atomic<int> wakes{0};
+    PageUiLock lock(
+        td.path, [](bool) {}, [&] { wakes.fetch_add(1, std::memory_order_relaxed); });
+    fail_next_waiter_thread.store(true, std::memory_order_release);
+    assert(!lock.begin_frame());
+    assert(lock.waiter_retry_required());
+    holder.release();
+    assert(lock.begin_frame());
+    assert(lock.owns());
+    assert(!lock.waiter_retry_required());
+    assert(wakes.load(std::memory_order_relaxed) == 0);
+    lock.end_frame();
+    lock.shutdown();
+    std::printf("  waiter thread start failure -> bounded retry flag cleared on release\n");
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -1219,6 +1257,7 @@ int main(int argc, char **argv)
     if (argc == 3 && std::strcmp(argv[1], "--no-wake-child") == 0) return run_no_wake_child(argv[2]);
 
     LatencyLog latencies;
+    test_waiter_start_failure_recovers();
     test_no_wake_callback(argv[0]);
     test_observed_busy_release_wakes(latencies);
     test_set_wake_callback_enables_waiter();

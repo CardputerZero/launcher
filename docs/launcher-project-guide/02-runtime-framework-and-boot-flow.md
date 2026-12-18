@@ -47,7 +47,7 @@ writable directory, else `/run/user/<euid>/<name>` when writable, else legacy
 service runs with `XDG_RUNTIME_DIR=/run/user/1000`, so its default path is
 `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock`; `/tmp/...` is only a
 fallback. `default_lock_path()` re-reads the environment on each call;
-`PageUiLock::instance()` resolves it once. The runtime path is per-user: a writer
+`launcher_ui_lock::instance()` resolves it once. The runtime path is per-user: a writer
 running as another user must pass `--lock /run/user/<uid>/<name>`. External
 writers/scripts should use `ui_lock.py` (`scripts/ui_lock.py` in a checkout;
 installed as `/usr/share/APPLaunch/bin/ui_lock.py` mode 0755 in the APPLaunch

@@ -344,6 +344,11 @@ mkdir -p "$bluetooth_build_dir"
 sdl_cflags=$(pkg-config --cflags sdl2 freetype2)
 sdl_cflags="$sdl_cflags -DLV_USE_FREETYPE=1 -DLV_FONT_MONTSERRAT_12=1"
 sdl_libs=$(pkg-config --libs sdl2 freetype2)
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$repo_root/ext_components/cp0_lvgl/src/sdl" \
+    $sdl_cflags "$test_root/test_sdl_keyboard_discard.cpp" $sdl_libs \
+    -o "$build_dir/test_sdl_keyboard_discard"
+"$build_dir/test_sdl_keyboard_discard"
 find "$lvgl_root/src" -type f -name '*.c' -print > "$bluetooth_build_dir/lvgl_sources"
 printf '%s\n' "$repo_root"/ext_components/cp0_lvgl/src/cp0_montserrat_medium_latin_*.c \
     "$test_root/../main/ui/launcher_montserrat_bold_latin_16.c" \

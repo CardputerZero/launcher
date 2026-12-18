@@ -21,6 +21,7 @@ typedef struct {
 } keyboard_tracked_state_t;
 
 static keyboard_tracked_state_t tracked_keys[2];
+static bool lost_shift_release;
 
 static void initialize_queue(void)
 {
@@ -50,9 +51,21 @@ static void track_released(uint32_t code, unsigned char builtin)
     state->discard_release[code] = 0;
 }
 
+static bool is_shift_code(uint32_t code)
+{
+    return code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT;
+}
+
+static void note_discarded_key(uint32_t code)
+{
+    if (is_shift_code(code)) lost_shift_release = true;
+    if (code == KEY_ESC) cp0_esc_state_reset();
+}
+
 static void track_discarded_item(const struct key_item *item)
 {
     const unsigned char builtin = item->builtin ? 1 : 0;
+    note_discarded_key(item->key_code);
     if (item->key_state == KBD_KEY_RELEASED)
         track_released(item->key_code, builtin);
     else
@@ -79,7 +92,6 @@ int cp0_keyboard_queue_push(const struct key_item *item)
     if (!copy) return -1;
     *copy = *item;
     copy->flage = 0;
-    if (copy->key_code == KEY_ESC) cp0_esc_state_write(copy->key_state);
 
     bool drop = false;
     bool wake = false;
@@ -95,6 +107,7 @@ int cp0_keyboard_queue_push(const struct key_item *item)
         if (tracked && tracked->discard_release[copy->key_code]) {
             tracked->discard_release[copy->key_code] = 0;
             tracked->held[copy->key_code] = 0;
+            note_discarded_key(copy->key_code);
             drop = true;
         } else {
             if (tracked) tracked->held[copy->key_code] = 0;
@@ -105,6 +118,7 @@ int cp0_keyboard_queue_push(const struct key_item *item)
         keyboard_tracked_state_t *tracked = tracked_state_for(copy->key_code, builtin);
         const bool fresh_press = state == KBD_KEY_PRESSED;
         if (!fresh_press && tracked && tracked->discard_release[copy->key_code]) {
+            note_discarded_key(copy->key_code);
             drop = true;
         } else {
             track_pressed(copy->key_code, builtin, fresh_press, false);
@@ -112,6 +126,7 @@ int cp0_keyboard_queue_push(const struct key_item *item)
             STAILQ_INSERT_TAIL(&keyboard_queue, copy, entries);
         }
     }
+    if (!drop && copy->key_code == KEY_ESC) cp0_esc_state_write(copy->key_state);
     void (*notify)(void) = wake ? wake_callback : NULL;
     pthread_mutex_unlock(&keyboard_mutex);
     if (drop) free(copy);
@@ -150,8 +165,10 @@ void cp0_keyboard_queue_clear(void)
     }
     for (unsigned char builtin = 0; builtin < 2; ++builtin) {
         for (uint32_t code = 0; code < KEYBOARD_TRACKED_CODE_COUNT; ++code) {
-            if (tracked_keys[builtin].held[code])
-                tracked_keys[builtin].discard_release[code] = 1;
+            if (!tracked_keys[builtin].held[code]) continue;
+            tracked_keys[builtin].discard_release[code] = 1;
+            if (is_shift_code(code)) lost_shift_release = true;
+            if (code == KEY_ESC) cp0_esc_state_reset();
         }
     }
     pthread_mutex_unlock(&keyboard_mutex);
@@ -174,12 +191,24 @@ void cp0_keyboard_queue_discard_external(void)
         }
     }
     for (uint32_t code = 0; code < KEYBOARD_TRACKED_CODE_COUNT; ++code) {
-        if (tracked_keys[0].held[code])
-            tracked_keys[0].discard_release[code] = 1;
+        if (!tracked_keys[0].held[code]) continue;
+        tracked_keys[0].discard_release[code] = 1;
+        if (is_shift_code(code)) lost_shift_release = true;
+        if (code == KEY_ESC && !tracked_keys[1].held[KEY_ESC]) cp0_esc_state_reset();
     }
     if (STAILQ_EMPTY(&kept))
         STAILQ_INIT(&keyboard_queue);
     else
         keyboard_queue = kept;
     pthread_mutex_unlock(&keyboard_mutex);
+}
+
+bool cp0_keyboard_take_discarded_shift(void)
+{
+    cp0_keyboard_queue_init();
+    pthread_mutex_lock(&keyboard_mutex);
+    const bool result = lost_shift_release;
+    lost_shift_release = false;
+    pthread_mutex_unlock(&keyboard_mutex);
+    return result;
 }

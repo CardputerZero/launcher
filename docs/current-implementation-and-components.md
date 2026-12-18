@@ -76,7 +76,7 @@ device user service runs with `XDG_RUNTIME_DIR=/run/user/1000`, so its default
 path is `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock`; the runtime path is
 per-user and a writer running as another user must pass
 `--lock /run/user/<uid>/<name>`. `default_lock_path()` re-reads the environment on each
-call; `PageUiLock::instance()` resolves it once. External writers and scripts
+call; `launcher_ui_lock::instance()` resolves it once. External writers and scripts
 are expected to use `ui_lock.py` (C7: `scripts/ui_lock.py` in a checkout;
 installed as `/usr/share/APPLaunch/bin/ui_lock.py`, mode 0755, in the APPLaunch
 `.deb` only and checked by `test_page_ui_lock_wrapper_is_installed_in_applaunch_package`),
