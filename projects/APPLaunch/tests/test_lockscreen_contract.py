@@ -46,8 +46,8 @@ for asset in ("lock.mp3", "blocked.mp3", "select.mp3", "unlock.mp3"):
     assert path.is_file(), path
     assert path.read_bytes()[:3] == b"ID3", path
 
-# Both entry points (the idle timeout and the long-press gesture) share one path,
-# so the two can no longer drift apart.
+# Every entry point (idle timeout, long-press gesture, and startup PIN lock) shares
+# one path, so they cannot drift apart.
 assert "void enter_lockscreen()" in SOURCE
 assert SOURCE.count("enter_lockscreen();") >= 2
 assert "start_screensaver" not in SOURCE
@@ -70,7 +70,7 @@ assert "lockscreen_pin::kConfigKey" in SOURCE
 assert '{"GetStr", lockscreen_pin::kConfigKey, ""}' in SOURCE
 assert "void load_pin_config()" in SOURCE
 assert "s_lock.set_pin_record(" in SOURCE
-assert "load_pin_config()" in SOURCE
+assert "void enter_lockscreen()\n{\n    load_pin_config();\n    enter_lockscreen_loaded();\n}" in SOURCE
 assert "if (s_lock.pin_required()) enter_lockscreen_loaded();" in SOURCE
 assert "lockscreen_pin::record_valid" in SOURCE
 assert "SLOGW(\"[LOCK] ignoring the invalid lockscreen PIN config\")" in SOURCE

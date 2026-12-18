@@ -169,6 +169,14 @@ int main()
     assert(!model.enabled());
     assert(model.has_invalid_record());
     assert(model.step() == Step::Menu);
+    assert(model.status_error());
+    assert(model.status() == "Invalid PIN setting; turned off");
+    assert(model.select_set());
+    assert(!model.has_invalid_record());
+    assert(!model.status_error());
+    assert(model.status().empty());
+    assert(model.cancel_input());
+    assert(model.step() == Step::Menu);
 
     model.begin_load();
     model.finish_load(true, "");

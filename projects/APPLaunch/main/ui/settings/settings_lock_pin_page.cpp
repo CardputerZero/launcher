@@ -38,9 +38,10 @@ struct ConfigWaitState {
     std::string data;
 };
 
-constexpr std::chrono::milliseconds kConfigTimeout{3000};
+constexpr std::chrono::milliseconds kConfigReadTimeout{3000};
+constexpr std::chrono::milliseconds kConfigSaveTimeout{15000};
 
-ConfigCallResult config_call(const std::list<std::string> &arguments)
+ConfigCallResult config_call(const std::list<std::string> &arguments, std::chrono::milliseconds timeout)
 {
     auto state = std::make_shared<ConfigWaitState>();
     try {
@@ -59,7 +60,7 @@ ConfigCallResult config_call(const std::list<std::string> &arguments)
         return {-1, "lock pin config invocation failed"};
     }
     std::unique_lock<std::mutex> lock(state->mutex);
-    if (!state->condition.wait_for(lock, kConfigTimeout, [state] { return state->completed; }))
+    if (!state->condition.wait_for(lock, timeout, [state] { return state->completed; }))
         return {-1, "lock pin config timeout"};
     return {state->code, std::move(state->data)};
 }
@@ -75,7 +76,8 @@ struct LockPinWriteResult {
 
 LockPinReadResult read_lock_pin_config()
 {
-    const ConfigCallResult response = config_call({"GetStr", lockscreen_pin::kConfigKey, ""});
+    const ConfigCallResult response =
+        config_call({"GetStr", lockscreen_pin::kConfigKey, ""}, kConfigReadTimeout);
     if (!response.ok()) return {false, {}};
     return {true, response.data};
 }
@@ -83,7 +85,7 @@ LockPinReadResult read_lock_pin_config()
 LockPinWriteResult write_lock_pin_config(const std::string &record)
 {
     const ConfigCallResult response =
-        config_call({"SetManyAndSave", lockscreen_pin::kConfigKey, record});
+        config_call({"SetManyAndSave", lockscreen_pin::kConfigKey, record}, kConfigSaveTimeout);
     return {response.ok() && response.data == "ok"};
 }
 
@@ -147,7 +149,7 @@ void LvSettingLockPinPage::create_ui(lv_obj_t *parent)
 
     ComponensObj = lv_obj_create(parent);
     if (!ComponensObj) return;
-    lv_obj_set_size(ComponensObj, metric(LayoutMetric::ScreenW), metric(LayoutMetric::ScreenH));
+    lv_obj_set_size(ComponensObj, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW), CP0_ENUM_CAST_INT(LayoutMetric::ScreenH));
     lv_obj_set_pos(ComponensObj, 0, 0);
     lv_obj_set_style_bg_color(ComponensObj, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(ComponensObj, LV_OPA_COVER, LV_PART_MAIN);
@@ -171,7 +173,7 @@ void LvSettingLockPinPage::create_ui(lv_obj_t *parent)
     if (title_label_) lv_label_set_text(title_label_, "Lock PIN");
     state_label_ = create_label(ComponensObj, 8, 25, 0xCCCCCC, settings_fonts::sans(12));
     if (state_label_) {
-        lv_obj_set_width(state_label_, metric(LayoutMetric::ScreenW) - 16);
+        lv_obj_set_width(state_label_, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 16);
         lv_label_set_long_mode(state_label_, LV_LABEL_LONG_CLIP);
     }
 
@@ -179,7 +181,7 @@ void LvSettingLockPinPage::create_ui(lv_obj_t *parent)
         lv_obj_t *row = lv_obj_create(ComponensObj);
         menu_rows_[index] = row;
         if (!row) continue;
-        lv_obj_set_size(row, metric(LayoutMetric::ScreenW) - 16, 24);
+        lv_obj_set_size(row, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 16, 24);
         lv_obj_set_pos(row, 8, 54 + index * 28);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x1F3A5F), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -193,7 +195,7 @@ void LvSettingLockPinPage::create_ui(lv_obj_t *parent)
         lv_obj_t *label = create_label(row, 8, 2, 0xCCCCCC, settings_fonts::sans(14));
         menu_labels_[index] = label;
         if (label) {
-            lv_obj_set_width(label, metric(LayoutMetric::ScreenW) - 32);
+            lv_obj_set_width(label, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 32);
             lv_label_set_long_mode(label, LV_LABEL_LONG_CLIP);
         }
     }
@@ -201,24 +203,24 @@ void LvSettingLockPinPage::create_ui(lv_obj_t *parent)
     prompt_label_ = create_label(ComponensObj, 8, 58, 0xFFFFFF,
                                  settings_fonts::sans(14, LV_FREETYPE_FONT_STYLE_BOLD));
     if (prompt_label_) {
-        lv_obj_set_width(prompt_label_, metric(LayoutMetric::ScreenW) - 16);
+        lv_obj_set_width(prompt_label_, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 16);
         lv_label_set_long_mode(prompt_label_, LV_LABEL_LONG_CLIP);
         lv_obj_add_flag(prompt_label_, LV_OBJ_FLAG_HIDDEN);
     }
     mask_label_ = create_label(ComponensObj, 8, 84, 0xFFFFFF, settings_fonts::mono(18));
     if (mask_label_) {
-        lv_obj_set_width(mask_label_, metric(LayoutMetric::ScreenW) - 16);
+        lv_obj_set_width(mask_label_, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 16);
         lv_label_set_long_mode(mask_label_, LV_LABEL_LONG_CLIP);
         lv_obj_add_flag(mask_label_, LV_OBJ_FLAG_HIDDEN);
     }
     status_label_ = create_label(ComponensObj, 8, 112, 0xCCCCCC, settings_fonts::sans(12));
     if (status_label_) {
-        lv_obj_set_width(status_label_, metric(LayoutMetric::ScreenW) - 16);
+        lv_obj_set_width(status_label_, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 16);
         lv_label_set_long_mode(status_label_, LV_LABEL_LONG_CLIP);
     }
     footer_label_ = create_label(ComponensObj, 8, 132, 0x888888, settings_fonts::sans(12));
     if (footer_label_) {
-        lv_obj_set_width(footer_label_, metric(LayoutMetric::ScreenW) - 16);
+        lv_obj_set_width(footer_label_, CP0_ENUM_CAST_INT(LayoutMetric::ScreenW) - 16);
         lv_label_set_long_mode(footer_label_, LV_LABEL_LONG_CLIP);
     }
     render();
@@ -304,13 +306,15 @@ void LvSettingLockPinPage::render()
     else if (!input_active && keyboard_mode_saved_)
         restore_text_input_mode();
 
-    if (state_label_) {
-        lv_label_set_text(state_label_, model_.enabled() ? "Status: On" : "Status: Off");
-        lv_obj_set_style_text_color(state_label_, lv_color_hex(model_.enabled() ? 0x66CC88 : 0xCCCCCC),
-                                    LV_PART_MAIN);
-    }
-
     const LockPinSettingsModel::Step step = model_.step();
+    const bool status_unknown =
+        step == LockPinSettingsModel::Step::Loading || step == LockPinSettingsModel::Step::LoadFailed;
+    if (state_label_) {
+        lv_label_set_text(state_label_, status_unknown ? "Status: Unknown"
+                                                       : (model_.enabled() ? "Status: On" : "Status: Off"));
+        const uint32_t color = status_unknown ? 0xFFCC66 : (model_.enabled() ? 0x66CC88 : 0xCCCCCC);
+        lv_obj_set_style_text_color(state_label_, lv_color_hex(color), LV_PART_MAIN);
+    }
     const bool show_menu = step == LockPinSettingsModel::Step::Menu;
     const int menu_count = model_.enabled() ? 2 : 1;
     if (show_menu) {
@@ -467,7 +471,10 @@ void LvSettingLockPinPage::begin_save(const std::string &record)
         model_.finish_save(false);
         render();
     };
-    if (!run_async_task(std::move(callbacks)) && pending_ && request_is_current(request_generation)) {
+    DComponens::LvglComponensBase::AsyncTaskOptions save_options;
+    save_options.timeout = kConfigSaveTimeout;
+    if (!run_async_task(std::move(callbacks), save_options) && pending_ &&
+        request_is_current(request_generation)) {
         pending_ = false;
         model_.finish_save(false);
         render();

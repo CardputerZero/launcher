@@ -21,6 +21,7 @@ static int intercept = 0;
 static std::string config_record;
 static bool get_fails = false;
 static bool save_fails = false;
+static bool save_reply_weird = false;
 static bool throw_config = false;
 static int get_calls = 0;
 static int save_calls = 0;
@@ -61,6 +62,10 @@ static void fake_config(std::list<std::string> arguments, std::function<void(int
         ++save_calls;
         if (save_fails) {
             if (reply) reply(-1, "save failed");
+            return;
+        }
+        if (save_reply_weird) {
+            if (reply) reply(0, "unexpected");
             return;
         }
         config_record = value;
@@ -222,6 +227,18 @@ int main()
         assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN save failed");
         save_fails = false;
 
+        save_reply_weird = true;
+        native_key(*lock_page, LV_KEY_ENTER);
+        type_pin("444444");
+        type_pin("444444");
+        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        pump(*lock_page);
+        assert(save_calls == 4);
+        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        assert(!lock_page->model_.enabled());
+        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN save failed");
+        save_reply_weird = false;
+
         native_key(*lock_page, LV_KEY_ESC);
         assert(back_calls == 1);
         native_key(*lock_page, LV_KEY_ENTER);
@@ -238,6 +255,7 @@ int main()
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
+        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
         assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN read failed");
         get_fails = false;
         config_record = record_for("135790");
@@ -260,6 +278,7 @@ int main()
         assert(!lock_page->model_.enabled());
         assert(lock_page->model_.has_invalid_record());
         assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Off");
+        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Invalid PIN setting; turned off");
         native_key(*lock_page, LV_KEY_DOWN);
         native_key(*lock_page, LV_KEY_UP);
         assert(lock_page->menu_selected_ == 0);
@@ -274,6 +293,7 @@ int main()
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
+        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
         native_key(*lock_page, LV_KEY_ESC);
         assert(back_calls == 1);
     }
@@ -287,6 +307,7 @@ int main()
         pump(*lock_page);
         throw_config = false;
         assert(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
+        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
         assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN read failed");
     }
 

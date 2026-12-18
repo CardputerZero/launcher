@@ -95,8 +95,8 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 ### 1.7 設定ファイルを確認
 
 ```bash
-sudo ls -l /var/lib/applaunch
-sudo cat /var/lib/applaunch/settings
+ls -l ~/.config/cardputerzero
+cat ~/.config/cardputerzero/config.json
 ```
 
 よく使う設定キー:

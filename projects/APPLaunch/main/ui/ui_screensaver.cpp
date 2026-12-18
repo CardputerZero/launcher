@@ -660,10 +660,10 @@ void stop_screensaver(bool was_active = false, bool animated = false)
     finish_screensaver_exit();
 }
 
-/* (1) locked: pure black over the whole display.  Both entry points (the idle
- * timeout and the long-press gesture) start here, so they behave identically.
- * The backlight goes down as a power optimisation, never as the reason the
- * screen looks black. */
+/* (1) locked: pure black over the whole display.  Every entry point (idle
+ * timeout, long-press gesture, and startup PIN lock) starts here, so they
+ * behave identically.  The backlight goes down as a power optimisation, never
+ * as the reason the screen looks black. */
 void enter_lockscreen_loaded()
 {
     create_objects();
