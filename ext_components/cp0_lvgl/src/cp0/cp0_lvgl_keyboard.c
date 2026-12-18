@@ -1709,8 +1709,20 @@ void *keyboard_read_thread(void *argv) {
         if (device_path == NULL && !kbd_has_builtin_device(&kc) &&
             now >= next_builtin_probe_ms) {
             next_builtin_probe_ms = now + CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS;
+            bool rejected_before_probe = false;
+            size_t probe_candidate_count = 0;
+            const char *const *probe_candidates =
+                cp0_keyboard_device_candidates(&probe_candidate_count);
+            for (size_t i = 0; probe_candidates != NULL && i < probe_candidate_count; ++i) {
+                if (cp0_keyboard_device_candidate_is_rejected(probe_candidates[i])) {
+                    rejected_before_probe = true;
+                    break;
+                }
+            }
             const char *found = cp0_keyboard_device_resolve_retry();
             bool reportable = false;
+            if (found == NULL && rejected_before_probe && !kc.explicit_override)
+                schedule_hotplug_rescan(&kc, 0);
             if (found != NULL) {
                 char *copy = strdup(found);
                 if (copy == NULL) {

@@ -504,7 +504,11 @@ if [ "$(uname -s)" = "Linux" ]; then
         init_input_env builtin_retry_log_once \
         explicit_removed_missing explicit_missing_i2c retry_log_cycle \
         retry_log_cycle_udev open_error_reason udev_fail_late \
-        rejected_rescan not_keyboard_spi_nolink non_evdev_char_path; do
+        rejected_rescan not_keyboard_spi_nolink non_evdev_char_path \
+        scan_fail_fallback monitor_reject_skip udev_not_keyboard_log \
+        udev_probe_fail_log_once scan_clear_identity monitor_clear_identity \
+        probe_clear_identity udev_only_retry_after_fail \
+        udev_only_not_keyboard_retry; do
         "$binary" "$scenario" >/dev/null
     done
 
