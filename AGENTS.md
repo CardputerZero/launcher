@@ -492,6 +492,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | File | Content |
 | --- | --- |
 | `docs/cp0_lvgl.md` / `.en.md` / `.ja.md` | ★ Complete `cp0_signal_*` usage, arguments, return formats, threading rules (required reading before touching the platform layer) |
+| `docs/cpos-config.md` | Board hardware config (`/usr/share/APPLaunch/etc/cpos.conf`): flat dotted keys and defaults for input, framebuffer, backlight, ExtPort 5V; lazy-loaded once, never written back |
 | `docs/current-implementation-and-components.md` | Implementation snapshot + component/dependency inventory |
 | `docs/OPEN_SOURCE_COMPONENTS.md` + repo-root `LICENSES/` | Third-party components and license registration |
 | `docs/automation-rpc.md` | Local automation RPC (key injection, screenshots) |
@@ -513,6 +514,7 @@ docs/launcher工程详细说明.md / launcher-project-guide.md / launcher-projec
 | Change the carousel / home UI | `docs/.../03-ui-framework-and-home-carousel.md` | `main/ui/ui_launch_page*.cpp`, `animation/` |
 | Change the settings page | §5.3 of this file, "Settings menu structure" | `main/ui/settings/` |
 | Change keys/input | `docs/.../07-input-system-and-key-mapping.md` | `main/ui/ui_launch_page_input.cpp`, `model/global_hint_policy.cpp` |
+| Change board hardware defaults / `cpos.conf` (keyboard, framebuffer, backlight, ExtPort 5V) | `docs/cpos-config.md` | `ext_components/cp0_lvgl/include/cp0_cpos_defaults.h`, `src/cp0_cpos_config.*`, `src/cp0/cp0_lvgl_settings.cpp` |
 | Change platform capabilities (audio/network/process/config…) | `ext_components/cp0_lvgl/AGENTS.md` + `docs/cp0_lvgl.md` | `ext_components/cp0_lvgl/`, syncing the trilingual docs + contracts + tests |
 | Change the camera | `docs/current-implementation-and-components.md` | `projects/CameraApp/` (note `main_CameraApp/` is a submodule) |
 | Change the emulator | `projects/CardputerZero-Emulator/` | CMake, not SCons |

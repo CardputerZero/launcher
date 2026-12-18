@@ -80,13 +80,14 @@ ls -l /dev/input/event*
 sudo evtest
 ```
 
-コード内のデフォルトキーボードデバイス:
+既定のキーボード候補（存在する順に探索し、最初に存在するものを採用。どちらも存在しない場合は最初の候補にフォールバック）:
 
-```text
-/dev/input/by-path/platform-3f804000.i2c-event
-```
+1. 旧ボード I2C: `/dev/input/by-path/platform-3f804000.i2c-event`
+2. CardputerQ SPI: `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`（`/dev/input/cardputer-zero-internal` と同一の event3 を指し、両者は等価）
 
-環境変数で上書きできます。
+上書きの優先順位: `cpos.conf` の `input.keyboard_device`（カンマ区切り候補可、最初に存在するものを探索）> 環境変数 `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`（分割・探索せずそのまま使用）> 既定の候補。コンパイル既定の候補リストは改行（`\n`）区切り、`cpos.conf` 内の候補値はカンマ区切りです。1 つの `cpos.conf` に複数候補を書けば複数機種で共有できます（§1.8 と [cpos-config.md](../cpos-config.md) を参照）。
+
+環境変数で一時的に上書きする場合:
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
@@ -109,6 +110,35 @@ sudo cat /var/lib/applaunch/settings
 - `startup_mode`: 起動モード。
 - `extport_usb`, `extport_5vout`: 拡張ポート設定。
 - `run_as_user`: 外部プロセスの権限を下げるときに使うユーザー。
+
+上記はユーザー設定です。ボードレベルのハードウェア上書き（キーボード、framebuffer、バックライト、ExtPort 5V）は別の読み取り専用ファイル `/usr/share/APPLaunch/etc/cpos.conf` で行います。§1.8 を参照してください。
+
+### 1.8 cpos.conf ハードウェア設定
+
+`/usr/share/APPLaunch/etc/cpos.conf` は任意のボードレベル ハードウェア上書き設定で、`/var/lib/applaunch/settings` とは別物です。既定ではインストールされません。優先順位は `cpos.conf の明示キー > 環境変数 > コンパイル既定値` です。初回のハードウェアパラメータアクセス時に一度だけ遅延ロードされ、読み取り専用（書き戻しなし）で、変更は APPLaunch サービスの再起動後に反映されます。
+
+主な上書き項目:
+
+| 設定キー | 用途 | 既定値 |
+| --- | --- | --- |
+| `input.keyboard_device` | キーボード evdev ノード（カンマ区切り候補可） | 旧ボード I2C 優先 + CardputerQ SPI 候補（最初に存在するものを採用、どちらもなければ最初の候補） |
+| `input.keyboard_map` | TCA8418 keymap ファイル | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
+| `framebuffer.device` | 明示的な framebuffer パス（カンマ区切り候補可） | 順序付き候補: `/dev/fb_lcd` → `/dev/fb0`（最初に存在するものを採用、どちらもなければ `/dev/fb_lcd`、`/proc/fb` st7789 スキャンなし） |
+| `backlight.devices` / `backlight.device` | バックライト sysfs 候補（カンマ区切り、`devices` 優先） | 旧 `backlight` ノードを先、新 SPI ノードを後（最初に存在するものを採用、片方しかない場合は順序に依存しない） |
+| `power.ext5v.*` / `power.grove5v.*` | ExtPort 5V の `chip`/`line`/`active_low`/`led` | `/proc/cardputerzero_hw_id`（旧ボード）→ `m5io-hub-gpio`（CardputerQ）→ 旧 `gpiochip0` フォールバックの自動選択 |
+
+環境変数レイヤー: `input.keyboard_device` は `LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、`input.keyboard_map` は `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`framebuffer.device` は `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE` に対応します。`backlight.*` と `power.*` に環境変数上書きはありません。サービスが設定する `Environment=LV_LINUX_FBDEV_DEVICE=...` も環境変数レイヤーとして有効ですが、`cpos.conf` の明示キーが優先されます。`input.keyboard_device` と `framebuffer.device` の conf 値はカンマ区切り候補に対応し（最初に存在するものを探索）、環境変数の値は分割・探索せずそのまま使用します。どちらもなければコンパイル既定候補を探索します（コンパイル既定リストは `\n` 区切り、`cpos.conf` 候補はカンマ区切り）。既定候補は旧ボードと CardputerQ をカバーするため、1 つの `cpos.conf` を複数機種で共有でき、不足/未知のキーはキー単位で既定値にフォールバックします。
+
+ExtPort 5V の既定マッピングは `/proc/cardputerzero_hw_id`（旧ボード）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ: `m5io-hub-gpio` + `HAT_EN`/`GROVE1_EN`、`active_low=0`、`led=` は空）→ 旧 `gpiochip0` フォールバックの順で自動選択されます。電源スイッチピンは出力専用（例: `m5io-hub-gpio`）の場合があり、状態読み取りは as-is（`flags=0`、方向を変えない）で行います。`GpioGet` が失敗する、または Settings の ExtPort スイッチが反応しない場合は、`power.*.chip`/`line` の解決と as-is 読み取り実装を確認してください。CardputerQ には `ext_5v_out`/`grove_5v_out` LED ノードがないため `power.*.led=` は空にしてください。`HAT_EN` をオフにすると HAT/CAP_EXT 5V と HAT_3V3 のレベル変換ドメインが失われるため、操作前に接続機器を確認してください。
+
+形式、全キー、旧ボード/CardputerQ の例、トラブルシューティングは [cpos-config.md](../cpos-config.md)（中国語）を参照してください。
+
+ファイル確認:
+
+```bash
+ls -l /usr/share/APPLaunch/etc/cpos.conf
+sudo cat /usr/share/APPLaunch/etc/cpos.conf
+```
 
 ## 2. ログキーワード早見表
 
@@ -166,18 +196,40 @@ journalctl --user -u APPLaunch.service -b --no-pager | grep -Ei 'segfault|assert
 
 ### 3.3 Framebuffer とバックライトを確認
 
+まず framebuffer とバックライトのデバイスノードを確認します。framebuffer の既定候補は `/dev/fb_lcd` → `/dev/fb0` で、存在する最初のものを採用します（どちらもなければ `/dev/fb_lcd`）。`/proc/fb` の `st7789` スキャンは行われません。バックライトには既定で 2 つの候補 sysfs ディレクトリがあり、既定順は旧ノードが先、新 SPI が後で、存在する最初のものを採用します。
+
+1. `/sys/class/backlight/backlight`（旧来/汎用ノード、先）
+2. `/sys/class/backlight/4a80000.spi:spidev@0:backlight`（CardputerQ の新しい SPI パネル、後）
+
 ```bash
-ls -l /dev/fb0
+ls -l /dev/fb_lcd /dev/fb0
 id
-sudo cat /sys/class/backlight/backlight/brightness
-sudo cat /sys/class/backlight/backlight/max_brightness
+ls -l /sys/class/backlight/
+if [ -d /sys/class/backlight/backlight ]; then
+    BACKLIGHT=/sys/class/backlight/backlight
+else
+    BACKLIGHT=/sys/class/backlight/4a80000.spi:spidev@0:backlight
+fi
+sudo cat "$BACKLIGHT/brightness"
+sudo cat "$BACKLIGHT/max_brightness"
 ```
 
-輝度を上げてみます。
+輝度を上げてみます（同じ順序でバックライトノードを選択します）。
 
 ```bash
-echo 80 | sudo tee /sys/class/backlight/backlight/brightness
+if [ -d /sys/class/backlight/backlight ]; then
+    BACKLIGHT=/sys/class/backlight/backlight
+else
+    BACKLIGHT=/sys/class/backlight/4a80000.spi:spidev@0:backlight
+fi
+echo 80 | sudo tee "$BACKLIGHT/brightness"
 ```
+
+どちらのノードも存在しない場合、デバイス側の `cp0_backlight_read()` は -1、`cp0_backlight_max()` は 100、`cp0_backlight_write()` は -1 を返します。その場合はまずカーネルドライバがバックライト class device を作成しているかを確認してください。
+
+また、APPLaunch サービスは通常、非特権ユーザーで動作します。`sudo` では読み書きできるのに、サービス内からの輝度書き込みだけが失敗する場合（Settings ページが `backlight write failed`、起動ログが `failed to restore working backlight brightness` を記録）、`brightness` ノードの所有者と権限を確認してください。通常は `root:root 0644` なので、イメージ側の udev ルールで launcher ユーザーのグループに権限を付与する必要があります（イメージ既存の `/etc/udev/rules.d/10-leds.rules` と同様に、`SUBSYSTEM=="backlight"` で `chgrp`/`chmod` を実行するルールを追加。実際のグループ名は `id` で確認してください）。
+
+実際のバックライトノードや framebuffer が上記の既定候補と異なる場合は、`/usr/share/APPLaunch/etc/cpos.conf` の `backlight.devices`（カンマ区切り候補、最初に存在するものが有効）または `framebuffer.device` で上書きし、APPLaunch サービスを再起動してください。§1.8 と [cpos-config.md](../cpos-config.md) を参照してください。
 
 Settings ページが以前に非常に低い輝度を保存していた場合は確認します。
 
@@ -272,12 +324,15 @@ find /usr/share/APPLaunch/share/font -maxdepth 1 -type f | sort
 
 ### 5.2 デバイス evdev にイベントがあるか確認
 
+まず実際のキーボードノードを確認します（既定候補は旧ボード I2C `/dev/input/by-path/platform-3f804000.i2c-event` と CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` で、存在性により自動選択されます。CardputerQ の `/dev/input/cardputer-zero-internal` はこれと等価です）:
+
 ```bash
-ls -l /dev/input/by-path/platform-3f804000.i2c-event
-sudo evtest /dev/input/by-path/platform-3f804000.i2c-event
+ls -l /dev/input/by-path/ /dev/input/event*
+ls -l /dev/input/cardputer-zero-internal 2>/dev/null
+sudo evtest /dev/input/by-path/platform-3f804000.i2c-event   # 旧ボード既定。CardputerQ では SPI パスまたは cardputer-zero-internal に置き換え
 ```
 
-デフォルトパスが存在しない場合、一時的に上書きします。
+どちらの既定候補も存在しない場合は、`/usr/share/APPLaunch/etc/cpos.conf` の `input.keyboard_device` を設定するか（カンマ区切り候補可）、環境変数で一時的に上書きします（`cpos.conf` の明示キーが環境変数より優先されます）。
 
 ```bash
 APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
@@ -294,6 +349,8 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 | `ext_components/cp0_lvgl/include/keyboard_input.h` | cp0_lvgl input interface |
 | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c` | デバイス側キーボード入力実装 |
 | `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` | SDL2 キーボード入力実装 |
+
+キーマップの既定は `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` で、`cpos.conf` の `input.keyboard_map` で上書きできます（§1.8 参照）。ファイルがない場合は組み込みテーブルが使われます。
 
 調査方法:
 

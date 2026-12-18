@@ -8,6 +8,7 @@
 #include "keyboard_input.h"  // LVGL_RUN_FLAGE
 #include "hal_lvgl_bsp.h"
 #include "cp0_status_pause.h"  // screen-off polling hold
+#include "cp0_backlight_sysfs.hpp"
 #include "../cp0_app_internal_utils.h"
 #include "../cp0_network_api_contract.hpp"
 #include "../cp0_callback_result.hpp"
@@ -491,7 +492,8 @@ private:
     static bool status_visible()
     {
         if (LVGL_RUN_FLAGE != 1) return false;  // another app owns the screen
-        FILE *fp = std::fopen("/sys/class/backlight/backlight/brightness", "r");
+        const std::string path = cp0::backlight::brightness_path();
+        FILE *fp = path.empty() ? nullptr : std::fopen(path.c_str(), "r");
         if (!fp) return true;
         int level = 1;
         if (std::fscanf(fp, "%d", &level) != 1) level = 1;

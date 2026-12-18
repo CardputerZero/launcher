@@ -1,0 +1,96 @@
+/*
+ * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#pragma once
+
+/*
+ * Compiled-in board defaults for /usr/share/APPLaunch/etc/cpos.conf, plus the
+ * fixed hardware paths that are not configurable through that file.
+ *
+ * cp0_lvgl loads cpos.conf lazily on the first access to input, framebuffer,
+ * backlight or ExtPort power-switch settings and keeps that snapshot for the
+ * rest of the process.  A key in cpos.conf overrides the environment override
+ * and finally the value below; when cpos.conf is absent or a key is missing the
+ * defaults here are used and cpos.conf is never written back.
+ *
+ * Keep this header in sync with docs/cpos-config.md.
+ */
+
+#define CP0_CPOS_CONFIG_PATH "/usr/share/APPLaunch/etc/cpos.conf"
+
+/* input.keyboard_device: newline-separated evdev candidates in priority
+ * order; the first existing node wins, and the first candidate is kept when
+ * none exists.  Newlines are used instead of commas so device paths may
+ * contain commas.  CardputerZero wires the I2C keypad and CardputerQ the SPI
+ * keypad; a given board exposes only one of them. */
+#define CP0_CPOS_DEFAULT_KEYBOARD_DEVICES \
+    "/dev/input/by-path/platform-3f804000.i2c-event\n" \
+    "/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event"
+
+/* input.keyboard_map */
+#define CP0_CPOS_DEFAULT_KEYBOARD_MAP "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map"
+
+/* framebuffer.device: newline-separated default candidates in priority order;
+ * the first existing node wins, and the first candidate is kept when none
+ * exists.  CardputerZero exposes /dev/fb_lcd and CardputerQ /dev/fb0. */
+#define CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES \
+    "/dev/fb_lcd\n" \
+    "/dev/fb0"
+
+/* backlight.device / backlight.devices: newline-separated default candidates
+ * in priority order; the first existing directory wins.  CardputerZero exposes
+ * the generic /sys/class/backlight/backlight node; CardputerQ exposes the SPI
+ * panel backlight node. */
+#define CP0_CPOS_DEFAULT_BACKLIGHT_DEVICES \
+    "/sys/class/backlight/backlight\n" \
+    "/sys/class/backlight/4a80000.spi:spidev@0:backlight"
+
+/* Fixed hardware defaults that are compiled-in only (not cpos.conf keys):
+ * BACKLIGHT GPIO resolution, the status LED directory and cpufreq governor
+ * paths.  cpos.conf power.* keys cover only the ExtPort 5V switches. */
+#define CP0_CPOS_DEFAULT_GPIO_DEBUG_PATH "/sys/kernel/debug/gpio"
+#define CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_CONTROLLER "m5ioe1"
+#define CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_LINE 9
+#define CP0_CPOS_DEFAULT_STATUS_LED_DIR "/sys/class/leds/ACT"
+#define CP0_CPOS_DEFAULT_CPUFREQ_GOVERNOR_PATHS \
+    "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor\n" \
+    "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+
+/* power.ext5v.* / power.grove5v.* defaults.  Selection order:
+ * /proc/cardputerzero_hw_id (legacy gpiochip1 map) > m5io-hub-gpio driver
+ * (CardputerQ, see below) > the historical gpiochip0 fallback.  cpos.conf
+ * keys override the selected fields one by one. */
+#define CP0_CPOS_DEFAULT_HWID_PATH "/proc/cardputerzero_hw_id"
+#define CP0_CPOS_DEFAULT_EXT5V_LED "/sys/class/leds/ext_5v_out/brightness"
+#define CP0_CPOS_DEFAULT_GROVE5V_LED "/sys/class/leds/grove_5v_out/brightness"
+
+#define CP0_CPOS_DEFAULT_HWID_EXT5V_CHIP "/dev/gpiochip1"
+#define CP0_CPOS_DEFAULT_HWID_EXT5V_LINE "12"
+#define CP0_CPOS_DEFAULT_HWID_EXT5V_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_HWID_GROVE5V_CHIP "/dev/gpiochip1"
+#define CP0_CPOS_DEFAULT_HWID_GROVE5V_LINE "3"
+#define CP0_CPOS_DEFAULT_HWID_GROVE5V_ACTIVE_LOW 0
+
+#define CP0_CPOS_DEFAULT_FALLBACK_EXT5V_CHIP "/dev/gpiochip0"
+#define CP0_CPOS_DEFAULT_FALLBACK_EXT5V_LINE "5"
+#define CP0_CPOS_DEFAULT_FALLBACK_EXT5V_ACTIVE_LOW 1
+#define CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_CHIP "/dev/gpiochip0"
+#define CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_LINE "17"
+#define CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_ACTIVE_LOW 0
+
+/* CardputerQ (UNO Q) ExtPort 5V defaults, selected when the legacy hw-id node
+ * is absent but the m5io-hub-gpio expander is present.  The expander chip
+ * number is not stable across boots, so the chip is named by its label and the
+ * lines by name.  Ext 5V is the HAT/CAP_EXT 5V rail (HAT_EN); Grove 5V is the
+ * I2C Grove1 rail (GROVE1_EN).  Grove2 (GROVE2_EN) and QWIIC_EN remain
+ * available through cpos.conf.  CardputerQ has no ext_5v_out/grove_5v_out LED
+ * nodes, so the LED routes are empty. */
+#define CP0_CPOS_DEFAULT_M5IO_HUB_DRIVER_PATH "/sys/bus/platform/drivers/m5io-hub-gpio"
+#define CP0_CPOS_DEFAULT_M5IO_HUB_CHIP "m5io-hub-gpio"
+#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE "HAT_EN"
+#define CP0_CPOS_DEFAULT_M5IO_EXT5V_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE "GROVE1_EN"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW 0

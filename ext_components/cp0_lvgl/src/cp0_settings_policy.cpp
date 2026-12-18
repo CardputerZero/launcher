@@ -6,9 +6,13 @@
 
 #include "cp0_settings_policy.hpp"
 
+#include "../include/cp0_cpos_defaults.h"
+#include "cp0_cpos_config.hpp"
+
 #include <charconv>
 #include <cctype>
 #include <limits>
+#include <utility>
 
 namespace cp0::settings {
 
@@ -126,6 +130,30 @@ std::string gpiochip_path_from_debug_line(std::string_view line,
     for (const char digit : chip.substr(prefix.size()))
         if (!std::isdigit(static_cast<unsigned char>(digit))) return {};
     return "/dev/" + std::string(chip);
+}
+
+const std::vector<std::string> &backlight_device_dirs()
+{
+    static const std::vector<std::string> dirs =
+        cp0::cpos::split_lines(CP0_CPOS_DEFAULT_BACKLIGHT_DEVICES);
+    return dirs;
+}
+
+std::string select_backlight_device_dir(
+    const std::vector<std::string> &candidates,
+    const std::function<bool(const std::string &)> &exists)
+{
+    if (!exists) return {};
+    for (const std::string &dir : candidates) {
+        if (!dir.empty() && exists(dir)) return dir;
+    }
+    return {};
+}
+
+std::string select_backlight_device_dir(
+    const std::function<bool(const std::string &)> &exists)
+{
+    return select_backlight_device_dir(backlight_device_dirs(), exists);
 }
 
 PowerOutput power_output_from_name(const std::string &name)

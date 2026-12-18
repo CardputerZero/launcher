@@ -11,6 +11,7 @@ Important headers:
 - `include/hal_lvgl_bsp.h`: C++ signal declarations and `cp0_file_path`.
 - `include/signal_register_plan.h`: the complete `cp0_signal_*` signature list.
 - `include/cp0_lvgl_app.h`: C ABI for filesystem, network, process, battery, backlight, time, and sudo.
+- `include/cp0_cpos_defaults.h`: `cpos.conf` path and compiled board defaults; the configuration C ABI lives in `src/cp0_cpos_config.h`.
 - `include/cp0_lvgl_app_runner.hpp`: LVGL runner.
 - `include/ui_app_page.hpp`: page bases and page startup helpers.
 
@@ -51,7 +52,7 @@ Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own
 
 ## Public C ABI
 
-Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`. Unless noted otherwise, 0 means success and a negative value means failure.
+Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`; the `cpos.conf` getters are declared separately in `src/cp0_cpos_config.h`. Unless noted otherwise, 0 means success and a negative value means failure.
 
 ### Filesystem and paths
 
@@ -69,6 +70,39 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 `cp0_file_path_c` resolves logical names such as `applications`, `appstore_exec`, `calculator_exec`, `adb_helper`, `launcher_settings`, `oobe_marker`, `home_dir`, `keyboard_device`, `keyboard_map`, and `share/images/`, `share/audio/`, or font resources. The returned C string belongs to a thread-local cache; copy it if it must outlive the call. Watch handles are nonzero module-owned values and may only be passed to the matching start/poll/stop functions.
 
 `cp0_external_keyboard_config_enabled` reads the `external_keyboard` configuration key and returns `1` only for the exact value `"1"`; a missing key, invalid value, or configuration read failure returns `0` (off). When the configuration service is initialized, it returns the configured value. When no configuration service is initialized, a device build falls back to the desktop user's `~/.config/cardputerzero/config.json` and refreshes that cached file value about once per second, while an SDL build returns the default off value. The SDL keyboard backend does not consume this switch, so host keyboard input is unaffected.
+
+### `cpos.conf` hardware configuration
+
+Device-side board hardware parameters can be overridden through `/usr/share/APPLaunch/etc/cpos.conf`. The file is optional and is not installed by default. It uses flat dotted `key=value` lines (`#`/`;` full-line comments, trimmed whitespace, last duplicate wins, unknown/malformed lines ignored, 64 KiB maximum, regular files only). Precedence is `cpos.conf explicit key > environment variable > compiled default`; environment variables override only `input.*` and `framebuffer.device` (`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`, `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`, `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`), while `backlight.*` and `power.*` have no environment override. `input.keyboard_device` and `framebuffer.device` accept multiple candidates: an explicit `cpos.conf` value uses commas and probes for the first existing candidate, an environment value is used verbatim without probing, and with neither the compiled default candidates are probed. Compiled default candidate lists (keyboard/framebuffer/backlight) in `include/cp0_cpos_defaults.h` are newline-separated (`\n`), while candidate values inside `cpos.conf` remain comma-separated; the default keyboard candidates cover both the legacy I2C board and CardputerQ SPI so one configuration can serve multiple models.
+
+The configuration is loaded lazily once on the first hardware-parameter access and kept as a read-only process snapshot; edits are not re-read while running. When the file is missing or a key is absent, the compiled defaults in `include/cp0_cpos_defaults.h` apply, and the program never writes the file back.
+
+The C ABI is declared only in `src/cp0_cpos_config.h` (for C sources):
+
+```c
+typedef struct cp0_cpos_power_gpio {
+    const char *chip;
+    const char *line;
+    int active_low;
+    const char *led;
+} cp0_cpos_power_gpio_t;
+
+const char *cp0_cpos_keyboard_device(void);
+const char *cp0_cpos_keyboard_map(void);
+const char *cp0_cpos_framebuffer_device(void);   /* resolved path from ordered candidates */
+size_t cp0_cpos_backlight_device_count(void);
+const char *cp0_cpos_backlight_device_at(size_t index);
+int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
+```
+
+- `input.keyboard_device` / `input.keyboard_map`: keyboard evdev node (comma-separated candidates accepted) and keymap path. Default keyboard candidates prefer the legacy I2C `/dev/input/by-path/platform-3f804000.i2c-event` and fall back to CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` (`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`, newline-separated; the first existing node wins, and the first candidate is used when neither exists). The default keymap is `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`.
+- `framebuffer.device`: explicit framebuffer path, also accepting comma-separated candidates (the first existing one wins). When unset, the ordered default candidates `/dev/fb_lcd` → `/dev/fb0` (`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`, newline-separated) are probed for the first existing path, falling back to `/dev/fb_lcd` when neither exists; the `/proc/fb` `st7789` scan is gone. The value is also used for panel blank, screenshots, and RPC frame capture.
+- `backlight.device` / `backlight.devices`: one path or comma-separated candidates; `backlight.devices` wins. Defaults list the legacy `/sys/class/backlight/backlight` first and the CardputerQ SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` second; the first existing directory wins (behavior is unchanged when only one exists).
+- `power.ext5v.*` / `power.grove5v.*`: `chip` (`/dev/gpiochipN` or a chip name/label such as `m5io-hub-gpio`), `line` (numeric offset or line name such as `HAT_EN`), `active_low` (`0`/`1`/`true`/`false`), `led` (LED brightness sysfs path; empty disables the LED route). Defaults are auto-selected: `/proc/cardputerzero_hw_id` (legacy board) → `/sys/bus/platform/drivers/m5io-hub-gpio` (CardputerQ) → legacy `gpiochip0` fallback.
+
+Default candidates cover both CardputerZero and CardputerQ; `input.keyboard_device`, `framebuffer.device`, and `backlight.*` accept comma-separated candidates in `cpos.conf` (compiled default lists are `\n`-separated), so one `cpos.conf` can be reused across models (missing/unknown keys fall back per key).
+
+See [cpos-config.md](cpos-config.md) for the full key table, format, examples, and troubleshooting (Chinese).
 
 ### Network and Wi-Fi
 
@@ -99,7 +133,7 @@ int cp0_wifi_radio_set_enabled(int enabled);
 
 ### Battery, backlight, and time
 
-`cp0_battery_read` reads the latest background snapshot and performs no hardware I/O; use it only when `valid == 1`. Battery units are mV, mA, 0.1 C, mAh, and percent SOC. `cp0_bq27220_calibrate` accepts indices 0..3. `cp0_backlight_write` clamps to 0..max. `cp0_time_set` requires `YYYY-MM-DD HH:MM:SS`; manual RTC persistence requires NTP to be disabled. `cp0_time_ntp_get/set` controls NTP.
+`cp0_battery_read` reads the latest background snapshot and performs no hardware I/O; use it only when `valid == 1`. Battery units are mV, mA, 0.1 C, mAh, and percent SOC. `cp0_bq27220_calibrate` accepts indices 0..3. `cp0_backlight_write` clamps to 0..max. On device builds the backlight sysfs device is resolved by default in order: `/sys/class/backlight/backlight` (legacy/generic) first, falling back to `/sys/class/backlight/4a80000.spi:spidev@0:backlight` (CardputerQ SPI panel backlight). The candidate list can be overridden by `backlight.devices`/`backlight.device` in `cpos.conf` (see the previous section). When neither exists, `cp0_backlight_read` returns -1, `cp0_backlight_max` returns 100, and `cp0_backlight_write` returns -1. SDL/web/win32 backends do not access sysfs and keep their stub behavior. `cp0_time_set` requires `YYYY-MM-DD HH:MM:SS`; manual RTC persistence requires NTP to be disabled. `cp0_time_ntp_get/set` controls NTP.
 
 Other C functions read Ethernet/default network information, account information, time text, desktop execution safety, and start background updates.
 

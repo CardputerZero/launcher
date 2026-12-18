@@ -73,6 +73,19 @@ int main()
     assert(cp0::settings::gpiochip_path_from_debug_line(
                "not-a-chip: m5ioe1\n", "m5ioe1").empty());
 
+    const auto &backlight_dirs = cp0::settings::backlight_device_dirs();
+    assert(backlight_dirs.size() == 2);
+    assert(backlight_dirs[0] == "/sys/class/backlight/backlight");
+    assert(backlight_dirs[1] == "/sys/class/backlight/4a80000.spi:spidev@0:backlight");
+    const auto exists_none = [](const std::string &) { return false; };
+    const auto exists_legacy = [&](const std::string &dir) { return dir == backlight_dirs[0]; };
+    const auto exists_new = [&](const std::string &dir) { return dir == backlight_dirs[1]; };
+    assert(cp0::settings::select_backlight_device_dir(exists_none).empty());
+    assert(cp0::settings::select_backlight_device_dir(exists_legacy) == backlight_dirs[0]);
+    assert(cp0::settings::select_backlight_device_dir(exists_new) == backlight_dirs[1]);
+    assert(cp0::settings::select_backlight_device_dir(
+               [](const std::string &) { return true; }) == backlight_dirs[0]);
+
     assert(cp0::settings::power_output_from_name("GROVE5V") == PowerOutput::Grove5V);
     assert(cp0::settings::power_output_from_name("extport_usb") == PowerOutput::Grove5V);
     assert(cp0::settings::power_output_from_name("EXT5V") == PowerOutput::Ext5V);

@@ -11,6 +11,7 @@
 - `include/hal_lvgl_bsp.h`：C++ 信号声明、`cp0_file_path`。
 - `include/signal_register_plan.h`：全部 `cp0_signal_*` 的签名清单。
 - `include/cp0_lvgl_app.h`：C ABI 的文件系统、网络、进程、电池、背光、时间和 sudo 接口。
+- `include/cp0_cpos_defaults.h`：`cpos.conf` 路径与板级编译默认值；配置 getter 的 C ABI 在 `src/cp0_cpos_config.h`。
 - `include/cp0_lvgl_app_runner.hpp`：LVGL runner。
 - `include/ui_app_page.hpp`：页面基类和页面启动辅助函数。
 
@@ -65,7 +66,7 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 ## 3. C ABI 公共接口
 
-声明集中在 `include/cp0_lvgl_app.h` 和 `include/hal_lvgl_bsp.h`。`cp0_lvgl_init()` 负责按 Kconfig 初始化服务；通常由 runner 调用一次，不要在服务运行后重复手动初始化。除特别说明外，返回 0 表示成功，负值表示失败；字符串输出均要求调用方提供有效缓冲区。
+声明集中在 `include/cp0_lvgl_app.h` 和 `include/hal_lvgl_bsp.h`；`cpos.conf` 的 getter 单独声明在 `src/cp0_cpos_config.h`。`cp0_lvgl_init()` 负责按 Kconfig 初始化服务；通常由 runner 调用一次，不要在服务运行后重复手动初始化。除特别说明外，返回 0 表示成功，负值表示失败；字符串输出均要求调用方提供有效缓冲区。
 
 ### 路径和文件
 
@@ -87,6 +88,39 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 返回的 C 字符串属于当前线程的缓存，不要释放；需要长期保存时立即复制到自己的缓冲区或 `std::string`。
 
 目录 watcher 的句柄只可交给同一组 `start/poll/stop` 使用；`poll` 返回非负事件状态，非法或已停止句柄返回负值。`cp0_dir_list` 将目录项写入调用方数组并通过 `out_count` 返回数量。
+
+### `cpos.conf` 硬件配置
+
+设备侧板级硬件参数可通过 `/usr/share/APPLaunch/etc/cpos.conf` 覆盖；该文件可选、默认不预置安装。格式为扁平点分 `key=value`（`#`/`;` 整行注释、空白裁剪、重复键后者覆盖、未知/非法行忽略、最大 64 KiB、仅常规文件）。优先级为 `cpos.conf 显式键 > 环境变量 > 编译默认值`；环境变量只覆盖 `input.*` 和 `framebuffer.device`（`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`），`backlight.*` 与 `power.*` 没有环境变量覆盖。`input.keyboard_device` 与 `framebuffer.device` 支持多候选：`cpos.conf` 显式值用逗号分隔并按存在性探测首个命中，环境变量值原样短路不探测，无 conf/env 时探测编译默认候选。编译默认候选列表（键盘/framebuffer/背光）在 `include/cp0_cpos_defaults.h` 中用换行（`\n`）分隔，`cpos.conf` 内的候选值仍用逗号；默认键盘候选覆盖旧板 I2C 与 CardputerQ SPI，使同一配置/默认值可跨机型复用。
+
+配置在首次访问任一硬件参数时**懒加载一次**并持有只读快照，运行期间不重读；文件不存在或键缺失时使用 `include/cp0_cpos_defaults.h` 的编译默认值，且程序**不会写出**该文件。
+
+C ABI 仅在 `src/cp0_cpos_config.h` 声明（供 C 源使用）：
+
+```c
+typedef struct cp0_cpos_power_gpio {
+    const char *chip;
+    const char *line;
+    int active_low;
+    const char *led;
+} cp0_cpos_power_gpio_t;
+
+const char *cp0_cpos_keyboard_device(void);
+const char *cp0_cpos_keyboard_map(void);
+const char *cp0_cpos_framebuffer_device(void);   /* 有序候选解析后的最终路径 */
+size_t cp0_cpos_backlight_device_count(void);
+const char *cp0_cpos_backlight_device_at(size_t index);
+int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
+```
+
+- `input.keyboard_device` / `input.keyboard_map`：键盘 evdev 节点（支持逗号候选）与 keymap 路径；键盘缺省候选为旧板 I2C `/dev/input/by-path/platform-3f804000.i2c-event` 优先、CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` 次之（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`，`\n` 分隔，首个存在者生效，均缺失时取第一候选）；keymap 缺省为 `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`。
+- `framebuffer.device`：显式 framebuffer 路径，也可写逗号候选（首个存在者生效）；缺省由有序默认候选 `/dev/fb_lcd` → `/dev/fb0`（`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`，`\n` 分隔）探测首个存在者，均不存在时取 `/dev/fb_lcd`；不再扫描 `/proc/fb` 的 `st7789` 条目。该值同时用于面板 blank、截图与 RPC 截帧。
+- `backlight.device` / `backlight.devices`：单路径或逗号分隔候选，`backlight.devices` 优先；缺省候选顺序为旧板 `/sys/class/backlight/backlight` 在前、CardputerQ 新 SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` 在后；首个存在者生效（仅一个节点存在时行为与顺序无关）。
+- `power.ext5v.*` / `power.grove5v.*`：`chip`（`/dev/gpiochipN` 或芯片 name/label，如 `m5io-hub-gpio`）、`line`（数字偏移或 line 名，如 `HAT_EN`）、`active_low`（`0`/`1`/`true`/`false`）、`led`（LED brightness sysfs 路径，留空禁用 LED 路径）；缺省按 `/proc/cardputerzero_hw_id`（旧板）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ）→ 旧 `gpiochip0` fallback 自动选择。
+
+默认候选已覆盖 CardputerZero/CardputerQ；`input.keyboard_device`、`framebuffer.device`、`backlight.*` 在 `cpos.conf` 中支持逗号候选（编译默认列表用 `\n` 分隔），同一份 `cpos.conf` 可跨机型复用（缺失/未知键逐项回退）。
+
+完整键表、格式、示例与排障见 [cpos-config.md](cpos-config.md)。
 
 ### 网络和 Wi-Fi
 
@@ -154,7 +188,7 @@ int cp0_time_ntp_get(void);
 int cp0_time_ntp_set(int enable);
 ```
 
-`cp0_battery_read` 只读后台缓存，不触发硬件 I/O；`valid == 1` 才可使用数据。电池字段单位：电压 mV、电流 mA、温度 0.1 C、容量 mAh、`soc` 为百分比。`cp0_time_set` 格式必须为 `YYYY-MM-DD HH:MM:SS`；手动 RTC 设置要在 NTP 关闭时才可持久化。`cp0_backlight_write` 会限制在 0..max。
+`cp0_battery_read` 只读后台缓存，不触发硬件 I/O；`valid == 1` 才可使用数据。电池字段单位：电压 mV、电流 mA、温度 0.1 C、容量 mAh、`soc` 为百分比。`cp0_time_set` 格式必须为 `YYYY-MM-DD HH:MM:SS`；手动 RTC 设置要在 NTP 关闭时才可持久化。`cp0_backlight_write` 会限制在 0..max。设备侧背光 sysfs 设备默认按顺序解析：先 `/sys/class/backlight/backlight`（旧板/通用），不存在时回退到 `/sys/class/backlight/4a80000.spi:spidev@0:backlight`（CardputerQ SPI 屏背光）；候选列表可由 `cpos.conf` 的 `backlight.devices`/`backlight.device` 覆盖（见上节）。两者都不存在时 `cp0_backlight_read` 返回 -1、`cp0_backlight_max` 返回 100、`cp0_backlight_write` 返回 -1。SDL/web/win32 后端不访问 sysfs，保持 stub 行为。
 
 ### 其他 C 接口
 

@@ -11,6 +11,7 @@
 - `include/hal_lvgl_bsp.h`: C++ 信号宣言と `cp0_file_path`。
 - `include/signal_register_plan.h`: 全 `cp0_signal_*` のシグネチャ。
 - `include/cp0_lvgl_app.h`: ファイル、ネットワーク、プロセス、バッテリー、バックライト、時刻、sudo の C ABI。
+- `include/cp0_cpos_defaults.h`: `cpos.conf` のパスとボードのコンパイル既定値。設定 getter の C ABI は `src/cp0_cpos_config.h` にあります。
 - `include/cp0_lvgl_app_runner.hpp`: LVGL runner。
 - `include/ui_app_page.hpp`: ページ基底クラスと起動ヘルパー。
 
@@ -51,7 +52,7 @@ runner は 1 プロセスにつき成功する実行を 1 回だけ許可しま�
 
 ## 公開 C ABI
 
-宣言は `include/cp0_lvgl_app.h` と `include/hal_lvgl_bsp.h` にあります。特記がない限り 0 は成功、負値は失敗です。
+宣言は `include/cp0_lvgl_app.h` と `include/hal_lvgl_bsp.h` にあり、`cpos.conf` の getter は `src/cp0_cpos_config.h` に別途宣言されています。特記がない限り 0 は成功、負値は失敗です。
 
 ### ファイルとパス
 
@@ -70,6 +71,39 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 `cp0_external_keyboard_config_enabled` は設定キー `external_keyboard` を読み、値が完全に `"1"` の場合だけ `1` を返します。キーがない場合、値が不正な場合、読み取りに失敗した場合は `0`（無効）を返します。設定サービスが初期化されている場合はその設定値を返します。初期化されていない場合、デバイスビルドはデスクトップユーザーの `~/.config/cardputerzero/config.json` にフォールバックし、そのキャッシュ値を約 1 秒ごとに更新します。SDL ビルドは既定の無効値を返します。SDL キーボード backend はこのスイッチを使わないため、ホストキーボードの入力には影響しません。
 
+### `cpos.conf` ハードウェア設定
+
+デバイス側のボードハードウェア設定は `/usr/share/APPLaunch/etc/cpos.conf` で上書きできます。このファイルは任意で、既定ではインストールされません。形式はフラットなドット区切り `key=value`（`#`/`;` の行コメント、空白のトリム、重複キーは後勝ち、未知/不正な行は無視、最大 64 KiB、通常ファイルのみ）。優先順位は `cpos.conf の明示キー > 環境変数 > コンパイル既定値` です。環境変数で上書きできるのは `input.*` と `framebuffer.device` のみで（`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`）、`backlight.*` と `power.*` に環境変数による上書きはありません。`input.keyboard_device` と `framebuffer.device` は複数候補に対応します。`cpos.conf` の明示値はカンマ区切りで最初に存在する候補を探索し、環境変数の値は分割・探索せずそのまま使用し、どちらもなければコンパイル既定候補を探索します。コンパイル既定の候補リスト（キーボード/framebuffer/バックライト）は `include/cp0_cpos_defaults.h` で改行（`\n`）区切り、`cpos.conf` 内の候補値はカンマ区切りのままです。既定のキーボード候補は旧ボード I2C と CardputerQ SPI をカバーするため、1 つの設定を複数機種で共有できます。
+
+設定は初回のハードウェアパラメータアクセス時に一度だけ遅延ロードされ、プロセス内の読み取り専用スナップショットとして保持されます。実行中の再読み込みはありません。ファイルがない場合やキーが欠けている場合は `include/cp0_cpos_defaults.h` のコンパイル既定値が使われ、プログラムがこのファイルを書き戻すことはありません。
+
+C ABI は `src/cp0_cpos_config.h` にのみ宣言されています（C ソース用）：
+
+```c
+typedef struct cp0_cpos_power_gpio {
+    const char *chip;
+    const char *line;
+    int active_low;
+    const char *led;
+} cp0_cpos_power_gpio_t;
+
+const char *cp0_cpos_keyboard_device(void);
+const char *cp0_cpos_keyboard_map(void);
+const char *cp0_cpos_framebuffer_device(void);   /* 順序付き候補から解決したパス */
+size_t cp0_cpos_backlight_device_count(void);
+const char *cp0_cpos_backlight_device_at(size_t index);
+int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
+```
+
+- `input.keyboard_device` / `input.keyboard_map`: キーボード evdev ノード（カンマ区切り候補可）と keymap パス。キーボードの既定候補は旧ボード I2C `/dev/input/by-path/platform-3f804000.i2c-event` 優先、CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` 次点（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`、改行区切り、最初に存在するものを採用、どちらもなければ最初の候補を採用）。keymap の既定は `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` です。
+- `framebuffer.device`: 明示的な framebuffer パス（カンマ区切り候補可、最初に存在するものを採用）。未設定時は順序付き既定候補 `/dev/fb_lcd` → `/dev/fb0`（`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`、改行区切り）を順に探索し、最初に存在するものを採用、どちらもなければ `/dev/fb_lcd` にフォールバックします。`/proc/fb` の `st7789` スキャンは削除されました。パネル blank、スクリーンショット、RPC フレーム取得にも使われます。
+- `backlight.device` / `backlight.devices`: 単一パスまたはカンマ区切りの候補。`backlight.devices` が優先されます。既定は旧ボードの `/sys/class/backlight/backlight` を先に、CardputerQ の新 SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` を後に並べ、最初に存在するディレクトリを採用します（どちらか一方しか存在しない場合の動作は変わりません）。
+- `power.ext5v.*` / `power.grove5v.*`: `chip`（`/dev/gpiochipN` または `m5io-hub-gpio` のようなチップ名/label）、`line`（数値オフセットまたは `HAT_EN` のような line 名）、`active_low`（`0`/`1`/`true`/`false`）、`led`（LED brightness の sysfs パス。空にすると LED 経路を無効化）。既定は `/proc/cardputerzero_hw_id`（旧ボード）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ）→ 旧 `gpiochip0` フォールバックの順で自動選択されます。
+
+既定候補は CardputerZero と CardputerQ の両方をカバーし、`input.keyboard_device`・`framebuffer.device`・`backlight.*` は `cpos.conf` 内でカンマ区切り候補に対応するため（コンパイル既定リストは `\n` 区切り）、1 つの `cpos.conf` を複数機種で再利用できます（不足/未知のキーはキー単位でフォールバック）。
+
+キー一覧、形式、例、トラブルシューティングは [cpos-config.md](cpos-config.md)（中国語）を参照してください。
+
 ### ネットワークと Wi-Fi
 
 `cp0_network_list`、`cp0_wifi_status_read`、`cp0_wifi_scan`、`cp0_wifi_connect`、`cp0_wifi_connect_hidden`、`cp0_wifi_profile_forget`、`cp0_wifi_profile_exists`、`cp0_wifi_disconnect_active`、`cp0_wifi_radio_enabled`、`cp0_wifi_radio_set_enabled` を提供します。scan は AP 数、または `CP0_WIFI_ERROR_INVALID=-1`、`RADIO_OFF=-2`、`AUTH=-3`、`NOT_FOUND=-4`、`IP_CONFIG=-5`、`SERVICE=-6`、`TIMEOUT=-7` を返します。`signal` は通常 RSSI dBm ですが、旧 backend は 0..100 の場合があります。
@@ -82,7 +116,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ### バッテリー、バックライト、時刻
 
-`cp0_battery_read` は最新のバックグラウンド snapshot のみを読み、ハードウェア I/O は行いません。`valid == 1` の場合だけ利用します。`cp0_bq27220_calibrate` の index は 0..3、バックライト書き込みは 0..max に clamp されます。`cp0_time_set` の形式は `YYYY-MM-DD HH:MM:SS` で、RTC を永続化するには NTP を無効にします。Ethernet/account 情報、時刻文字列、背景更新も提供します。
+`cp0_battery_read` は最新のバックグラウンド snapshot のみを読み、ハードウェア I/O は行いません。`valid == 1` の場合だけ利用します。`cp0_bq27220_calibrate` の index は 0..3、バックライト書き込みは 0..max に clamp されます。デバイス側では既定で、バックライトの sysfs デバイスを `/sys/class/backlight/backlight`（旧来/汎用）→ `/sys/class/backlight/4a80000.spi:spidev@0:backlight`（CardputerQ の新しい SPI パネル）の順で解決し、存在する最初のディレクトリを使います。候補リストは `cpos.conf` の `backlight.devices`/`backlight.device` で上書きできます（前節参照）。どちらも存在しない場合、`cp0_backlight_read` は -1、`cp0_backlight_max` は 100、`cp0_backlight_write` は -1 を返します。SDL/web/win32 バックエンドは sysfs にアクセスせず、stub 動作を維持します。`cp0_time_set` の形式は `YYYY-MM-DD HH:MM:SS` で、RTC を永続化するには NTP を無効にします。Ethernet/account 情報、時刻文字列、背景更新も提供します。
 
 ## `cp0_signal_*` 完全な使い方
 
