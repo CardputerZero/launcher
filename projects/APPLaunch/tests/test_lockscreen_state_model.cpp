@@ -22,6 +22,209 @@ LockscreenDecision press(LockscreenStateModel &model, uint32_t key_code, uint32_
     return decision;
 }
 
+LockscreenDecision press_text(LockscreenStateModel &model, uint32_t key_code, const char *text, uint32_t now)
+{
+    const LockscreenDecision decision = model.handle_key(key_code, true, false, now, text);
+    const LockscreenDecision release = model.handle_key(key_code, false, true, now + 1, text);
+    assert(release.consumed);
+    assert(!release.show_panel && !release.sleep && !release.unlock);
+    assert(!release.blocked);
+    return decision;
+}
+
+LockscreenDecision type_pin(LockscreenStateModel &model, const char *pin, uint32_t start)
+{
+    static const uint32_t digits[] = {KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9};
+    LockscreenDecision last;
+    for (size_t index = 0; pin[index]; ++index) {
+        const char text[2] = {pin[index], '\0'};
+        last = model.handle_key(digits[pin[index] - '0'], true, false, start + static_cast<uint32_t>(index), text);
+        assert(last.consumed);
+    }
+    return last;
+}
+
+void test_pin_entry()
+{
+    uint8_t salt[lockscreen_pin::kSaltBytes] = {};
+    for (size_t index = 0; index < sizeof(salt); ++index) salt[index] = static_cast<uint8_t>(index + 1);
+    const std::string record = lockscreen_pin::make_record("123456", salt);
+    assert(lockscreen_pin::record_valid(record));
+
+    LockscreenStateModel model;
+    model.reset(300000);
+    model.set_pin_record(record);
+    assert(model.pin_required());
+    assert(!model.pin_error());
+    assert(model.pin_digits_entered() == 0);
+    assert(model.state() == LockscreenState::Locked);
+
+    // The waking key is consumed as a wake-up only and is not part of the PIN.
+    LockscreenDecision decision = press_text(model, KEY_1, "1", 300001);
+    assert(decision.consumed && decision.show_panel && !decision.blocked && !decision.unlock && !decision.sleep);
+    assert(model.state() == LockscreenState::PinEntry);
+    assert(model.visible());
+    assert(model.pin_digits_entered() == 0);
+
+    for (uint32_t value = 1; value <= 5; ++value) {
+        const char text[2] = {static_cast<char>('0' + value), '\0'};
+        const uint32_t code = value == 0 ? KEY_0 : KEY_1 + value - 1;
+        decision = model.handle_key(code, true, false, 300010 + value, text);
+        assert(decision.consumed && decision.show_panel && !decision.blocked && !decision.unlock);
+        assert(model.pin_digits_entered() == value);
+    }
+
+    // Repeats and releases are activity only and never add a digit.
+    const uint32_t before_repeat = 300020;
+    for (uint32_t step = 0; step < 5; ++step) {
+        const LockscreenDecision repeat = model.handle_key(KEY_7, false, false, before_repeat + step * 50, "7");
+        assert(repeat.consumed && !repeat.show_panel && !repeat.blocked && !repeat.unlock);
+    }
+    assert(model.pin_digits_entered() == 5);
+
+    // TAB, ENTER, KPENTER and non-digit text cannot skip the PIN.
+    decision = press_text(model, KEY_TAB, "", 300500);
+    assert(decision.consumed && decision.blocked && !decision.unlock);
+    assert(model.state() == LockscreenState::PinEntry);
+    decision = press_text(model, KEY_ENTER, "", 300501);
+    assert(decision.consumed && decision.blocked && !decision.unlock);
+    decision = press_text(model, KEY_KPENTER, "", 300502);
+    assert(decision.consumed && decision.blocked && !decision.unlock);
+    decision = press_text(model, KEY_1, "!", 300503);
+    assert(decision.consumed && decision.blocked && !decision.unlock);
+    decision = press_text(model, KEY_1, "", 300504);
+    assert(decision.consumed && decision.blocked && !decision.unlock);
+    assert(model.pin_digits_entered() == 5);
+    assert(model.state() == LockscreenState::PinEntry);
+
+    // BACKSPACE removes the last digit; deleting from empty is blocked.
+    decision = press_text(model, KEY_BACKSPACE, "", 300510);
+    assert(decision.consumed && decision.show_panel && !decision.blocked);
+    assert(model.pin_digits_entered() == 4);
+    for (int index = 0; index < 4; ++index) {
+        decision = press_text(model, KEY_BACKSPACE, "", 300511 + index);
+        assert(decision.consumed && decision.show_panel && !decision.blocked);
+    }
+    assert(model.pin_digits_entered() == 0);
+    decision = press_text(model, KEY_BACKSPACE, "", 300520);
+    assert(decision.consumed && decision.blocked && !decision.show_panel);
+    assert(model.pin_digits_entered() == 0);
+    decision = press_text(model, KEY_DELETE, "", 300521);
+    assert(decision.consumed && decision.blocked && !decision.show_panel);
+
+    // A complete wrong PIN clears the draft, reports blocked and keeps the panel.
+    decision = type_pin(model, "111111", 300530);
+    assert(decision.blocked && decision.show_panel && !decision.unlock);
+    assert(model.pin_error());
+    assert(model.pin_digits_entered() == 0);
+    assert(model.state() == LockscreenState::PinEntry);
+
+    decision = press_text(model, KEY_BACKSPACE, "", 300535);
+    assert(decision.consumed && decision.blocked && decision.show_panel);
+    assert(!model.pin_error());
+
+    decision = type_pin(model, "222222", 300536);
+    assert(decision.blocked && model.pin_error());
+    decision = press_text(model, KEY_TAB, "", 300542);
+    assert(decision.consumed && decision.blocked && decision.show_panel);
+    assert(!model.pin_error());
+
+    // The next digit starts a fresh attempt and clears the error.
+    decision = press_text(model, KEY_1, "1", 300540);
+    assert(decision.consumed && decision.show_panel && !decision.blocked);
+    assert(!model.pin_error());
+    assert(model.pin_digits_entered() == 1);
+
+    // ESC discards the draft, clears the error and returns to black.
+    decision = press_text(model, KEY_ESC, "", 300541);
+    assert(decision.consumed && decision.sleep && !decision.unlock && !decision.blocked);
+    assert(model.state() == LockscreenState::Locked);
+    assert(model.pin_digits_entered() == 0);
+    assert(!model.pin_error());
+    assert(model.pin_required());
+
+    // Wake again and enter the correct PIN: the sixth digit unlocks.
+    press_text(model, KEY_1, "1", 300550);
+    assert(model.pin_digits_entered() == 0);
+    static const uint32_t digit_codes[] = {KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6};
+    const char *pin = "123456";
+    LockscreenDecision unlock_decision;
+    for (int index = 0; index < 6; ++index) {
+        const char text[2] = {pin[index], '\0'};
+        unlock_decision = model.handle_key(digit_codes[index], true, false, 300560 + index, text);
+        if (index < 5) {
+            assert(unlock_decision.consumed && unlock_decision.show_panel && !unlock_decision.unlock);
+            assert(model.pin_digits_entered() == static_cast<size_t>(index + 1));
+        }
+    }
+    assert(unlock_decision.consumed && unlock_decision.unlock && !unlock_decision.blocked);
+    assert(model.pin_digits_entered() == 0);
+    assert(!model.pin_error());
+    model.reset(300600);
+    assert(model.state() == LockscreenState::Locked);
+    assert(model.pin_required());
+
+    // Timeout clears the draft and the error but keeps the configured PIN.
+    press_text(model, KEY_2, "2", 300700);
+    type_pin(model, "12", 300701);
+    assert(model.pin_digits_entered() == 2);
+    assert(model.handle_key(KEY_4, false, false, 305000, "4").consumed);
+    assert(model.pin_digits_entered() == 2);
+    assert(!model.poll(314999).sleep);
+    const LockscreenDecision timed_out = model.poll(315000);
+    assert(timed_out.consumed && timed_out.sleep);
+    assert(model.state() == LockscreenState::Locked);
+    assert(model.pin_digits_entered() == 0);
+    assert(!model.pin_error());
+    assert(model.pin_required());
+
+    // reset() drops a partial draft but keeps the PIN enabled.
+    press_text(model, KEY_3, "3", 315100);
+    press_text(model, KEY_4, "4", 315101);
+    assert(model.pin_digits_entered() == 1);
+    model.reset(315200);
+    assert(model.state() == LockscreenState::Locked);
+    assert(model.pin_digits_entered() == 0);
+    assert(model.pin_required());
+
+    // Legacy callers without text still map the number-row codes to digits.
+    model.reset(316000);
+    decision = press(model, KEY_1, 316000);
+    assert(decision.consumed && decision.show_panel);
+    assert(model.state() == LockscreenState::PinEntry);
+    assert(model.pin_digits_entered() == 0);
+    for (uint32_t value = 1; value <= 5; ++value) {
+        decision = press(model, KEY_1 + value - 1, 316010 + value);
+        assert(decision.consumed && decision.show_panel && !decision.unlock);
+        assert(model.pin_digits_entered() == value);
+    }
+    decision = press(model, KEY_6, 316020);
+    assert(decision.consumed && decision.unlock);
+    model.reset(316100);
+
+    // Invalid or empty records disable the PIN and restore the legacy flow.
+    model.set_pin_record("");
+    assert(!model.pin_required());
+    model.reset(315300);
+    decision = press(model, KEY_ESC, 315300);
+    assert(model.state() == LockscreenState::PendingUnlock);
+    press(model, KEY_TAB, 315301);
+    decision = press(model, KEY_ENTER, 315302);
+    assert(decision.unlock);
+
+    model.set_pin_record(record);
+    assert(model.pin_required());
+    model.set_pin_record("garbage");
+    assert(!model.pin_required());
+    model.reset(315400);
+    decision = press(model, KEY_ESC, 315400);
+    assert(model.state() == LockscreenState::PendingUnlock);
+    assert(decision.consumed && decision.show_panel);
+    press(model, KEY_TAB, 315401);
+    decision = press(model, KEY_ENTER, 315402);
+    assert(decision.unlock);
+}
+
 } // namespace
 
 int main()
@@ -138,6 +341,8 @@ int main()
     const LockscreenDecision armed_sleep = model.poll(210001);
     assert(armed_sleep.sleep && armed_sleep.consumed);
     assert(model.state() == LockscreenState::Locked);
+
+    test_pin_entry();
 
     // Tick arithmetic must survive a wrap: a press just before the wrap and a
     // poll just after it is a short interval, not a huge one.
