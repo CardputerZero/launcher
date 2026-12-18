@@ -90,7 +90,7 @@ sudo evtest
 空でない環境変数で上書きできます（`APPLAUNCH_LINUX_KEYBOARD_DEVICE` が `LV_LINUX_KEYBOARD_DEVICE` より優先、空値は無視）:
 
 ```bash
-APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
+sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
 ```
 
 ### 1.7 設定ファイルを確認
@@ -276,13 +276,13 @@ find /usr/share/APPLaunch/share/font -maxdepth 1 -type f | sort
 ```bash
 ls -l /dev/input/by-path/platform-3f804000.i2c-event
 ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
-sudo evtest /dev/input/event3
+sudo evtest /dev/input/event3  # 上の ls -l で確認した実際の event ノードに置き換えます
 ```
 
 内蔵ノードが無くても、Settings → Keyboard → External で `external_keyboard` を有効にすれば（既定は無効）、外付け USB / Bluetooth キーボードは udev のホットプラグで動作します。特定のノードを強制する場合は一時的に上書きします。
 
 ```bash
-APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
+sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
 ```
 
 ### 5.3 キーコードマッピング問題

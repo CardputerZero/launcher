@@ -90,7 +90,7 @@ Built-in keyboard candidates in code (I2C first, SPI fallback):
 Override with a non-empty environment variable (`APPLAUNCH_LINUX_KEYBOARD_DEVICE` wins over `LV_LINUX_KEYBOARD_DEVICE`; empty values are ignored):
 
 ```bash
-APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
+sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
 ```
 
 ### 1.7 Check Configuration Files
@@ -276,13 +276,13 @@ When adding events to a built-in page, make sure the event is attached to the co
 ```bash
 ls -l /dev/input/by-path/platform-3f804000.i2c-event
 ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
-sudo evtest /dev/input/event3
+sudo evtest /dev/input/event3  # replace event3 with the actual node shown above
 ```
 
 If no built-in node exists, external USB/Bluetooth keyboards still work through udev hotplug when `external_keyboard` is enabled in Settings → Keyboard → External (off by default). To force a specific node, temporarily override it:
 
 ```bash
-APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
+sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
 ```
 
 ### 5.3 Key-code Mapping Issues

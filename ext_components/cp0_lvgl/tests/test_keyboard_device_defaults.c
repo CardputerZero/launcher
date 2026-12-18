@@ -9,6 +9,7 @@
 #include "cp0_keyboard_device.h"
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,19 @@
 #define OVERRIDE_KEYBOARD_DEVICE "/dev/input/test-keyboard-override"
 
 static const char *g_only_path;
+
+#if defined(__linux__)
+static bool g_fake_i2c_exists;
+static bool g_fake_spi_exists;
+
+extern int __real_access(const char *path, int mode);
+int __wrap_access(const char *path, int mode)
+{
+    if (strcmp(path, I2C_KEYBOARD_DEVICE) == 0) return g_fake_i2c_exists ? 0 : -1;
+    if (strcmp(path, SPI_KEYBOARD_DEVICE) == 0) return g_fake_spi_exists ? 0 : -1;
+    return __real_access(path, mode);
+}
+#endif
 
 static int probe_all(const char *path)
 {
@@ -130,6 +144,28 @@ int main(void)
                   SPI_KEYBOARD_DEVICE) == 0);
     assert(strcmp(cp0_keyboard_device_resolve_with_probe(NULL, NULL, probe_only),
                   SPI_KEYBOARD_DEVICE) == 0);
+    cp0_keyboard_device_reject_candidate(SPI_KEYBOARD_DEVICE);
+    cp0_keyboard_device_clear_rejected_candidates();
+    assert(strcmp(cp0_keyboard_device_resolve_with_probe(NULL, NULL, probe_only),
+                  SPI_KEYBOARD_DEVICE) == 0);
+    assert(CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS == 2000u);
+
+#if defined(__linux__)
+    assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+    assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
+    cp0_keyboard_device_clear_rejected_candidates();
+    g_fake_i2c_exists = true;
+    g_fake_spi_exists = false;
+    cp0_keyboard_device_reject_candidate(I2C_KEYBOARD_DEVICE);
+    assert(cp0_keyboard_device_resolve() == NULL);
+    assert(strcmp(cp0_keyboard_device_resolve_retry(), I2C_KEYBOARD_DEVICE) == 0);
+    g_fake_i2c_exists = false;
+    g_fake_spi_exists = true;
+    assert(strcmp(cp0_keyboard_device_resolve(), SPI_KEYBOARD_DEVICE) == 0);
+    g_fake_i2c_exists = false;
+    g_fake_spi_exists = false;
+    cp0_keyboard_device_clear_rejected_candidates();
+#endif
 
     /* The process-wide resolver reads the same environment variables. */
     const char *resolved = cp0_keyboard_device_resolve();

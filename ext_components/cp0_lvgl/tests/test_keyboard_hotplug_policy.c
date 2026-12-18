@@ -138,6 +138,8 @@ int main(void)
                                         "event5", "3f804000.i2c"));
     assert(cp0_keyboard_udev_is_builtin("event7", "/sys/devices/3f804000.i2c/event7",
                                         "", "3f804000.i2c"));
+    assert(!cp0_keyboard_udev_is_builtin("event3", "/sys/devices/other/event3",
+                                         "", "3f804000.i2c"));
     assert(!cp0_keyboard_udev_is_builtin("event7", "/sys/devices/other/event7",
                                          "event5", "3f804000.i2c"));
 

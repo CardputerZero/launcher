@@ -486,8 +486,12 @@ if [ "$(uname -s)" = "Linux" ]; then
     "$binary"
 fi
 
+keyboard_access_wrap=""
+if [ "$(uname -s)" = "Linux" ]; then
+    keyboard_access_wrap="-Wl,--wrap=access"
+fi
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
-    -I"$root/src/cp0" \
+    -I"$root/src/cp0" $keyboard_access_wrap \
     "$keyboard_device_object" \
     "$root/tests/test_keyboard_device_defaults.c" -o "$binary"
 "$binary"

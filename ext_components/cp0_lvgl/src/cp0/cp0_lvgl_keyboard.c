@@ -769,6 +769,7 @@ static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
             cp0_esc_state_reset();
         if (was_builtin) {
             kc->fn_pressed = false;
+            if (kc->builtin_syspath_marker[0] != '\0') kc->builtin_sysname[0] = '\0';
             if (kc->compose_state) xkb_compose_state_reset(kc->compose_state);
         }
         if (rescan) schedule_hotplug_rescan(kc, 0);
@@ -853,6 +854,7 @@ static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *p
              libinput_sysname && libinput_sysname[0] ? libinput_sysname : sysname);
     snprintf(slot->syspath, sizeof(slot->syspath), "%.511s", syspath);
     slot->builtin = builtin;
+    if (builtin) cp0_keyboard_device_clear_rejected_candidates();
 
     SLOGI("[KBD] keyboard added: %s (%s)%s",
           libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
@@ -1197,7 +1199,7 @@ static void disable_external_keyboard(void *context)
 }
 
 struct builtin_error_log {
-    char paths[4][128];
+    char paths[4][512];
     size_t count;
 };
 
@@ -1381,6 +1383,7 @@ void *keyboard_read_thread(void *argv) {
                     resolve_builtin_syspath_marker(copy, kc.builtin_syspath_marker,
                                                    sizeof(kc.builtin_syspath_marker));
                     if (kbd_mark_tracked_builtin(&kc, copy)) {
+                        cp0_keyboard_device_clear_rejected_candidates();
                         device_path_arg = copy;
                         device_path = copy;
                         builtin_added = true;
