@@ -493,12 +493,16 @@ if [ "$(uname -s)" = "Linux" ]; then
         "$root/src/cp0_esc_state.c" \
         "$root/src/cp0_keyboard_queue.c" \
         "$root/src/cp0/cp0_keyboard_keymap.c" \
-        -lxkbcommon -pthread -o "$binary"
+        -Wl,--wrap=stat -lxkbcommon -pthread -o "$binary"
     for scenario in first_fail removed_reuse clear_rejected fallback_spi \
         missing_probe missing_udev external_hotplug explicit_passive \
         explicit_same_poll spi_marker explicit_replug_input \
         explicit_missing_hijack explicit_missing_builtin \
-        explicit_missing_tracked probe_add_fail_fallback; do
+        explicit_missing_tracked probe_add_fail_fallback spi_udev_only \
+        spi_scan_only explicit_custom_replug custom_bypath_late \
+        custom_bypath_replug invalid_node_path not_keyboard_fallback \
+        init_input_env builtin_retry_log_once \
+        explicit_removed_missing; do
         "$binary" "$scenario" >/dev/null
     done
 
@@ -518,6 +522,20 @@ fi
     "$keyboard_device_object" \
     "$root/tests/test_keyboard_device_defaults.c" -o "$binary"
 "$binary"
+
+if [ "$(uname -s)" = "Linux" ]; then
+    "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+        -I"$root/include" -I"$root/src" \
+        -I"$root/../../SDK/github_source/eventpp/include" \
+        "$root/src/cp0/cp0_lvgl_filesystem.cpp" \
+        "$root/src/cp0_filesystem_api.cpp" \
+        "$root/src/cp0_posix_filesystem.cpp" \
+        "$root/src/cp0_resource_path_policy.cpp" \
+        "$keyboard_device_object" \
+        $keyboard_access_wrap \
+        "$root/tests/test_device_filesystem_keyboard_path.cpp" -o "$binary"
+    "$binary"
+fi
 
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/src" \
