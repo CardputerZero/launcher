@@ -88,7 +88,7 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `keyboard_device` | 拒否されていない内蔵候補のうち存在する先頭: I2C `/dev/input/by-path/platform-3f804000.i2c-event`、次に SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`。環境変数で上書き可能、候補が無い場合は従来の I2C パスへフォールバック |
+| `keyboard_device` | 空でない `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、次に `LV_LINUX_KEYBOARD_DEVICE`。どちらも未設定なら、拒否されていない内蔵候補のうち存在する先頭（I2C `/dev/input/by-path/platform-3f804000.i2c-event`、次に SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`）。候補が存在しない場合は拒否されていない最初の候補（拒否された候補が無ければ従来の I2C パス） |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
 | `*.wav` / `*.mp3` / `*.ogg` | `/usr/share/APPLaunch/share/audio/<file>` |

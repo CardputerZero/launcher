@@ -170,8 +170,19 @@ cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void)
  * ============================================================ */
 static int open_restricted(const char *path, int flags, void *user_data) {
     (void)user_data;
-    const int fd = open(path, flags);
-    return fd < 0 ? -errno : fd;
+    int fd = open(path, flags);
+    if (fd < 0) {
+        fprintf(stderr, "Failed to open %s: %s\n", path, strerror(errno));
+        return -errno;
+    }
+    /* Keyboard grabbing is intentionally disabled so other programs can read
+     * the same input device while APPLaunch is running.
+     *
+     * if (ioctl(fd, EVIOCGRAB, 1) < 0 && errno != EBUSY) {
+     *     fprintf(stderr, "[KBD] EVIOCGRAB %s failed: %s\n", path, strerror(errno));
+     * }
+     */
+    return fd;
 }
 static void close_restricted(int fd, void *user_data) { (void)user_data; close(fd); }
 static const struct libinput_interface interface = {
@@ -326,6 +337,30 @@ static bool resolve_device_syspath(const char *device_path, char *out, size_t ou
     return out[0] != '\0';
 }
 
+static void trim_input_instance_suffix(char *path)
+{
+    if (!path || path[0] == '\0') return;
+    char *suffix = NULL;
+    char *search = path;
+    while ((search = strstr(search, "/input/input")) != NULL) {
+        const char *digits = search + strlen("/input/input");
+        const char *cursor = digits;
+        while (*cursor >= '0' && *cursor <= '9') ++cursor;
+        if (cursor != digits && *cursor == '\0') suffix = search;
+        ++search;
+    }
+    if (suffix != NULL) *suffix = '\0';
+}
+
+static bool syspath_matches_marker(const char *actual, const char *marker)
+{
+    if (!actual || !marker || marker[0] == '\0') return false;
+    if (marker[0] != '/') return strstr(actual, marker) != NULL;
+    const size_t length = strlen(marker);
+    return strncmp(actual, marker, length) == 0 &&
+           (actual[length] == '\0' || actual[length] == '/');
+}
+
 static void resolve_builtin_syspath_marker(const char *device_path, char *out, size_t out_size)
 {
     if (!out || out_size == 0) return;
@@ -333,7 +368,10 @@ static void resolve_builtin_syspath_marker(const char *device_path, char *out, s
     if (!device_path) return;
     const char *by_path = strstr(device_path, "/by-path/");
     if (!by_path) {
-        (void)resolve_device_syspath(device_path, out, out_size);
+        char resolved[PATH_MAX];
+        if (!resolve_device_syspath(device_path, resolved, sizeof(resolved))) return;
+        trim_input_instance_suffix(resolved);
+        snprintf(out, out_size, "%s", resolved);
         return;
     }
     const char *name = by_path + strlen("/by-path/");
@@ -354,25 +392,36 @@ static void resolve_builtin_syspath_marker(const char *device_path, char *out, s
     out[length] = '\0';
 }
 
+static bool builtin_hardware_matches_known_candidate(const char *device_path)
+{
+    char actual[PATH_MAX];
+    if (!resolve_device_syspath(device_path, actual, sizeof(actual))) return false;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (!candidates) return false;
+    for (size_t i = 0; i < count; ++i) {
+        char candidate_marker[512];
+        resolve_builtin_syspath_marker(candidates[i], candidate_marker,
+                                       sizeof(candidate_marker));
+        if (candidate_marker[0] != '\0' && syspath_matches_marker(actual, candidate_marker))
+            return true;
+    }
+    return false;
+}
+
 static bool builtin_identity_matches_path(const char *device_path, const char *marker)
 {
     if (!marker || marker[0] == '\0') return true;
     char actual[PATH_MAX];
     if (!resolve_device_syspath(device_path, actual, sizeof(actual))) return false;
-    return strstr(actual, marker) != NULL;
+    return syspath_matches_marker(actual, marker);
 }
 
-static bool is_builtin_tca8418_device(const struct kbd_ctx *kc, struct libinput_device *dev)
+static bool device_name_contains_tca8418(struct libinput_device *dev)
 {
     if (!dev) return false;
     const char *name = libinput_device_get_name(dev);
-    if (name && strcasestr(name, "tca8418") != NULL)
-        return true;
-    const char *sysname = libinput_device_get_sysname(dev);
-    if (kc->builtin_sysname[0] != '\0' && sysname &&
-        strcmp(sysname, kc->builtin_sysname) == 0)
-        return true;
-    return false;
+    return name && strcasestr(name, "tca8418") != NULL;
 }
 
 /* ============================================================
@@ -892,10 +941,15 @@ static enum kbd_add_result kbd_add_device_path_impl(struct kbd_ctx *kc, const ch
         cp0_keyboard_device_clear_rejected_for_marker(kc->builtin_syspath_marker);
     }
 
+    const char *device_tag = "";
+    if (device_name_contains_tca8418(dev))
+        device_tag = " [tca8418]";
+    else if (builtin)
+        device_tag = " [builtin]";
     SLOGI("[KBD] keyboard added: %s (%s)%s",
           libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
           slot->sysname[0] ? slot->sysname : devnode,
-          builtin || is_builtin_tca8418_device(kc, dev) ? " [tca8418]" : "");
+          device_tag);
     fflush(stdout);
     return KBD_ADD_OK;
 }
@@ -1408,11 +1462,12 @@ void *keyboard_read_thread(void *argv) {
         else
             builtin_label = "recovered";
     }
+    const bool external_hotplug_enabled = kc.external_enabled && mon_fd >= 0;
     SLOGI("[KBD] Listening on %zu keyboard device(s) (built-in: %s, external: %s, hotplug: %s)",
           kc.device_count,
           builtin_label,
           kc.external_enabled ? "enabled" : "disabled",
-          mon_fd >= 0 ? "enabled" : "disabled");
+          external_hotplug_enabled ? "enabled" : "disabled");
     fflush(stdout);
     if (!drain_libinput_events(&kc, true)) goto out;
 
@@ -1455,13 +1510,35 @@ void *keyboard_read_thread(void *argv) {
                     perror("strdup keyboard_device");
                 } else {
                     probe_attempted = true;
-                    if (!kc.builtin_identity_established || strstr(copy, "/by-path/") != NULL) {
-                        resolve_builtin_syspath_marker(copy, kc.builtin_syspath_marker,
-                                                       sizeof(kc.builtin_syspath_marker));
-                        if (kc.builtin_syspath_marker[0])
+                    bool identity_ok = true;
+                    const bool from_by_path = strstr(copy, "/by-path/") != NULL;
+                    if (from_by_path) {
+                        char resolved_marker[512];
+                        resolve_builtin_syspath_marker(copy, resolved_marker,
+                                                       sizeof(resolved_marker));
+                        if (resolved_marker[0] != '\0') {
+                            snprintf(kc.builtin_syspath_marker,
+                                     sizeof(kc.builtin_syspath_marker), "%s",
+                                     resolved_marker);
                             kc.builtin_identity_established = true;
+                        }
+                    } else if (!kc.builtin_identity_established) {
+                        char resolved_marker[512];
+                        resolve_builtin_syspath_marker(copy, resolved_marker,
+                                                       sizeof(resolved_marker));
+                        if (resolved_marker[0] != '\0') {
+                            if (builtin_hardware_matches_known_candidate(copy)) {
+                                snprintf(kc.builtin_syspath_marker,
+                                         sizeof(kc.builtin_syspath_marker), "%s",
+                                         resolved_marker);
+                                kc.builtin_identity_established = true;
+                            } else {
+                                identity_ok = false;
+                            }
+                        }
                     }
-                    if (!builtin_identity_matches_path(copy, kc.builtin_syspath_marker)) {
+                    if (!identity_ok ||
+                        !builtin_identity_matches_path(copy, kc.builtin_syspath_marker)) {
                         reportable = report_builtin_identity_mismatch(&error_log, found);
                         free(copy);
                         device_path_arg = NULL;

@@ -496,7 +496,9 @@ if [ "$(uname -s)" = "Linux" ]; then
         -lxkbcommon -pthread -o "$binary"
     for scenario in first_fail removed_reuse clear_rejected fallback_spi \
         missing_probe missing_udev external_hotplug explicit_passive \
-        explicit_same_poll spi_marker; do
+        explicit_same_poll spi_marker explicit_replug_input \
+        explicit_missing_hijack explicit_missing_builtin \
+        explicit_missing_tracked probe_add_fail_fallback; do
         "$binary" "$scenario" >/dev/null
     done
 

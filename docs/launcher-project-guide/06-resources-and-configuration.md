@@ -88,7 +88,7 @@ Core rules:
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `keyboard_device` | First existing non-rejected built-in candidate: I2C `/dev/input/by-path/platform-3f804000.i2c-event`, then SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`; environment override, otherwise historical I2C fallback when no candidate exists |
+| `keyboard_device` | Non-empty `APPLAUNCH_LINUX_KEYBOARD_DEVICE`, then `LV_LINUX_KEYBOARD_DEVICE`; otherwise the first existing non-rejected built-in candidate (I2C `/dev/input/by-path/platform-3f804000.i2c-event`, then SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`). When no candidate exists, the first non-rejected candidate (the historical I2C path when none was rejected) |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
 | `*.wav` / `*.mp3` / `*.ogg` | `/usr/share/APPLaunch/share/audio/<file>` |
