@@ -92,7 +92,10 @@ class UiLockWrapperTest(unittest.TestCase):
 
             stdout, stderr = run_cli_path([], env=env_with_xdg(str(runtime_dir)))
             self.assertEqual(stdout, expected)
-            self.assertEqual(stderr, "")
+            if os.geteuid() == 0:
+                self.assertIn("running as root without --lock", stderr)
+            else:
+                self.assertEqual(stderr, "")
 
             stdout, _ = run_cli_path([], env=env_with_xdg(str(runtime_dir) + "/"))
             self.assertEqual(stdout, expected)
