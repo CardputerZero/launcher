@@ -219,5 +219,33 @@ int main(void)
     assert(!cp0_keyboard_queue_has_data());
     cp0_keyboard_queue_clear();
 
+    /* More than 32 distinct keys in normal use must not exhaust the
+     * discarded-press tracking. */
+    for (uint32_t code = 2; code <= 70; ++code) {
+        struct key_item tap_press = source;
+        tap_press.key_code = code;
+        tap_press.key_state = KBD_KEY_PRESSED;
+        assert(cp0_keyboard_queue_push(&tap_press) == 0);
+        struct key_item tap_release = tap_press;
+        tap_release.key_state = KBD_KEY_RELEASED;
+        assert(cp0_keyboard_queue_push(&tap_release) == 0);
+        item = cp0_keyboard_queue_pop();
+        assert(item && item->key_code == code);
+        free(item);
+        item = cp0_keyboard_queue_pop();
+        assert(item && item->key_code == code && item->key_state == KBD_KEY_RELEASED);
+        free(item);
+    }
+    struct key_item late_press = source;
+    late_press.key_code = 75;
+    late_press.key_state = KBD_KEY_PRESSED;
+    struct key_item late_release = late_press;
+    late_release.key_state = KBD_KEY_RELEASED;
+    LVGL_RUN_FLAGE = 0;
+    assert(cp0_keyboard_queue_push(&late_press) == 0);
+    LVGL_RUN_FLAGE = 1;
+    assert(cp0_keyboard_queue_push(&late_release) == 0);
+    assert(!cp0_keyboard_queue_has_data());
+
     return 0;
 }

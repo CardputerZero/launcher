@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <future>
 #include <string>
 #include <utility>
@@ -147,31 +148,27 @@ struct ExternalHandoverSnapshot
 };
 ExternalHandoverSnapshot s_handover;
 
-constexpr size_t kHandoverSwallowedKeyCapacity = 32;
-uint32_t s_handover_swallowed_keys[kHandoverSwallowedKeyCapacity];
-size_t s_handover_swallowed_key_count = 0;
+constexpr size_t kHandoverSwallowedKeyCodes = 768;
+unsigned char s_handover_swallowed_keys[2][kHandoverSwallowedKeyCodes];
 
-void note_handover_swallowed_key(uint32_t code, bool pressed)
+void clear_handover_swallowed_keys()
 {
-    for (size_t i = 0; i < s_handover_swallowed_key_count; ++i) {
-        if (s_handover_swallowed_keys[i] != code) continue;
-        if (!pressed) {
-            s_handover_swallowed_keys[i] = s_handover_swallowed_keys[--s_handover_swallowed_key_count];
-        }
-        return;
-    }
-    if (pressed && s_handover_swallowed_key_count < kHandoverSwallowedKeyCapacity)
-        s_handover_swallowed_keys[s_handover_swallowed_key_count++] = code;
+    std::memset(s_handover_swallowed_keys, 0, sizeof(s_handover_swallowed_keys));
 }
 
-bool consume_handover_swallowed_key(uint32_t code)
+void note_handover_swallowed_key(uint32_t code, bool builtin, bool pressed)
 {
-    for (size_t i = 0; i < s_handover_swallowed_key_count; ++i) {
-        if (s_handover_swallowed_keys[i] != code) continue;
-        s_handover_swallowed_keys[i] = s_handover_swallowed_keys[--s_handover_swallowed_key_count];
-        return true;
-    }
-    return false;
+    if (code >= kHandoverSwallowedKeyCodes) return;
+    s_handover_swallowed_keys[builtin ? 1 : 0][code] = pressed ? 1u : 0u;
+}
+
+bool consume_handover_swallowed_key(uint32_t code, bool builtin)
+{
+    if (code >= kHandoverSwallowedKeyCodes) return false;
+    unsigned char &slot = s_handover_swallowed_keys[builtin ? 1 : 0][code];
+    if (!slot) return false;
+    slot = 0;
+    return true;
 }
 
 /* ---- per-user wallpaper override ---------------------------------------
@@ -810,7 +807,7 @@ extern "C" void ui_screensaver_init(void)
 extern "C" void ui_screensaver_deinit(void)
 {
     s_handover = ExternalHandoverSnapshot{};
-    s_handover_swallowed_key_count = 0;
+    clear_handover_swallowed_keys();
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
@@ -841,10 +838,11 @@ extern "C" int ui_screensaver_filter_key(const struct key_item *item)
      * leak a press/release into the lock flow or the page underneath. */
     if (s_handover.active) {
         const bool pressed = item->key_state != KBD_KEY_RELEASED;
-        note_handover_swallowed_key(item->key_code, pressed);
+        note_handover_swallowed_key(item->key_code, item->builtin, pressed);
         return 1;
     }
-    if (item->key_state == KBD_KEY_RELEASED && consume_handover_swallowed_key(item->key_code))
+    if (item->key_state == KBD_KEY_RELEASED &&
+        consume_handover_swallowed_key(item->key_code, item->builtin))
         return 1;
 
     const uint32_t now = lv_tick_get();
@@ -913,7 +911,7 @@ extern "C" void ui_screensaver_external_handover_begin(void)
     try {
     if (s_handover.active)
         return;
-    s_handover_swallowed_key_count = 0;
+    clear_handover_swallowed_keys();
 
     /* A pending TAB long-press must not resume after the takeover: its release
      * can be dropped while the runner is paused or swallowed by the key filter,

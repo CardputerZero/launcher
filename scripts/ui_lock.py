@@ -28,17 +28,21 @@ retries if the path was replaced, and runs `run` commands as children of the
 lock-holding parent process. Child processes and background daemons therefore
 never inherit the lock.
 
-`run` forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child, waits for it to exit
-(up to a 5 s grace period, then kills it), and only then releases the token, so
-terminating the wrapper does not leave the child writing the framebuffer without
-the lock.
+`run` starts the command in its own session/process group, forwards
+SIGINT/SIGTERM/SIGHUP/SIGQUIT to the whole group, waits for it to exit (up to a
+5 s grace period, then kills the group), and only then releases the token, so
+terminating the wrapper does not leave the command or its shell-wrapped child
+writing the framebuffer without the lock. If the wrapper itself is killed with
+SIGKILL or dies from OOM, the kernel releases its flock while the command may
+still run; terminate the wrapper with a catchable signal instead.
 
 The default lock path follows APPLaunch's C++ resolver:
 $XDG_RUNTIME_DIR/<name> when that is an absolute writable directory, else
 /run/user/<euid>/<name> when writable, else the legacy /tmp/<name> with a
 one-time [UI_LOCK] warning. The runtime path is per user, so a program running
 as a different user (root or a system service) must pass the launcher user's
-path explicitly with --lock /run/user/<uid>/<name>.
+path explicitly with --lock /run/user/<uid>/<name>; `hold` and `run` refuse to
+run as root without --lock.
 
 Exit status:
   0   path printed / token unlocked / hold and run completed
@@ -180,6 +184,11 @@ def _open_lock_file(path: str) -> int:
     if not stat.S_ISREG(info.st_mode):
         os.close(fd)
         raise LockError(f"lock path {path} is not a regular file")
+    if info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) != 0o644:
+        try:
+            os.fchmod(fd, 0o644)
+        except OSError:
+            pass
     if (
         os.path.dirname(os.path.abspath(path)) == LEGACY_RUNTIME_DIR
         and os.path.basename(path) == LOCK_FILE_NAME
@@ -299,24 +308,36 @@ def _format_holder(path: str, pid: int | None) -> str:
     return f"locked {path} holder pid={'unknown' if pid is None else pid}"
 
 
-def _resolve_cli_lock_path(args: argparse.Namespace) -> str:
-    path = resolve_lock_path(args.lock)
+def _resolve_cli_lock_path(args: argparse.Namespace, *, require_explicit_if_root: bool = False) -> str | None:
     if args.lock is None and os.geteuid() == 0:
+        if require_explicit_if_root:
+            print(
+                "ui_lock: running as root requires --lock /run/user/<uid>/M5CardputerZero-APPLaunch_fcntl.lock",
+                file=sys.stderr,
+            )
+            return None
+        path = resolve_lock_path(args.lock)
         print(
             "[UI_LOCK] running as root without --lock; "
             f"{path} is a per-user path, pass the launcher user's path explicitly with --lock",
             file=sys.stderr,
         )
-    return path
+        return path
+    return resolve_lock_path(args.lock)
 
 
 def _cmd_path(args: argparse.Namespace) -> int:
-    print(_resolve_cli_lock_path(args))
+    path = _resolve_cli_lock_path(args)
+    if path is None:
+        return 2
+    print(path)
     return 0
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
     path = _resolve_cli_lock_path(args)
+    if path is None:
+        return 2
     try:
         fd = _acquire_lock(path, blocking=False)
     except LockError as error:
@@ -325,8 +346,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
     if fd is None:
         # Another program holds the token: report who, when Linux /proc/locks
-        # can tell us. The probe never blocks and held the lock for at most an
-        # instant, so it does not disturb APPLaunch's normal probes.
+        # can tell us. The probe never blocks and holds the lock for at most an
+        # instant; if it races with a launcher frame probe, APPLaunch can
+        # briefly observe busy and pause/resume, so do not poll status tightly.
         pid = None
         try:
             info = os.stat(path)
@@ -345,7 +367,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_hold(args: argparse.Namespace) -> int:
-    path = _resolve_cli_lock_path(args)
+    path = _resolve_cli_lock_path(args, require_explicit_if_root=True)
+    if path is None:
+        return 2
     seconds = args.seconds
     if seconds is not None and seconds < 0:
         print("ui_lock: --seconds must be >= 0", file=sys.stderr)
@@ -395,7 +419,9 @@ def _cmd_hold(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    path = _resolve_cli_lock_path(args)
+    path = _resolve_cli_lock_path(args, require_explicit_if_root=True)
+    if path is None:
+        return 2
     command = list(args.command)
     if command and command[0] == "--":
         command = command[1:]
@@ -411,27 +437,32 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     child: subprocess.Popen[bytes] | None = None
     stop_signum = 0
+    normal_exit = False
     previous_handlers: dict[int, object] = {}
     try:
         # Forward termination signals to the child and wait for it before
         # releasing the token. Without this, killing the wrapper would release
         # the lock while the child still owns/writes the framebuffer (C7).
+        def signal_child_group(signum: int) -> None:
+            if child is None:
+                return
+            try:
+                os.killpg(child.pid, signum)
+            except OSError:
+                pass
+
         def on_signal(signum: int, _frame) -> None:
             nonlocal stop_signum
             if stop_signum == 0:
                 stop_signum = signum
-            if child is not None and child.poll() is None:
-                try:
-                    child.send_signal(signum)
-                except OSError:
-                    pass
+            signal_child_group(signum)
 
         for signum in FORWARDED_SIGNALS:
             previous_handlers[signum] = signal.getsignal(signum)
             signal.signal(signum, on_signal)
 
         try:
-            child = subprocess.Popen(command)
+            child = subprocess.Popen(command, start_new_session=True)
         except FileNotFoundError:
             print(f"ui_lock: command not found: {command[0]}", file=sys.stderr)
             return 127
@@ -442,11 +473,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             print(f"ui_lock: cannot run {command[0]}: {error}", file=sys.stderr)
             return 126
 
-        if stop_signum != 0 and child.poll() is None:
-            try:
-                child.send_signal(stop_signum)
-            except OSError:
-                pass
+        if stop_signum != 0:
+            signal_child_group(stop_signum)
 
         deadline: float | None = None
         returncode: int | None = None
@@ -459,26 +487,34 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     # after the forwarded signal, then force it down.
                     deadline = time.monotonic() + 5.0
                 if deadline is not None and time.monotonic() >= deadline:
-                    try:
-                        child.kill()
-                    except OSError:
-                        pass
+                    signal_child_group(signal.SIGKILL)
                     child.wait()
+                    normal_exit = True
                     return 128 + stop_signum
+        if stop_signum != 0:
+            # The direct child exited (for example a wrapper shell); make sure
+            # no remaining process in its group can write the framebuffer after
+            # the lock is released.
+            signal_child_group(signal.SIGKILL)
+        normal_exit = True
         if returncode < 0:
             return 128 + (-returncode)
         return returncode
     finally:
         for signum, handler in previous_handlers.items():
             signal.signal(signum, handler)
-        if child is not None and child.poll() is None:
-            # Unexpected exception path: do not leave a child writing the
-            # framebuffer after we drop the token.
+        if child is not None and not normal_exit:
+            # Unexpected exception path: do not leave a command or its
+            # processes writing the framebuffer after we drop the token.
             try:
-                child.kill()
-                child.wait(timeout=5)
-            except (OSError, subprocess.TimeoutExpired):
+                os.killpg(child.pid, signal.SIGKILL)
+            except OSError:
                 pass
+            if child.poll() is None:
+                try:
+                    child.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
         _release_lock(fd, path)
 
 

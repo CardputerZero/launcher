@@ -16,6 +16,7 @@ import fcntl
 import importlib.util
 import io
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -419,6 +420,69 @@ class UiLockWrapperTest(unittest.TestCase):
                 if child_pid is not None:
                     try:
                         os.kill(child_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+            # A shell-wrapped command in the same run must be killed as a
+            # process group; the token is released only after the group exits.
+            group_pid_file = Path(temporary_directory) / "group-child.pid"
+            group_script = Path(temporary_directory) / "group-child.py"
+            group_script.write_text(
+                "import os, pathlib, signal, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                f"pathlib.Path({str(group_pid_file)!r}).write_text(str(os.getpid()))\n"
+                "time.sleep(60)\n",
+                encoding="utf-8",
+            )
+            wrapper = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(WRAPPER),
+                    "run",
+                    "--lock",
+                    str(lock_path),
+                    "--",
+                    "/bin/sh",
+                    "-c",
+                    f"{shlex.quote(sys.executable)} {shlex.quote(str(group_script))} & wait",
+                ],
+                cwd=str(ROOT),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            group_child_pid = None
+            try:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    if group_pid_file.is_file():
+                        text = group_pid_file.read_text(encoding="utf-8").strip()
+                        if text:
+                            group_child_pid = int(text)
+                            break
+                    time.sleep(0.02)
+                self.assertIsNotNone(group_child_pid, "group child did not publish its pid")
+                self.assertIn("locked", run_wrapper(["status", "--lock", str(lock_path)]).stdout)
+                wrapper.send_signal(signal.SIGTERM)
+                _stdout, _stderr = wrapper.communicate(timeout=8)
+                self.assertEqual(wrapper.returncode, 143, (wrapper.returncode, _stdout, _stderr))
+                self.assertIn("unlocked", run_wrapper(["status", "--lock", str(lock_path)]).stdout)
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(group_child_pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("shell-wrapped child is still alive after the wrapper exited")
+            finally:
+                if wrapper.poll() is None:
+                    wrapper.kill()
+                    wrapper.wait(timeout=5)
+                if group_child_pid is not None:
+                    try:
+                        os.kill(group_child_pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
 

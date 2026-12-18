@@ -81,7 +81,7 @@ which opens the lock with `O_CLOEXEC|O_NOFOLLOW`, rejects non-regular files, use
 a blocking `flock`, re-checks `fstat(fd)` against `stat(path)` after acquiring
 (reopening on a stale inode, bounded retries) and holds the token in the parent
 while `run` executes a child command, so background children never inherit the
-lock. `run` forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child, waits up to 5 s grace then
+lock. `run` forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child process group, waits up to 5 s grace then
 kills it, releases the token only after the child exits, and returns the child's
 status or `128+signal`. Its subcommands are `path`, `status` (exit 0 `unlocked
 <path>`, 1 `locked <path> holder pid=<pid|unknown>`, 2 error), `hold [--seconds
@@ -109,10 +109,8 @@ performs no page access or LVGL call (the audio service still constructs/copies
 its status string, as before).
 SSH `navigate_home`'s `lv_async_call` was confirmed LVGL-thread only, and no
 other APPLaunch worker/audio/sudo/config/process/camera callback touches LVGL
-off-thread. On the final device build (`cc9bc924...`) N=10 consecutive
-deep-sleep→wake cycles passed (root evdev `KEY_Z` wake; deep sleep BL=0/FB_BLANK=4
-with the token unlocked, wake BL=100/FB_BLANK=0, same PID 15030, no hang, no token
-held in deep sleep); earlier device runs covered C2/C3/C4 P0. Residual: LVGL 9.5
+off-thread. Deep-sleep wake must be checked on the device when changing this path (token
+unlocked in deep sleep, backlight/panel restored). Residual: LVGL 9.5
 SW-draw/dispatch internals remain unproven, physical-key wake was not separately
 tested, and other projects/components were not audited (camera frame callbacks in
 `cp0_lvgl` run off-thread).

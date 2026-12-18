@@ -97,8 +97,38 @@ def test_page_ui_lock_wrapper_is_installed_in_applaunch_package():
         sys.modules.pop("applaunch_debian_packager", None)
 
 
+def test_page_ui_lock_wrapper_is_required_in_applaunch_package():
+    import importlib.util
+
+    packager_path = REPOSITORY_ROOT / "scripts/debian_packager.py"
+    spec = importlib.util.spec_from_file_location("applaunch_debian_packager_missing", packager_path)
+    assert spec is not None and spec.loader is not None
+    packager = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = packager
+    try:
+        spec.loader.exec_module(packager)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir()
+            packager.__file__ = str(scripts_dir / "debian_packager.py")
+            src_dir = root / "dist"
+            src_dir.mkdir()
+            package_root = root / "package"
+            (package_root / "usr/share/APPLaunch/bin").mkdir(parents=True)
+            try:
+                packager._copy_optional_binaries(src_dir, package_root, packager.PackageConfig())
+            except packager.PackError:
+                pass
+            else:
+                raise AssertionError("missing ui_lock.py must fail the APPLaunch package")
+    finally:
+        sys.modules.pop(spec.name, None)
+
+
 if __name__ == "__main__":
     test_release_aggregation_validates_preinstalled_desktop_identity()
     test_identity_verifier_accepts_matching_desktop_defaults()
     test_identity_verifier_rejects_desktop_drift()
     test_page_ui_lock_wrapper_is_installed_in_applaunch_package()
+    test_page_ui_lock_wrapper_is_required_in_applaunch_package()

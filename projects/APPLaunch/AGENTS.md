@@ -296,7 +296,7 @@ External writers/scripts should use `ui_lock.py` (C7), not a raw shell
 redirection: `scripts/ui_lock.py` in a checkout, installed as
 `/usr/share/APPLaunch/bin/ui_lock.py` (mode 0755, APPLaunch package only) in the
 APPLaunch `.deb`; see the protocol notes in §6.1 of the root `AGENTS.md`. `run`
-holds the token in the parent, forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child, waits up to
+holds the token in the parent, forwards SIGINT/SIGTERM/SIGHUP/SIGQUIT to the child process group, waits up to
 5 s grace then kills it, releases the token only after the child exits, and
 returns the child's status or `128+signal`.
 The shared `cp0_lvgl` component has no UI lock, no `ScreenToken` and no `lock_file`
@@ -370,14 +370,11 @@ audio service still constructs/copies its status string, as before). Pinned by
 `tests/test_startup_sound_handoff_contract.py`. The SSH page's `navigate_home`
 `lv_async_call` was confirmed LVGL-thread only (`UISTPage` timers/events), and
 other APPLaunch worker/audio/sudo/config/process/camera callbacks were audited
-with no other off-thread LVGL call found. On the final device build
-(`cc9bc924...`) N=10 consecutive deep-sleep→wake cycles passed (root evdev
-`KEY_Z` injection; deep sleep BL=0/FB_BLANK=4 with `/usr/share/APPLaunch/bin/ui_lock.py status`
-unlocked, wake BL=100/FB_BLANK=0, same PID 15030, no hang, no token held in deep
-sleep); earlier device runs also covered C2/C3/C4 P0. Residual: LVGL 9.5
-SW-draw/dispatch internals remain unproven; physical-key wake was not separately
-tested; other projects/components were not audited (camera frame callbacks in
-`cp0_lvgl` run off-thread).
+with no other off-thread LVGL call found. Deep-sleep wake, C2/C3 handover and the page UI lock must be checked on the
+device when changing this path (including `ui_lock.py status` unlocked in deep
+sleep). Residual: LVGL 9.5 SW-draw/dispatch internals remain unproven;
+physical-key wake was not separately tested; other projects/components were not
+audited (camera frame callbacks in `cp0_lvgl` run off-thread).
 
 **C5 token constraints**: the token is held across the whole
 `lv_timer_handler()` call (acquired in `begin_frame()`, released in

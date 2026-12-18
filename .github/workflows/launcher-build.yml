@@ -18,6 +18,7 @@ on:
       - 'scripts/build_cardputerzero_release_local.sh'
       - 'scripts/cardputer_adb_hotplug.c'
       - 'scripts/debian_packager.py'
+      - 'scripts/ui_lock.py'
   pull_request:
     branches: [master]
   workflow_dispatch:
