@@ -14,10 +14,15 @@
 
 struct Cp0LvglRunOptions
 {
-    // Called with the cached battery snapshot after each sample: the fresh
-    // sample on success, or the cache result when a read fails. On the device
-    // it runs on the BQ27220 worker thread every 3 s; on SDL it runs on the
-    // LVGL thread from the 100 ms battery timer. Do not touch LVGL objects,
+    // Called after each battery sample. On the device it runs on the BQ27220
+    // worker thread every 3 s with the cached snapshot: the fresh sample on
+    // success, or the cache result on a failed read (the last valid snapshot
+    // is kept for 60 s; after that, or before any valid sample, valid == 0).
+    // On SDL it runs on the LVGL thread from the 100 ms battery timer with the
+    // current cp0_battery_read() result (no 60 s cache), so it does not run
+    // while LVGL timers are disabled. It may start before options.setup()
+    // returns, once the battery service initializes; callers must not assume
+    // setup-created state exists in the callback. Do not touch LVGL objects,
     // block for long, or keep the info reference after returning. Exceptions
     // are swallowed. cp0_lvgl_run clears the callback and waits for an
     // in-flight callback before teardown.
