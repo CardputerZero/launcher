@@ -86,7 +86,7 @@ int main()
     error.clear();
     assert(backend.check_readiness(&error) ==
            zclaw::BinaryReadiness::UnsupportedNewer);
-    assert(error.find("newer than the supported v0.9.1") != std::string::npos);
+    assert(error == "ZeroClaw newer than v0.9.1. Update ZClaw.");
     assert(read_file(args_log) == "--version\n");
 
     write_file(version_path, "zeroclaw 0.10.0 (xyz)\n");

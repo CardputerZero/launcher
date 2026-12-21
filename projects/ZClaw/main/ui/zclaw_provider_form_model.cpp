@@ -96,8 +96,14 @@ std::string *setup_field_value(ProviderConfig *provider, SetupEditField field)
 
 SetupValidation validate_setup_provider(const ProviderConfig &provider)
 {
-    if (provider.family != "ollama" && provider.api_key.empty())
-        return {false, provider.family == "custom" ? 2 : 1, "API Key is required."};
+    const bool expects_api_key = provider.family != "ollama";
+    const int api_key_row = provider.family == "custom" ? 2 : 1;
+    if (expects_api_key && provider.api_key.empty())
+        return {false, api_key_row, "API Key is required."};
+    if (!provider.api_key.empty() &&
+        provider.api_key.find_first_of("\r\n") != std::string::npos)
+        return {false, expects_api_key ? api_key_row : 0,
+                "API Key cannot contain line breaks."};
 
     if (provider.family == "custom") {
         if (provider.uri.rfind("http://", 0) != 0 &&

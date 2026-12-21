@@ -62,6 +62,7 @@ ZClaw keeps its state under `$HOME/.zeroclaw`:
 ```text
 bin/zeroclaw          downloaded ZeroClaw executable
 config.toml           ZeroClaw gateway, agent, and provider configuration
+.secret_key           ZeroClaw key used with config.toml to encrypt stored API keys
 config.toml.backup    previous config saved by the latest config migration
 config.toml.v3.backup schema V3 original kept on first upgrade (owner-only)
 zclaw_providers.tsv   provider profiles managed by the UI
@@ -71,9 +72,11 @@ zclaw_ui.tsv          webhook, agent, pairing token, and setup state
 The migration backup files are mode `0600` and are not removed automatically.
 They can contain the old configuration, including secrets that were removed by
 the migration or plaintext keys if the file was hand-edited; delete them once
-you no longer need to roll back. The UI configuration files may contain
-provider API keys, webhook secrets, and the gateway bearer token. Protect the
-user's home directory accordingly.
+you no longer need to roll back. Keep `.secret_key` with `config.toml`: without
+it ZeroClaw cannot decrypt stored API keys and setup commands fail before
+pairing. The UI configuration files may contain provider API keys, webhook
+secrets, and the gateway bearer token. Protect the user's home directory
+accordingly.
 
 Packaged image assets are installed below `APPLaunch/share/images`; the build
 also stages JetBrains Mono and its OFL license from the APPLaunch project for

@@ -84,9 +84,8 @@ BinaryReadiness LocalBinaryInstallerBackend::check_readiness(std::string *error)
         return BinaryReadiness::Ready;
     if (status == CliVersionStatus::Newer) {
         if (error)
-            *error = "Installed ZeroClaw is newer than the supported v" +
-                     std::string(kZeroClawVersion) +
-                     ". Update ZClaw instead of replacing it.";
+            *error = "ZeroClaw newer than v" + std::string(kZeroClawVersion) +
+                     ". Update ZClaw.";
         return BinaryReadiness::UnsupportedNewer;
     }
     return BinaryReadiness::InstallRequired;

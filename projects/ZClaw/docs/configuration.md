@@ -105,4 +105,4 @@ The first provider record is the active Setup provider. Selecting another provid
 
 Because credentials are stored as plain text, packaging and diagnostic tooling must not collect these files by default.
 
-`config.toml.backup` and `config.toml.v3.backup` are mode `0600` and owned by the user. They are created by `config migrate` without automatic cleanup and may retain old secrets or removed settings. To roll back a configuration upgraded to schema V4 for use with an older binary, copy `config.toml.v3.backup` back to `config.toml` (and replace the binary with the matching older version).
+`config.toml.backup` and `config.toml.v3.backup` are mode `0600` and owned by the user. They are created by `config migrate` without automatic cleanup and may retain old secrets or removed settings. To roll back a configuration upgraded to schema V4 for use with an older binary, copy `config.toml.v3.backup` back to `config.toml` (and replace the binary with the matching older version). Keep `~/.zeroclaw/.secret_key` with `config.toml`; without a matching key, ZeroClaw cannot decrypt stored API keys and setup or service startup fails.

@@ -107,11 +107,12 @@ ZClaw stores its state under `~/.zeroclaw`:
 | --- | --- |
 | `~/.zeroclaw/bin/zeroclaw` | Managed ZeroClaw executable |
 | `~/.zeroclaw/config.toml` | ZeroClaw gateway, agent, and provider configuration |
+| `~/.zeroclaw/.secret_key` | Key used by ZeroClaw with `config.toml` to encrypt stored API keys; keep it with `config.toml` |
 | `~/.zeroclaw/config.toml.backup` | Previous configuration saved by the latest `config migrate` (mode `0600`) |
 | `~/.zeroclaw/config.toml.v3.backup` | Schema V3 original kept on first upgrade (mode `0600`, not replaced) |
 | `~/.zeroclaw/zclaw_ui.tsv` | UI endpoint, agent alias, webhook secret, bearer token, and setup state |
 | `~/.zeroclaw/zclaw_providers.tsv` | Provider aliases, models, endpoints, and API keys |
 
-The TSV files are plain text and the migration backup files can contain old secrets or plaintext keys from hand edits. Protect the home directory, avoid copying these files into logs, bug reports, or source control, and delete migration backups once they are no longer needed for rollback.
+The TSV files are plain text and the migration backup files can contain old secrets or plaintext keys from hand edits. Protect the home directory, avoid copying these files into logs, bug reports, or source control, and delete migration backups once they are no longer needed for rollback. Restoring or moving `config.toml` without its `.secret_key` makes ZeroClaw fail to decrypt stored API keys during setup and service startup.
 
 The bundled installer downloads the AArch64 GNU/Linux ZeroClaw `v0.9.1` gnu archive and verifies its SHA-256. An executable at `~/.zeroclaw/bin/zeroclaw` is reused only when `zeroclaw --version` reports `0.9.1`; older or unrecognized executables are downloaded and replaced, while a newer installed version is reported as unsupported and not overwritten. The download cache (`zeroclaw.tar.gz`) is kept for reuse and replaced when its checksum no longer matches `v0.9.1`.

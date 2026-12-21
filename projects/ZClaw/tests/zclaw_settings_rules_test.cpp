@@ -38,6 +38,12 @@ int main()
     assert(zclaw::setup_edit_field_for_row(hosted, 2) == zclaw::SetupEditField::None);
     zclaw::SetupValidation validation = zclaw::validate_setup_provider(hosted);
     assert(!validation.valid && validation.row == 1);
+    hosted.api_key = "bad\nkey";
+    validation = zclaw::validate_setup_provider(hosted);
+    assert(!validation.valid && validation.row == 1);
+    assert(validation.error == "API Key cannot contain line breaks.");
+    hosted.api_key = "bad\rkey";
+    assert(!zclaw::validate_setup_provider(hosted).valid);
     hosted.api_key = "key";
     assert(zclaw::validate_setup_provider(hosted).valid);
 
@@ -53,6 +59,10 @@ int main()
     assert(custom.wire_api == "completions");
     validation = zclaw::validate_setup_provider(custom);
     assert(!validation.valid && validation.row == 2);
+    custom.api_key = "bad\nkey";
+    validation = zclaw::validate_setup_provider(custom);
+    assert(!validation.valid && validation.row == 2);
+    assert(validation.error == "API Key cannot contain line breaks.");
     custom.api_key = "key";
     custom.uri = "ftp://invalid";
     validation = zclaw::validate_setup_provider(custom);
@@ -66,6 +76,10 @@ int main()
     const zclaw::ProviderConfig ollama = {"local", "ollama", "llama", "", ""};
     assert(zclaw::setup_edit_field_for_row(ollama, 1) == zclaw::SetupEditField::None);
     assert(zclaw::validate_setup_provider(ollama).valid);
+    zclaw::ProviderConfig ollama_with_newline = ollama;
+    ollama_with_newline.api_key = "bad\nkey";
+    validation = zclaw::validate_setup_provider(ollama_with_newline);
+    assert(!validation.valid && validation.error == "API Key cannot contain line breaks.");
 
     assert(zclaw::provider_edit_field_for_row(3) == zclaw::ProviderEditField::Uri);
     assert(zclaw::provider_edit_field_for_row(5) == zclaw::ProviderEditField::WireApi);
