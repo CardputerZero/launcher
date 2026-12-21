@@ -122,12 +122,17 @@ for backend in device sdl; do
     "$build_dir/test_$backend"
 done
 
+handover_flags=()
+if grep -q 'battery_clock_ms' "$project/main/ui/ui_low_battery.cpp"; then
+    handover_flags=(-DHAVE_BATTERY_CLOCK_MS=1)
+fi
+
 for backend in device sdl; do
     backend_flags=()
     if [[ $backend == sdl ]]; then
         backend_flags=(-DTEST_SDL_BACKEND)
     fi
-    compile "$test_dir/test_ui_lock_handover.cpp" "$build_dir/$backend/test_ui_lock_handover.cpp.o" "${backend_flags[@]}"
+    compile "$test_dir/test_ui_lock_handover.cpp" "$build_dir/$backend/test_ui_lock_handover.cpp.o" "${backend_flags[@]}" "${handover_flags[@]}"
 done
 wait_for_compilers
 

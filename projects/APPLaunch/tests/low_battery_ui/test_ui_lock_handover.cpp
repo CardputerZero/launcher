@@ -112,6 +112,13 @@ static int sound_plays(const char *asset)
 
 extern "C" cp0_battery_info_t cp0_battery_read() { ++battery_reads; return battery; }
 extern "C" void cp0_system_shutdown() { ++shutdown_calls; }
+extern "C" void cp0_system_reboot() {}
+extern "C" int cp0_backlight_write(int val) { return val; }
+extern "C" int cp0_file_read_first_line(const char *, char *out, int out_size)
+{
+    if (out && out_size > 0) out[0] = '\0';
+    return -1;
+}
 
 extern "C" void cp0_status_pause_set(int paused) { status_pause = paused ? 1 : 0; }
 extern "C" int cp0_status_pause_get(void) { return status_pause; }
@@ -1429,6 +1436,9 @@ int main()
     test_sdl_mouse_driver_handover_first_click();
 #endif
     lv_init();
+#ifdef HAVE_BATTERY_CLOCK_MS
+    battery_clock_ms = []() -> uint32_t { return lv_tick_get(); };
+#endif
     auto *display = lv_display_create(320, 170);
     assert(display);
     LV_EVENT_KEYBOARD = lv_event_register_id();
