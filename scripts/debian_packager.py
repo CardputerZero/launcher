@@ -47,6 +47,9 @@ OPTIONAL_BINARIES = (
     "M5CardputerZero-Calculator",
     "ZClaw",
 )
+APPSTORE_BIN_NAME = "M5CardputerZero-AppStore"
+APPSTORE_SERVICE_NAME = "appstore.service"
+APPSTORE_TIMER_NAME = "appstore.timer"
 
 
 # Application packages installed by pi-gen/stage2/05-cardputerzero/03-run.sh.
@@ -237,7 +240,264 @@ def _control_text(config: PackageConfig) -> str:
     return "".join(f"{key}: {value}\n" for key, value in fields.items())
 
 
-def _postinst_text(config: PackageConfig) -> str:
+def _appstore_units_supported(config: PackageConfig) -> bool:
+    """Only the standard UID 1000 user-scope APPLaunch package owns these units."""
+    return (
+        config.app_name == APP_NAME
+        and config.package_name == PACKAGE_NAME
+        and config.service_scope == "user"
+    )
+
+
+def _appstore_unit_files_present(package_root: Path, config: PackageConfig) -> bool:
+    if not _appstore_units_supported(config):
+        return False
+    binary = package_root / Path(*config.bin_path.parts) / APPSTORE_BIN_NAME
+    return (
+        binary.is_file()
+        and not binary.is_symlink()
+        and (binary.stat().st_mode & 0o111) != 0
+    )
+
+
+def _appstore_service_text() -> str:
+    appstore_path = "/" + _posix_path(
+        INSTALL_PARENT / APP_NAME / "bin" / APPSTORE_BIN_NAME
+    )
+    return f"""[Unit]
+Description=CardputerZero AppStore install report tick
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart={appstore_path} --install-report-tick
+TimeoutStartSec=infinity
+UMask=0077
+NoNewPrivileges=true
+"""
+
+
+def _appstore_timer_text() -> str:
+    return f"""[Unit]
+Description=CardputerZero AppStore install report timer
+StartLimitIntervalSec=0
+
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+Unit={APPSTORE_SERVICE_NAME}
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def _appstore_shell_vars() -> str:
+    timer_file = f"/{_posix_path(SERVICE_PATH / APPSTORE_TIMER_NAME)}"
+    service_file = f"/{_posix_path(SERVICE_PATH / APPSTORE_SERVICE_NAME)}"
+    return (
+        f'\nAPPSTORE_TIMER_NAME="{APPSTORE_TIMER_NAME}"'
+        f'\nAPPSTORE_SERVICE_NAME="{APPSTORE_SERVICE_NAME}"'
+        f'\nAPPSTORE_TIMER_FILE="{timer_file}"'
+        f'\nAPPSTORE_SERVICE_FILE="{service_file}"'
+    )
+
+
+def _user_link_helpers() -> str:
+    return r"""
+user_unit_link_state() {
+    state_home=$1
+    state_subdir=$2
+    state_name=$3
+    state_target=$4
+    state_fallback=${5:-}
+    [ -n "$state_home" ] || return 4
+    state_base=$state_home/.config/systemd/user
+    state_link=$state_base/$state_subdir/$state_name
+    if [ -L "$state_link" ]; then
+        [ "$(readlink -- "$state_link" 2>/dev/null || true)" = "$state_target" ] && return 0
+        return 3
+    fi
+    [ -e "$state_link" ] && return 3
+    if [ -n "$state_fallback" ]; then
+        state_link=$state_base/$state_fallback/$state_name
+        if [ -L "$state_link" ]; then
+            [ "$(readlink -- "$state_link" 2>/dev/null || true)" = "$state_target" ] && return 0
+            return 3
+        fi
+        [ -e "$state_link" ] && return 3
+    fi
+    return 4
+}
+
+link_user_unit() {
+    link_user=$1
+    link_home=$2
+    link_subdir=$3
+    link_name=$4
+    link_target=$5
+    link_fallback=${6:-}
+    [ -n "$link_user" ] && [ -n "$link_home" ] || return 2
+    command -v runuser >/dev/null 2>&1 || return 2
+    runuser -u "$link_user" -- sh -c '
+        home=$1
+        subdir=$2
+        name=$3
+        target=$4
+        fallback=$5
+        [ -n "$home" ] || exit 2
+        check_link() {
+            path=$1/$name
+            if [ -L "$path" ]; then
+                [ "$(readlink -- "$path" 2>/dev/null || true)" = "$target" ] && return 0
+                echo "kept existing user unit link $path" >&2
+                return 3
+            fi
+            [ -e "$path" ] && { echo "kept existing user unit link $path" >&2; return 3; }
+            return 4
+        }
+        base=$home/.config/systemd/user
+        check_link "$base/$subdir"; rc=$?
+        [ "$rc" = 0 ] && exit 0
+        [ "$rc" = 3 ] && exit 3
+        if [ -n "$fallback" ]; then
+            check_link "$base/$fallback"; rc=$?
+            [ "$rc" = 0 ] && exit 0
+            [ "$rc" = 3 ] && exit 3
+        fi
+        if mkdir -p -- "$base/$subdir" 2>/dev/null &&
+           ln -s -- "$target" "$base/$subdir/$name" 2>/dev/null; then
+            exit 0
+        fi
+        if [ -n "$fallback" ]; then
+            fallback_dir=$base/$fallback
+            if [ -d "$fallback_dir" ] && [ -w "$fallback_dir" ]; then
+                check_link "$fallback_dir"; rc=$?
+                [ "$rc" = 0 ] && exit 0
+                [ "$rc" = 3 ] && exit 3
+                if ln -s -- "$target" "$fallback_dir/$name" 2>/dev/null; then
+                    echo "created user-level fallback link $fallback_dir/$name" >&2
+                    exit 0
+                fi
+            fi
+        fi
+        echo "failed to create user unit link $base/$subdir/$name" >&2
+        exit 1
+    ' sh "$link_home" "$link_subdir" "$link_name" "$link_target" "$link_fallback"
+}
+
+remove_user_unit_link() {
+    remove_user=$1
+    remove_home=$2
+    remove_subdir=$3
+    remove_name=$4
+    remove_target=$5
+    [ -n "$remove_user" ] && [ -n "$remove_home" ] || return 0
+    command -v runuser >/dev/null 2>&1 || return 0
+    runuser -u "$remove_user" -- sh -c '
+        link=$1/.config/systemd/user/$2/$3
+        if [ -L "$link" ] && [ "$(readlink -- "$link" 2>/dev/null || true)" = "$4" ]; then
+            rm -f -- "$link"
+        fi
+    ' sh "$remove_home" "$remove_subdir" "$remove_name" "$remove_target" >/dev/null 2>&1 || true
+}
+"""
+
+
+def _offline_user_service_helper(app_name: str) -> str:
+    return f"""
+enable_user_service_offline() {{
+    if [ -z "$APP_USER" ] || [ -z "$APP_HOME" ]; then
+        echo "{app_name}: user or home missing; skip user service offline link" >&2
+        return 0
+    fi
+    if ! command -v runuser >/dev/null 2>&1; then
+        echo "{app_name}: runuser unavailable; skip user service offline link" >&2
+        return 0
+    fi
+    if link_user_unit "$APP_USER" "$APP_HOME" "default.target.wants" "$SERVICE_NAME" "$SERVICE_FILE"; then
+        echo "{app_name}: enabled user service for UID $APP_UID on first boot" >&2
+    else
+        echo "{app_name}: failed to enable user service offline for UID $APP_UID; left existing path unchanged" >&2
+    fi
+    return 0
+}}
+"""
+
+
+def _appstore_helpers(app_name: str, *, with_timer: bool) -> str:
+    helper = f"""
+remove_appstore_links() {{
+    remove_user_unit_link "$APP_USER" "$APP_HOME" "timers.target.wants" \\
+        "$APPSTORE_TIMER_NAME" "$APPSTORE_TIMER_FILE"
+    remove_user_unit_link "$APP_USER" "$APP_HOME" "default.target.wants" \\
+        "$APPSTORE_TIMER_NAME" "$APPSTORE_TIMER_FILE"
+    remove_user_unit_link "$APP_USER" "$APP_HOME" "default.target.wants" \\
+        "$APPSTORE_SERVICE_NAME" "$APPSTORE_SERVICE_FILE"
+}}
+
+appstore_links_owned() {{
+    [ -n "$APP_HOME" ] || return 1
+    timer_link="$APP_HOME/.config/systemd/user/timers.target.wants/$APPSTORE_TIMER_NAME"
+    fallback_timer_link="$APP_HOME/.config/systemd/user/default.target.wants/$APPSTORE_TIMER_NAME"
+    service_link="$APP_HOME/.config/systemd/user/default.target.wants/$APPSTORE_SERVICE_NAME"
+    if [ -L "$timer_link" ] &&
+       [ "$(readlink -- "$timer_link" 2>/dev/null || true)" = "$APPSTORE_TIMER_FILE" ]; then
+        return 0
+    fi
+    if [ -L "$fallback_timer_link" ] &&
+       [ "$(readlink -- "$fallback_timer_link" 2>/dev/null || true)" = "$APPSTORE_TIMER_FILE" ]; then
+        return 0
+    fi
+    if [ -L "$service_link" ] &&
+       [ "$(readlink -- "$service_link" 2>/dev/null || true)" = "$APPSTORE_SERVICE_FILE" ]; then
+        return 0
+    fi
+    return 1
+}}
+
+appstore_is_owned() {{
+    [ -f "$APPSTORE_SERVICE_FILE" ] || [ -f "$APPSTORE_TIMER_FILE" ] ||
+        appstore_links_owned
+}}
+
+cleanup_appstore_units() {{
+    appstore_is_owned || return 0
+    if command -v systemctl >/dev/null 2>&1 && systemd_is_running && [ -n "$APP_USER" ]; then
+        user_systemctl --no-block stop "$APPSTORE_TIMER_NAME" >/dev/null 2>&1 || true
+        user_systemctl --no-block stop "$APPSTORE_SERVICE_NAME" >/dev/null 2>&1 || true
+    fi
+    remove_appstore_links
+    if command -v systemctl >/dev/null 2>&1 && systemd_is_running && [ -n "$APP_USER" ]; then
+        user_systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+}}
+"""
+    if with_timer:
+        helper += f"""
+enable_appstore_timer_offline() {{
+    if [ -z "$APP_USER" ] || [ -z "$APP_HOME" ]; then
+        echo "{app_name}: user or home missing; skip AppStore install report timer offline link" >&2
+        return 0
+    fi
+    if ! command -v runuser >/dev/null 2>&1; then
+        echo "{app_name}: runuser unavailable; skip AppStore install report timer offline link" >&2
+        return 0
+    fi
+    if link_user_unit "$APP_USER" "$APP_HOME" "timers.target.wants" \\
+        "$APPSTORE_TIMER_NAME" "$APPSTORE_TIMER_FILE" "default.target.wants"; then
+        echo "{app_name}: enabled AppStore install report timer for UID $APP_UID on first boot" >&2
+    else
+        echo "{app_name}: failed to enable AppStore install report timer offline for UID $APP_UID; left existing path unchanged" >&2
+    fi
+    return 0
+}}
+"""
+    return helper
+
+
+def _postinst_text(config: PackageConfig, appstore_units_present: bool = False) -> str:
     service_file = f"/{_posix_path(config.service_path / f'{config.app_name}.service')}"
     service_name = f"{config.app_name}.service"
     adb_migration = ""
@@ -276,60 +536,147 @@ else
 fi
 exit 0
 """
-    return f"""#!/bin/sh
-set -e
-mkdir -p /var/cache/{config.app_name}
-chown 1000:1000 /var/cache/{config.app_name} || true
-ln -sfn /var/cache/{config.app_name} /usr/share/{config.app_name}/cache
-{_postinst_tmpfiles_snippet()}
-	APP_UID=1000
-	APP_USER="$(getent passwd "$APP_UID" | cut -d: -f1)"
-	APP_GID="$(getent passwd "$APP_UID" | cut -d: -f4)"
-	APP_HOME="$(getent passwd "$APP_UID" | cut -d: -f6)"
-	SERVICE_NAME="{service_name}"
-	SERVICE_FILE="{service_file}"
-	{adb_migration}
-
-systemd_is_running() {{
-    [ -d /run/systemd/system ] && [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ]
-}}
-
-	user_systemctl() {{
-    runuser -u "$APP_USER" -- env \\
-        XDG_RUNTIME_DIR="/run/user/$APP_UID" \\
-        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$APP_UID/bus" \\
-	        systemctl --user "$@"
-	}}
-
-	enable_user_service_offline() {{
-	    USER_WANTS="$APP_HOME/.config/systemd/user/default.target.wants"
-	    install -d -m 0755 -o "$APP_UID" -g "$APP_GID" "$USER_WANTS"
-	    ln -sfn "$SERVICE_FILE" "$USER_WANTS/$SERVICE_NAME"
-	    chown -h "$APP_UID:$APP_GID" "$USER_WANTS/$SERVICE_NAME"
-	}}
-
-	if command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_FILE" ]; then
-	    # A global user-service link starts the launcher in greeter and service
-	    # accounts too. Remove legacy global enablement and scope it to UID 1000.
-	    systemctl --global disable "$SERVICE_NAME" || true
-	    if systemd_is_running && [ -n "$APP_USER" ]; then
+    if _appstore_units_supported(config):
+        appstore_vars = _appstore_shell_vars()
+        service_helpers = (
+            _user_link_helpers()
+            + _offline_user_service_helper(config.app_name)
+            + _appstore_helpers(config.app_name, with_timer=appstore_units_present)
+        )
+        if appstore_units_present:
+            appstore_before = ""
+            appstore_after = f"""
+if [ -n "$APP_USER" ] && [ -n "$APP_HOME" ]; then
+    remove_user_unit_link "$APP_USER" "$APP_HOME" "default.target.wants" \\
+        "$APPSTORE_SERVICE_NAME" "$APPSTORE_SERVICE_FILE"
+    if [ "$USER_MANAGER_ONLINE" = 1 ]; then
+        timer_state=0
+        user_unit_link_state "$APP_HOME" "timers.target.wants" \\
+            "$APPSTORE_TIMER_NAME" "$APPSTORE_TIMER_FILE" "default.target.wants" \\
+            || timer_state=$?
+        if [ "$timer_state" = 3 ]; then
+            echo "{config.app_name}: kept existing non-package AppStore timer link; skip timer enable" >&2
+        elif [ "$timer_state" = 0 ]; then
+            if user_systemctl --no-block restart "$APPSTORE_TIMER_NAME" >/dev/null 2>&1; then
+                echo "{config.app_name}: enabled AppStore install report timer for UID $APP_UID" >&2
+            else
+                echo "{config.app_name}: failed to restart AppStore install report timer; continuing" >&2
+            fi
+        elif user_systemctl enable "$APPSTORE_TIMER_NAME" >/dev/null 2>&1 &&
+             user_systemctl --no-block restart "$APPSTORE_TIMER_NAME" >/dev/null 2>&1; then
+            echo "{config.app_name}: enabled AppStore install report timer for UID $APP_UID" >&2
+        else
+            echo "{config.app_name}: failed to enable AppStore install report timer online; falling back to offline link" >&2
+            enable_appstore_timer_offline
+        fi
+    else
+        enable_appstore_timer_offline
+    fi
+else
+    echo "{config.app_name}: UID 1000 user or home not found; skip AppStore install report timer" >&2
+fi
+""".rstrip("\n")
+        else:
+            # Clean up stale units before the launcher block reloads systemd so
+            # an active old timer/service can still be stopped by name.
+            appstore_before = """
+if appstore_is_owned; then
+    cleanup_appstore_units
+fi
+"""
+            appstore_after = ""
+        launcher_block = f"""\tUSER_MANAGER_ONLINE=0
+\tif [ -f "$SERVICE_FILE" ]; then
+\t    if command -v systemctl >/dev/null 2>&1; then
+\t        # A global user-service link starts the launcher in greeter and service
+\t        # accounts too. Remove legacy global enablement and scope it to UID 1000.
+\t        systemctl --global disable "$SERVICE_NAME" || true
+\t    fi
+\t    if [ -n "$APP_USER" ] && systemd_is_running && command -v systemctl >/dev/null 2>&1; then
+\t        if command -v loginctl >/dev/null 2>&1; then
+\t            loginctl enable-linger "$APP_USER" || true
+\t        fi
+\t        systemctl daemon-reload
+\t        if systemctl start "user@$APP_UID.service" && user_systemctl daemon-reload; then
+\t            USER_MANAGER_ONLINE=1
+\t            user_systemctl enable "$SERVICE_NAME"
+\t            user_systemctl restart "$SERVICE_NAME" || user_systemctl start "$SERVICE_NAME"
+\t        else
+\t            echo "{config.app_name}: user manager unavailable; using offline user links for UID $APP_UID" >&2
+\t        fi
+\t    elif [ -z "$APP_USER" ]; then
+\t        echo "{config.app_name}: UID 1000 user not found; skip user service enable/start" >&2
+\t    elif ! systemd_is_running; then
+\t        echo "{config.app_name}: systemd is not running; using offline user links for UID $APP_UID" >&2
+\t    else
+\t        echo "{config.app_name}: systemctl unavailable; using offline user links for UID $APP_UID" >&2
+\t    fi
+\t    if [ "$USER_MANAGER_ONLINE" != 1 ] && [ -n "$APP_USER" ]; then
+\t        enable_user_service_offline
+\t    fi
+\telse
+\t    echo "{config.app_name}: service file missing; skip user service enable/start" >&2
+\tfi"""
+    else:
+        appstore_vars = ""
+        service_helpers = f"""
+\tenable_user_service_offline() {{
+\t    USER_WANTS="$APP_HOME/.config/systemd/user/default.target.wants"
+\t    install -d -m 0755 -o "$APP_UID" -g "$APP_GID" "$USER_WANTS"
+\t    ln -sfn "$SERVICE_FILE" "$USER_WANTS/$SERVICE_NAME"
+\t    chown -h "$APP_UID:$APP_GID" "$USER_WANTS/$SERVICE_NAME"
+\t}}
+"""
+        appstore_before = ""
+        appstore_after = ""
+        launcher_block = f"""\tif command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_FILE" ]; then
+\t    # A global user-service link starts the launcher in greeter and service
+\t    # accounts too. Remove legacy global enablement and scope it to UID 1000.
+\t    systemctl --global disable "$SERVICE_NAME" || true
+\t    if systemd_is_running && [ -n "$APP_USER" ]; then
         if command -v loginctl >/dev/null 2>&1; then
             loginctl enable-linger "$APP_USER" || true
         fi
         systemctl daemon-reload
         systemctl start "user@$APP_UID.service"
         user_systemctl daemon-reload
-	        user_systemctl enable "$SERVICE_NAME"
-	        user_systemctl restart "$SERVICE_NAME" || user_systemctl start "$SERVICE_NAME"
-	    elif [ -n "$APP_USER" ]; then
-	        enable_user_service_offline
-	        echo "{config.app_name}: enabled user service for UID $APP_UID on first boot" >&2
-	    else
-	        echo "{config.app_name}: UID 1000 user not found; skip user service enable/start" >&2
-	    fi
+\t        user_systemctl enable "$SERVICE_NAME"
+\t        user_systemctl restart "$SERVICE_NAME" || user_systemctl start "$SERVICE_NAME"
+\t    elif [ -n "$APP_USER" ]; then
+\t        enable_user_service_offline
+\t        echo "{config.app_name}: enabled user service for UID $APP_UID on first boot" >&2
+\t    else
+\t        echo "{config.app_name}: UID 1000 user not found; skip user service enable/start" >&2
+\t    fi
 else
     echo "{config.app_name}: systemctl unavailable or service file missing; skip user service enable/start" >&2
-fi
+fi"""
+    return f"""#!/bin/sh
+set -e
+mkdir -p /var/cache/{config.app_name}
+chown 1000:1000 /var/cache/{config.app_name} || true
+ln -sfn /var/cache/{config.app_name} /usr/share/{config.app_name}/cache
+{_postinst_tmpfiles_snippet()}
+\tAPP_UID=1000
+\tAPP_USER="$(getent passwd "$APP_UID" | cut -d: -f1)"
+\tAPP_GID="$(getent passwd "$APP_UID" | cut -d: -f4)"
+\tAPP_HOME="$(getent passwd "$APP_UID" | cut -d: -f6)"
+\tSERVICE_NAME="{service_name}"
+\tSERVICE_FILE="{service_file}"{appstore_vars}
+\t{adb_migration}
+
+systemd_is_running() {{
+    [ -d /run/systemd/system ] && [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ]
+}}
+
+\tuser_systemctl() {{
+    runuser -u "$APP_USER" -- env \\
+        XDG_RUNTIME_DIR="/run/user/$APP_UID" \\
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$APP_UID/bus" \\
+\t        systemctl --user "$@"
+\t}}
+{service_helpers}
+{appstore_before}{launcher_block}{appstore_after}
 exit 0
 """
 
@@ -360,13 +707,31 @@ case "$1" in
 esac
 exit 0
 """
+    if _appstore_units_supported(config):
+        appstore_vars = _appstore_shell_vars()
+        appstore_helpers = _user_link_helpers() + _appstore_helpers(
+            config.app_name, with_timer=False
+        )
+        appstore_cleanup = """
+        if appstore_is_owned; then
+            cleanup_appstore_units
+        fi"""
+        launcher_link_cleanup = """            remove_user_unit_link "$APP_USER" "$APP_HOME" "default.target.wants" \\
+                "$SERVICE_NAME" "$SERVICE_FILE\""""
+    else:
+        appstore_vars = ""
+        appstore_helpers = ""
+        appstore_cleanup = ""
+        launcher_link_cleanup = """\t            if [ -n "$APP_HOME" ]; then
+\t                rm -f "$APP_HOME/.config/systemd/user/default.target.wants/$SERVICE_NAME"
+\t            fi"""
     return f"""#!/bin/sh
 set -e
-	APP_UID=1000
-	APP_USER="$(getent passwd "$APP_UID" | cut -d: -f1)"
-	APP_HOME="$(getent passwd "$APP_UID" | cut -d: -f6)"
+\tAPP_UID=1000
+\tAPP_USER="$(getent passwd "$APP_UID" | cut -d: -f1)"
+\tAPP_HOME="$(getent passwd "$APP_UID" | cut -d: -f6)"
 SERVICE_NAME="{service_name}"
-SERVICE_FILE="{service_file}"
+SERVICE_FILE="{service_file}"{appstore_vars}
 
 systemd_is_running() {{
     [ -d /run/systemd/system ] && [ "$(ps -p 1 -o comm= 2>/dev/null)" = "systemd" ]
@@ -378,7 +743,7 @@ user_systemctl() {{
         DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$APP_UID/bus" \\
         systemctl --user "$@"
 }}
-
+{appstore_helpers}
 case "$1" in
     remove|deconfigure)
         if command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_FILE" ]; then
@@ -386,11 +751,9 @@ case "$1" in
                 user_systemctl stop "$SERVICE_NAME" || true
                 user_systemctl disable "$SERVICE_NAME" || true
             fi
-	            systemctl --global disable "$SERVICE_NAME" || true
-	            if [ -n "$APP_HOME" ]; then
-	                rm -f "$APP_HOME/.config/systemd/user/default.target.wants/$SERVICE_NAME"
-	            fi
-        fi
+\t            systemctl --global disable "$SERVICE_NAME" || true
+{launcher_link_cleanup}
+        fi{appstore_cleanup}
         rm -rf /var/cache/{config.app_name}
         ;;
 esac
@@ -1025,13 +1388,22 @@ def prepare_package_tree(
     _copy_file(binary, paths.package_root / Path(*config.bin_path.parts) / config.bin_name, mode=0o755)
 
     copied_bins = _copy_optional_binaries(paths.src_dir, paths.package_root, config)
+    appstore_units_present = _appstore_unit_files_present(paths.package_root, config)
     _write_text(paths.package_root / "DEBIAN" / "control", _control_text(config))
-    _write_text(paths.package_root / "DEBIAN" / "postinst", _postinst_text(config), mode=0o755)
+    _write_text(
+        paths.package_root / "DEBIAN" / "postinst",
+        _postinst_text(config, appstore_units_present=appstore_units_present),
+        mode=0o755,
+    )
     _write_text(paths.package_root / "DEBIAN" / "prerm", _prerm_text(config), mode=0o755)
     _write_text(
         paths.package_root / Path(*config.service_path.parts) / f"{config.app_name}.service",
         _service_text(config),
     )
+    if appstore_units_present:
+        unit_root = paths.package_root / Path(*SERVICE_PATH.parts)
+        _write_text(unit_root / APPSTORE_SERVICE_NAME, _appstore_service_text())
+        _write_text(unit_root / APPSTORE_TIMER_NAME, _appstore_timer_text())
     if config.app_name == APP_NAME and config.package_name == PACKAGE_NAME:
         doc_dir = paths.package_root / "usr" / "share" / "doc" / config.package_name
         font_licenses = (
