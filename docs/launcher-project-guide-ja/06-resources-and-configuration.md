@@ -99,7 +99,7 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 
 ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` では解決しません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）が定義します。`cp0_lvgl` は UI ロックを実装せず、`lock_file` 特殊パスも持ちません。
 
-`keyboard_device` は内蔵キーボードだけを指します。外付け USB / Bluetooth キーボードは udev が自動的に検出するため、設定は不要です。
+`keyboard_device` は内蔵キーボードだけを指します。外付け USB / Bluetooth キーボードは既定で無効で、`external_keyboard`（Settings → Keyboard → External）を有効にした場合だけ udev で検出されます。
 
 ### 3.2 SDL 実装 `sdl_lvgl_file.cpp`
 
@@ -299,6 +299,7 @@ cp0_signal_config_api({"Save"}, save_callback);
 | `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | 自動ロックまでの待機時間：`0/10/30/60/120/180/300` 秒、既定値 `30`。`0` は自動ロックだけを無効にする |
 | `bt_named_only` | Bluetooth 設定 | 名前のある Bluetooth デバイスだけを表示するか。既定値は `1` |
 | `bt_power` | Bluetooth 設定、`launcher_bluetooth_power.cpp` | アダプタ電源の選択を永続化する値（`0/1`）。設定ページが書き込み、起動後に再適用する。未設定時は BlueZ の既定の電源投入動作をそのまま使う |
+| `external_keyboard` | Settings → Keyboard → External（`settings_external_keyboard.cpp`）、`commount.cpp`、`cp0_lvgl_config.cpp`、`cp0_lvgl_keyboard.c` | 外付け USB / Bluetooth キーボードを有効にするか。既定値は `0`（無効）。切り替えは約 0.5 秒で反映され、保存すると再起動後も維持される |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | 外部プロセス / PTY コマンドで権限を下げる際のユーザー設定 |
 
 `extport_usb` と `extport_5vout` は `cp0_signal_settings_api` の GPIO 名（`GROVE5V`、`EXT5V` の別名）であり、設定ファイルの key ではありません。ExtPort の Ext 5V / Grove 5V スイッチは永続化されません。`init_lvgl_saved_settings()` は起動のたびに両方の出力をオフにします。
@@ -320,6 +321,7 @@ cp0_signal_config_api({"Save"}, save_callback);
 - `settings_screen_timeout_page.cpp` の `settings_dark_time_com::write()`: `SetInt` と `Save` で `dark_time` を保存し、失敗時は以前の値に戻します。`ui_screensaver.cpp` が自動ロック用に読み取ります。Never でも TAB 長押しによる手動ロックは有効です。
 - `Speaker::apply_value()`: システム音量を書き込み、`volume` を保存します。
 - `Bluetooth::toggle_named_only()`: `bt_named_only` を保存します。
+- `external_keyboard_api()`: `SetManyAndSave` で `external_keyboard` を保存します。既定値は無効です。
 
 例:
 

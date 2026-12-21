@@ -15,6 +15,7 @@
 #define CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT 3u
 #define CP0_KEYBOARD_HOTPLUG_RETRY_BASE_MS 500u
 #define CP0_KEYBOARD_HOTPLUG_RETRY_SLOW_MS 5000u
+#define CP0_KEYBOARD_CONFIG_POLL_MS 250u
 
 typedef enum {
     CP0_KEYBOARD_HOTPLUG_NONE = 0,
@@ -34,14 +35,91 @@ static inline bool cp0_keyboard_devnode_is_event(const char *devnode)
     return devnode && strncmp(devnode, "/dev/input/event", 16) == 0;
 }
 
+static inline bool cp0_keyboard_udev_device_allowed(bool external_enabled, bool builtin)
+{
+    return builtin || external_enabled;
+}
+
+static inline bool cp0_keyboard_key_event_allowed(bool external_enabled, bool device_builtin)
+{
+    return cp0_keyboard_udev_device_allowed(external_enabled, device_builtin);
+}
+
+static inline bool cp0_keyboard_esc_reset_needed(bool removed_esc_pressed,
+                                                 bool any_remaining_esc_pressed)
+{
+    return removed_esc_pressed && !any_remaining_esc_pressed;
+}
+
+static inline bool cp0_keyboard_monitor_recovery_needed(bool external_enabled,
+                                                        bool has_builtin)
+{
+    return external_enabled || !has_builtin;
+}
+
+typedef enum {
+    CP0_KEYBOARD_EXTERNAL_UNCHANGED = 0,
+    CP0_KEYBOARD_EXTERNAL_ENABLE,
+    CP0_KEYBOARD_EXTERNAL_DISABLE,
+} cp0_keyboard_external_transition_t;
+
+static inline cp0_keyboard_external_transition_t cp0_keyboard_external_transition(
+    bool current, bool desired)
+{
+    if (current == desired) return CP0_KEYBOARD_EXTERNAL_UNCHANGED;
+    return desired ? CP0_KEYBOARD_EXTERNAL_ENABLE : CP0_KEYBOARD_EXTERNAL_DISABLE;
+}
+
+typedef void (*cp0_keyboard_external_action_fn)(void *context);
+
+static inline cp0_keyboard_external_transition_t cp0_keyboard_apply_external_transition(
+    bool *current, bool desired, cp0_keyboard_external_action_fn enable_action,
+    cp0_keyboard_external_action_fn disable_action, void *context)
+{
+    if (!current) return CP0_KEYBOARD_EXTERNAL_UNCHANGED;
+    const cp0_keyboard_external_transition_t transition =
+        cp0_keyboard_external_transition(*current, desired);
+    if (transition == CP0_KEYBOARD_EXTERNAL_UNCHANGED) return transition;
+    *current = desired;
+    if (transition == CP0_KEYBOARD_EXTERNAL_ENABLE) {
+        if (enable_action) enable_action(context);
+    } else if (disable_action) {
+        disable_action(context);
+    }
+    return transition;
+}
+
+static inline bool cp0_keyboard_config_check_due(uint64_t now_ms, uint64_t next_ms)
+{
+    return now_ms >= next_ms;
+}
+
+static inline uint64_t cp0_keyboard_next_config_check_ms(uint64_t now_ms)
+{
+    return now_ms + CP0_KEYBOARD_CONFIG_POLL_MS;
+}
+
+static inline int cp0_keyboard_external_config_enabled_text(const char *value)
+{
+    return value && strcmp(value, "1") == 0 ? 1 : 0;
+}
+
+static inline int cp0_keyboard_external_config_enabled_int(int value)
+{
+    return value == 1 ? 1 : 0;
+}
+
 static inline cp0_keyboard_hotplug_action_t cp0_keyboard_hotplug_action(
-    const char *action, const char *devnode, bool keyboard_property, bool builtin)
+    bool external_enabled, const char *action, const char *devnode,
+    bool keyboard_property, bool builtin)
 {
     if (!action || !cp0_keyboard_devnode_is_event(devnode))
         return CP0_KEYBOARD_HOTPLUG_NONE;
     if (strcmp(action, "remove") == 0)
         return CP0_KEYBOARD_HOTPLUG_REMOVE;
     if (strcmp(action, "add") != 0 && strcmp(action, "change") != 0)
+        return CP0_KEYBOARD_HOTPLUG_NONE;
+    if (!cp0_keyboard_udev_device_allowed(external_enabled, builtin))
         return CP0_KEYBOARD_HOTPLUG_NONE;
     return (keyboard_property || builtin) ? CP0_KEYBOARD_HOTPLUG_ADD
                                           : CP0_KEYBOARD_HOTPLUG_NONE;

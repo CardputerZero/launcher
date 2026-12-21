@@ -72,6 +72,7 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 ```c
 void cp0_lvgl_init(void);
 const char *cp0_file_path_c(const char *file);
+int cp0_external_keyboard_config_enabled(void);
 int cp0_dir_list(const char *path, cp0_dirent_t *entries, int max_entries, int *out_count);
 cp0_watcher_t cp0_dir_watch_start(const char *path);
 int cp0_dir_watch_poll(cp0_watcher_t watcher);
@@ -80,6 +81,8 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
 `cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
+
+`cp0_external_keyboard_config_enabled` 读取配置 key `external_keyboard`，只有精确值为 `"1"` 时返回 `1`；配置缺失、取值非法或读取失败时返回 `0`（关闭）。配置服务已初始化时返回其中的实际配置值；未初始化时，设备构建会回落到桌面用户的 `~/.config/cardputerzero/config.json`，并约每秒刷新一次该缓存值，SDL 构建返回默认关闭。SDL 键盘后端不使用这个开关，主机键盘输入不受影响。
 
 返回的 C 字符串属于当前线程的缓存，不要释放；需要长期保存时立即复制到自己的缓冲区或 `std::string`。
 

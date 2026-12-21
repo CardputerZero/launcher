@@ -84,3 +84,22 @@ void cp0_keyboard_queue_clear(void)
     struct key_item *item;
     while ((item = cp0_keyboard_queue_pop()) != NULL) free(item);
 }
+
+void cp0_keyboard_queue_discard_external(void)
+{
+    cp0_keyboard_queue_init();
+    struct keyboard_queue_t kept;
+    STAILQ_INIT(&kept);
+    pthread_mutex_lock(&keyboard_mutex);
+    while (!STAILQ_EMPTY(&keyboard_queue)) {
+        struct key_item *item = STAILQ_FIRST(&keyboard_queue);
+        STAILQ_REMOVE_HEAD(&keyboard_queue, entries);
+        if (item->builtin) STAILQ_INSERT_TAIL(&kept, item, entries);
+        else free(item);
+    }
+    if (STAILQ_EMPTY(&kept))
+        STAILQ_INIT(&keyboard_queue);
+    else
+        keyboard_queue = kept;
+    pthread_mutex_unlock(&keyboard_mutex);
+}

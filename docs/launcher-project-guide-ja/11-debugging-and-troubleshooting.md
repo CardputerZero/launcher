@@ -304,7 +304,7 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 
 ### 5.4 外部アプリの入力が動かない
 
-非ターミナル外部アプリ起動後、APPLaunch は `keyboard_pause()` で Launcher へのキー配信を停止します。キーボードスレッドはポーリングと抜き差し処理を続け、デバイスを EVIOCGRAB はしません。親子両方のプロセスが同じ evdev デバイスを読めます。外部アプリに入力がない場合:
+非ターミナル外部アプリ起動後、APPLaunch は `keyboard_pause()` で Launcher へのキー配信を停止します。キーボードスレッドはポーリングを続け、外付けキーボードが有効なときは抜き差しも処理します。デバイスを EVIOCGRAB はしません。親子両方のプロセスが同じ evdev デバイスを読めます。外部アプリに入力がない場合:
 
 - 外部アプリが同じ `/dev/input/event*` を読んでいるか確認します。
 - 実行時ユーザーにその入力デバイスを読む権限があるか確認します。外部アプリは既定で root から通常ユーザーへ下げられる場合があります。

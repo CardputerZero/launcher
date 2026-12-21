@@ -144,15 +144,16 @@ jobs:
     steps:
     - uses: msys2/setup-msys2@v2
       with:
-        msystem: MINGW64
+        msystem: UCRT64
         install: >-
-          mingw-w64-x86_64-gcc
-          mingw-w64-x86_64-cmake
-          mingw-w64-x86_64-SDL2
-          mingw-w64-x86_64-SDL2_image
-          mingw-w64-x86_64-freetype
-          mingw-w64-x86_64-winpthreads-git
-          mingw-w64-x86_64-python-pip
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-sdl2-compat
+          mingw-w64-ucrt-x86_64-sdl2-image
+          mingw-w64-ucrt-x86_64-sdl3
+          mingw-w64-ucrt-x86_64-freetype
+          mingw-w64-ucrt-x86_64-winpthreads
+          mingw-w64-ucrt-x86_64-python-pip
           make
           git
     - uses: actions/checkout@v4
@@ -185,8 +186,15 @@ jobs:
         cp ../../LICENSE dist/CardputerZero-Emulator/LICENSE
         cp -r ../../LICENSES dist/CardputerZero-Emulator/licenses
         bash ../../.github/scripts/trim-emulator-fonts.sh dist/CardputerZero-Emulator
-        ldd build/cardputer-zero-emu.exe | grep mingw64 | awk '{print $3}' | while read dll; do
+        {
+          ldd build/cardputer-zero-emu.exe
+          ldd /ucrt64/bin/SDL3.dll
+        } | grep ucrt64 | awk '{print $3}' | while read dll; do
           cp "$dll" dist/CardputerZero-Emulator/
+        done
+        cp /ucrt64/bin/SDL3.dll dist/CardputerZero-Emulator/
+        for dll in SDL2.dll SDL2_image.dll SDL3.dll libiconv-2.dll libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do
+          test -f "dist/CardputerZero-Emulator/$dll" || { echo "missing DLL: $dll" >&2; exit 1; }
         done
         cd dist && tar czf ../CardputerZero-Emulator-Windows.tar.gz CardputerZero-Emulator
     - name: Smoke unpacked production archive

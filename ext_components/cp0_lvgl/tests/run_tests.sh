@@ -428,6 +428,14 @@ fi
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/include" -I"$root/src" \
+    -I"$root/../../SDK/github_source/eventpp/include" \
+    "$root/src/cp0_config_service.cpp" \
+    "$root/src/cp0/cp0_lvgl_config.cpp" \
+    "$root/tests/test_device_config_file.cpp" -o "$binary"
+"$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/src" "$root/src/cp0_sudo_coordinator.cpp" \
     "$root/tests/test_sudo_coordinator.cpp" -o "$binary"
 "$binary"

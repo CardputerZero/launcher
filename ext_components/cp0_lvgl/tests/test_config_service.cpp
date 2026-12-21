@@ -183,4 +183,17 @@ int main()
 
     assert(cp0cfg::from_json("{\"unicode\": \"\\u4f60\\u597d \\ud83d\\ude00\"}", decoded));
     assert(decoded == cp0cfg::Entries({{"unicode", "\xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80"}}));
+
+    persisted = {{"external_keyboard", "1"}};
+    assert(call(service, {"Init"}).first == 0);
+    assert(call(service, {"GetStr", "external_keyboard", "0"}).second == "1");
+    save_result = -1;
+    assert(call(service, {"SetManyAndSave", "external_keyboard", "0"}).first == -1);
+    assert(call(service, {"GetStr", "external_keyboard", "0"}).second == "1");
+    save_result = 0;
+    assert(call(service, {"SetManyAndSave", "external_keyboard", "0"}).first == 0);
+    assert(call(service, {"GetStr", "external_keyboard", "0"}).second == "0");
+    persisted = {{"external_keyboard", "1abc"}};
+    assert(call(service, {"Init"}).first == 0);
+    assert(call(service, {"GetStr", "external_keyboard", "0"}).second == "1abc");
 }
