@@ -6,9 +6,11 @@
 
 #include "../main/ui/launcher_media_controls.h"
 
+#include "cp0_cpos_kv.h"
 #include "hal_lvgl_bsp.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstddef>
@@ -40,6 +42,9 @@ int config_writes = 0;
 bool sink_muted = true;
 bool volume_write_failed       = false;
 int mute_toggles = 0;
+std::atomic<bool> block_volume_read{false};
+std::atomic<bool> volume_read_entered{false};
+std::atomic<bool> release_volume_read{false};
 std::vector<std::string> audio_commands;
 
 std::size_t count_commands(const std::string &command)
@@ -84,6 +89,11 @@ int main()
                 ++mute_toggles;
                 reply(callback, 0, sink_muted ? "1" : "0");
             } else if (command == "VolumeRead") {
+                if (block_volume_read.load()) {
+                    volume_read_entered.store(true);
+                    while (!release_volume_read.load())
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
                 reply(callback, 0, std::to_string(sink_volume));
             } else if (command == "VolumeWrite") {
                 if (volume_write_failed) {
@@ -165,6 +175,14 @@ int main()
     assert(launcher_media_controls::has_cached_volume());
     const std::size_t startup_reads = count_commands("VolumeRead");
     assert(startup_reads >= 2);
+    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 63);
+
+    // Teardown keeps the cache stopped: a late refresh must not restart the
+    // worker or issue another mixer read.
+    launcher_media_controls::refresh_volume_cache();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    assert(count_commands("VolumeRead") == startup_reads);
+    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 63);
 
     // A shortcut steps from the cached value; it must not issue a fresh read.
     assert(launcher_media_controls::adjust_volume(-10) == 50);
@@ -208,8 +226,33 @@ int main()
     sink_volume = 63;
     launcher_media_controls::start_volume_cache();
     assert(wait_for_cached_volume(63));
+    // Regaining output refreshes the KV cache without restarting the launcher.
+    sink_volume = 37;
+    launcher_media_controls::refresh_volume_cache();
+    assert(wait_for_cached_volume(37));
+    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 37);
     launcher_media_controls::stop_volume_cache();
-    assert(launcher_media_controls::cached_volume() == 63);
+    assert(launcher_media_controls::cached_volume() == 37);
+
+    // An in-flight refresh must not overwrite a newer KV value published by a
+    // shortcut or the Settings page.
+    sink_volume = 30;
+    block_volume_read.store(true);
+    volume_read_entered.store(false);
+    release_volume_read.store(false);
+    const std::size_t reads_before_stale_publish = count_commands("VolumeRead");
+    launcher_media_controls::start_volume_cache();
+    for (int wait = 0; wait < 300 && !volume_read_entered.load(); ++wait)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    assert(volume_read_entered.load());
+    launcher_media_controls::update_cached_volume(77);
+    release_volume_read.store(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    launcher_media_controls::stop_volume_cache();
+    block_volume_read.store(false);
+    assert(count_commands("VolumeRead") > reads_before_stale_publish);
+    assert(launcher_media_controls::cached_volume() == 77);
+    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 77);
 
     assert(launcher_media_controls::adjust_brightness(-10) == 30);
     assert(backlight_value == 76);

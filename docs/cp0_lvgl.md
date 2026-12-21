@@ -139,6 +139,11 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 - 查：`cp0_cpos_kv_has(key)`、`cp0_cpos_kv_type(key)`、`cp0_cpos_kv_count()`；`get_int/int64/double/bool(key, fallback)` 在 key 缺失或类型不匹配时返回 fallback（`get_double` 也接受整数）；`get_str(key, fallback, out, out_size)` 成功返回 0，失败返回 -1 并写入 fallback（缓冲不足时写入截断值）。
 - C++ 扩展（`#ifdef __cplusplus`）：`cp0_cpos_kv_set_any(key, any)` 可存入任意可拷贝的 C++ 类型，`cp0_cpos_kv_get_any(key, any&)` 取回 `any`，`cp0_cpos_kv_get_value<T>(key, out)` 按精确类型取回；这类 key 的 `cp0_cpos_kv_type()` 返回 `CP0_CPOS_KV_TYPE_OTHER`，标量 getter 会忽略它们，`set_any` 拒绝空 `any`。
 - 删：`cp0_cpos_kv_remove(key)` 返回 1/0，`cp0_cpos_kv_clear()` 清空。
+- 变更通知（事件总线）：`src/cp0_cpos_kv.cpp` 内另有一个进程级变更总线 `cp0_cpos_kv_event_bus_t`（内部是 `eventpp::EventDispatcher<std::string, void(const cp0_cpos_kv_event_t &)>`，事件键即 KV key；空串 `""` 是代表所有 key 的通配事件键，永远不会是合法 KV key）。值本身仍是 `any`，发布器按 key 存放在总线里，而不是塞进 map 的 value。
+  - 每次成功的 `set_*` 都发布 `CP0_CPOS_KV_EVENT_SET`（值未变也发布）；`remove` 成功删除已存在的 key 时发布 `CP0_CPOS_KV_EVENT_REMOVE`；`clear()` 对每个被删除的 key 各发布一次 `REMOVE`（空库不发布）。事件只携带 `key`、`type` 以及变更前后的值类型 `previous_type`/`current_type`，不携带值快照，监听器应通过 `get_*()` 读取当前值。
+  - C ABI：`cp0_cpos_kv_subscribe(key, listener, user_data)` 订阅单个 key，`key == NULL` 订阅全部 key，返回非 0 订阅 id；`cp0_cpos_kv_unsubscribe(id)` 取消订阅（成功 1、未知 id 0）。
+  - C++：`cp0_cpos_kv_event_bus()` 返回这条线程安全总线（`cp0_cpos_kv_event_bus_t`，接口沿用 `appendListener`/`removeListener`/`hasAnyListener`，内部包着一个 `eventpp::EventDispatcher`）；订阅精确 key 用该 key，订阅全部 key 用 `""`。C 订阅与 C++ 监听器共用同一条总线和同一个通配通道。
+  - 监听器在写入线程上同步执行，且存储锁已在发布前释放，因此回调内可以安全地调用任意 KV API（包括再次写入、`remove`、`subscribe`/`unsubscribe`）；同一事件先通知精确 key 监听器，再通知通配监听器。发布时先在内部锁下对精确 key 和通配监听器做快照，再在锁外逐个调用：发布开始后新增的监听器从下一次发布才生效，轮到之前已被移除的监听器会被跳过，已经在执行中的回调不会等待；不同写线程的监听器可能并发执行。`event` 及其 `key` 只在回调期间有效；每个监听器抛出的异常会被捕获并丢弃（写入结果不受影响，其余监听器继续执行）。回调不在 LVGL 线程时，UI 更新需自行切回 LVGL 线程。
 - 全部接口内部加锁，支持多线程并发调用；`get_*` 返回副本/写入调用方缓冲，不暴露内部指针。
 
 ### 键盘输入

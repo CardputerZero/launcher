@@ -6,9 +6,11 @@
 
 #include "settings_volume_page.hpp"
 
+#include "cp0_cpos_kv.h"
 #include "hal_lvgl_bsp.h"
 #include "../launcher_media_controls.h"
 
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
@@ -160,9 +162,10 @@ public:
     }
 
     // The persisted key is only a fallback: the launcher caches the mixer
-    // volume at startup, and that cache is what the shortcut OSD and this page
-    // must both render. A page opened before the startup read completed keeps
-    // the persisted value and the asynchronous read below refreshes both.
+    // volume in KV at startup (and when it regains output), and that KV value
+    // is what the shortcut OSD and this page must both render. A page opened
+    // before the KV cache was published keeps the persisted value and the
+    // asynchronous read below refreshes both.
     static int read_saved_volume(int fallback)
     {
         const auto saved = decode_volume(invoke_config_default(
@@ -205,6 +208,12 @@ public:
 
 } // namespace
 
+struct LvSettingVolumePage3::VolumeKvSubscription
+{
+    cp0_cpos_kv_event_bus_t::Handle handle;
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
+};
+
 LvSettingVolumePage3::LvSettingVolumePage3() = default;
 
 LvSettingVolumePage3::LvSettingVolumePage3(lv_obj_t *parent, const NodeIter &parent_node)
@@ -224,6 +233,12 @@ LvSettingVolumePage3::LvSettingVolumePage3(lv_obj_t *parent,
 LvSettingVolumePage3::~LvSettingVolumePage3()
 {
     destroying_ = true;
+    if (volume_kv_subscription_) {
+        volume_kv_subscription_->alive->store(false, std::memory_order_release);
+        cp0_cpos_kv_event_bus().removeListener(launcher_media_controls::kVolumeKvKey,
+                                               volume_kv_subscription_->handle);
+        volume_kv_subscription_.reset();
+    }
     ++generation_;
     LeaveSelfPage = nullptr;
     cancel_preview_timer();
@@ -312,10 +327,10 @@ void LvSettingVolumePage3::initialize_page(lv_obj_t *parent, std::function<void(
 {
     back_callback_ = std::move(back_callback);
     LeaveSelfPage = [this] { request_back(); };
-    // The first frame must show the volume the launcher cached at startup, so
-    // Settings -> Speaker and the shortcut OSD agree. The persisted key is
-    // only used when the startup read has not produced a value yet; the
-    // asynchronous mixer read below refreshes both when it returns.
+    // The first frame reads the volume cached in KV, so Settings -> Speaker and
+    // the shortcut OSD agree. The persisted key is only used when KV has no
+    // value yet; the asynchronous mixer read below refreshes both KV and this
+    // page when it returns.
     const int saved = launcher_media_controls::has_cached_volume()
                           ? launcher_media_controls::cached_volume()
                           : settings_audio_com::read_saved_volume(metric(LayoutMetric::MaxVolume));
@@ -325,7 +340,10 @@ void LvSettingVolumePage3::initialize_page(lv_obj_t *parent, std::function<void(
     last_preview_actual_    = saved;
     locked_selection_       = selection_for_volume(saved);
     initialize(parent);
-    if (ComponensObj) start_read_request();
+    if (ComponensObj) {
+        start_read_request();
+        subscribe_volume_kv();
+    }
 }
 
 void LvSettingVolumePage3::select_volume(int index)
@@ -441,6 +459,44 @@ void LvSettingVolumePage3::start_read_request()
 {
     ready_ = false;
     start_volume_request(RequestKind::Read, 0);
+}
+
+void LvSettingVolumePage3::subscribe_volume_kv()
+{
+    if (volume_kv_subscription_) return;
+    const AsyncToken token = async_token();
+    if (!token.valid()) return;
+
+    auto subscription = std::make_unique<VolumeKvSubscription>();
+    const auto alive = subscription->alive;
+    subscription->handle = cp0_cpos_kv_event_bus().appendListener(
+        launcher_media_controls::kVolumeKvKey,
+        [this, token, alive](const cp0_cpos_kv_event_t &event) {
+            if (event.type != CP0_CPOS_KV_EVENT_SET || !alive->load(std::memory_order_acquire)) return;
+            const int volume = launcher_media_controls::cached_volume();
+            if (volume < 0) return;
+            SettingsAsync::Dispatch::enqueue_from_callback(token, [this, alive, volume] {
+                if (!alive->load(std::memory_order_acquire)) return;
+                handle_external_volume(volume);
+            });
+        });
+    volume_kv_subscription_ = std::move(subscription);
+}
+
+void LvSettingVolumePage3::handle_external_volume(int volume)
+{
+    if (destroying_ || !ready_ || active_request_ || commit_requested_ || commit_leave_requested_ ||
+        back_requested_ || rollback_pending_ || preview_touched_)
+        return;
+    if (launcher_media_controls::cached_volume() != volume) return;
+    if (volume == backend_volume_) return;
+    original_volume_        = volume;
+    backend_volume_         = volume;
+    last_preview_requested_ = volume;
+    last_preview_actual_    = volume;
+    locked_selection_       = selection_for_volume(volume);
+    last_error_.clear();
+    select_volume(locked_selection_);
 }
 
 void LvSettingVolumePage3::start_volume_request(RequestKind kind, int value)

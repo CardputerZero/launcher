@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -89,6 +90,8 @@ private:
     void start_read_request();
     void start_volume_request(RequestKind kind, int value);
     void start_command_request(RequestKind kind);
+    void subscribe_volume_kv();
+    void handle_external_volume(int volume);
     void handle_volume_failure(const ActiveRequest &request, int code, std::string message);
     void handle_volume_result(const ActiveRequest &request,
                               const VolumeResponse &result);
@@ -125,4 +128,7 @@ private:
     int last_preview_actual_ = metric(LayoutMetric::MaxVolume);
     std::string last_error_;
     lv_timer_t *preview_timer_ = nullptr;
+
+    struct VolumeKvSubscription;
+    std::unique_ptr<VolumeKvSubscription> volume_kv_subscription_;
 };

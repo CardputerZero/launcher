@@ -149,6 +149,12 @@ SDL2 SCons profile compiles the probe/lifecycle and delegates to it, so it
 returns -1; only the CMake emulator's Win32 HAL stub and the web HAL stub return
 0.
 
+APPLaunch caches the system output volume in the cp0_lvgl runtime KV database
+under `audio.volume`. The launcher startup read, external-app/terminal return,
+and page UI lock release refresh it through `launcher_media_controls`; the
+volume shortcut OSD and Settings -> Speaker render from that KV entry, and the
+Speaker page also subscribes to its KV change events.
+
 `projects/APPLaunch/main/SConstruct` compiles `main/src`, `main/ui`, and
 `main/ui/settings`, generates `build/generated/include/generated/page_app.h`,
 and injects the launcher version, channel, build date, and Git commit into the
@@ -235,7 +241,9 @@ settings, BQ27220, saved settings, battery, camera, and sound-card services.
 The Kconfig also depends on `ANYANY_ENABLED` and selects
 `ANYANY_SRC_ENABLED`; the SConstruct file maps enabled services to compile
 definitions and links `anyany` for the runtime KV database in
-`src/cp0_cpos_kv.{h,cpp}` and Miniaudio for audio. Native builds additionally use
+`src/cp0_cpos_kv.{h,cpp}`, whose change-notification bus (`cp0_cpos_kv_subscribe`
+/ C++ `cp0_cpos_kv_event_bus()`) wraps an `eventpp::EventDispatcher` keyed by
+KV key; Miniaudio is linked for audio. Native builds additionally use
 DBus/GIO/GLib, NetworkManager, BlueZ, libcamera, udev, xkbcommon, and optional
 ZeroMQ; SDL builds select the SDL platform sources.
 

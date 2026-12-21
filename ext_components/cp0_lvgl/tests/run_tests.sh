@@ -432,6 +432,7 @@ fi
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/../../SDK/components/anyany/include" \
+    -I"$root/../../SDK/github_source/eventpp/include" \
     "$root/src/cp0_cpos_kv.cpp" \
     "$root/../../SDK/components/anyany/src/any.cpp" \
     "$root/tests/test_cpos_kv.cpp" -o "$binary"

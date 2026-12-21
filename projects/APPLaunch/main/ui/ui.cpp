@@ -89,6 +89,9 @@ void set_external_ui_lock(bool locked)
         // Restore the snapshotted lock/deep-sleep/backlight state and resume
         // the frozen countdowns with their remaining time.
         ui_screensaver_external_handover_end();
+        // The external holder may have changed the system mixer volume; refresh
+        // the KV-backed cache after the screen state is restored.
+        launcher_media_controls::refresh_volume_cache();
         SLOGI("[UI_LOCK] screen returned to launcher; prior state restored");
     }
 }
