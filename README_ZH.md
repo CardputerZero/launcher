@@ -331,8 +331,9 @@ Jun 08 15:58:19 pi systemd[664]: Started APPLaunch.service - APPLaunch Service.
 export LV_LINUX_FBDEV_DEVICE=/dev/fb0
 ./dist/M5CardputerZero-APPLaunch
 
-# 指定内置键盘输入设备；外接 USB/蓝牙键盘默认关闭，需在 Settings → Keyboard → External 打开
-export LV_LINUX_KEYBOARD_DEVICE=/dev/input/by-path/platform-3f804000.i2c-event
+# 内置键盘默认按 I2C → SPI 顺序自动探测第一个存在的节点；需要时再用
+# APPLAUNCH_LINUX_KEYBOARD_DEVICE 或 LV_LINUX_KEYBOARD_DEVICE 覆盖。
+# 外接 USB/蓝牙键盘默认关闭，需在 Settings → Keyboard → External 打开。
 ./dist/M5CardputerZero-APPLaunch
 ```
 

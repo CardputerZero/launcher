@@ -22,6 +22,7 @@
 #ifdef __linux__
 #include <limits.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/timerfd.h>
 #include <libudev.h>
 #include <linux/input.h>
@@ -33,6 +34,7 @@
 #endif
 #include "cp0_lvgl_app.h"
 #include "cp0_keyboard_keymap.h"
+#include "cp0_keyboard_device.h"
 #include "cp0_keyboard_navigation_contract.h"
 #include "cp0_keyboard_device_policy.h"
 #include "cp0_keyboard_hotplug_policy.h"
@@ -138,12 +140,6 @@ void kbd_dump_keymap_table(void)
 void kbd_dump_keymap_table(void) {}
 #endif
 
-static const char *getenv_default(const char *name, const char *dflt)
-{
-    const char *value = getenv(name);
-    return (value && value[0] != '\0') ? value : dflt;
-}
-
 /* ============================================================
  *  Parameters
  * ============================================================ */
@@ -173,11 +169,13 @@ cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void)
 /* ============================================================
  *  libinput open/close callbacks
  * ============================================================ */
+static int last_restricted_open_errno;
+
 static int open_restricted(const char *path, int flags, void *user_data) {
     (void)user_data;
     int fd = open(path, flags);
     if (fd < 0) {
-        fprintf(stderr, "Failed to open %s: %s\n", path, strerror(errno));
+        last_restricted_open_errno = errno;
         return -errno;
     }
     /* Keyboard grabbing is intentionally disabled so other programs can read
@@ -211,6 +209,16 @@ struct tracked_kbd_dev {
     unsigned char pressed_keys[KBD_PRESSED_KEY_BYTES];
 };
 
+struct builtin_error_log {
+    char paths[4][PATH_MAX];
+    size_t count;
+};
+
+static void builtin_error_log_reset(struct builtin_error_log *log)
+{
+    if (log != NULL) log->count = 0;
+}
+
 struct kbd_ctx {
     struct libinput        *li;
     struct libinput_device *dev;
@@ -218,7 +226,11 @@ struct kbd_ctx {
     struct tracked_kbd_dev  devices[MAX_TRACKED_KEYBOARDS];
     size_t                  device_count;
     char                    builtin_sysname[64];
-    char                    builtin_syspath_marker[64];
+    char                    builtin_syspath_marker[512];
+    struct builtin_error_log *error_log;
+    int                     last_open_errno;
+    bool                    explicit_override;
+    bool                    builtin_identity_established;
     bool                    external_enabled;
     bool                    rescan_pending;
     uint64_t                rescan_at_ms;
@@ -323,13 +335,61 @@ static void resolve_builtin_sysname(const char *device_path, char *out, size_t o
     snprintf(out, out_size, "%s", name);
 }
 
+static bool resolve_device_syspath(const char *device_path, char *out, size_t out_size)
+{
+    if (!device_path || !out || out_size == 0) return false;
+    out[0] = '\0';
+    char resolved[PATH_MAX];
+    const char *target = realpath(device_path, resolved) ? resolved : device_path;
+    const char *base = strrchr(target, '/');
+    const char *name = base ? base + 1 : target;
+    if (strncmp(name, "event", 5) != 0) return false;
+    char class_path[PATH_MAX];
+    const int written = snprintf(class_path, sizeof(class_path),
+                                 "/sys/class/input/%s/device", name);
+    if (written <= 0 || (size_t)written >= sizeof(class_path)) return false;
+    if (!realpath(class_path, resolved)) return false;
+    snprintf(out, out_size, "%s", resolved);
+    return out[0] != '\0';
+}
+
+static void trim_input_instance_suffix(char *path)
+{
+    if (!path || path[0] == '\0') return;
+    char *suffix = NULL;
+    char *search = path;
+    while ((search = strstr(search, "/input/input")) != NULL) {
+        const char *digits = search + strlen("/input/input");
+        const char *cursor = digits;
+        while (*cursor >= '0' && *cursor <= '9') ++cursor;
+        if (cursor != digits && *cursor == '\0') suffix = search;
+        ++search;
+    }
+    if (suffix != NULL) *suffix = '\0';
+}
+
+static bool syspath_matches_marker(const char *actual, const char *marker)
+{
+    if (!actual || !marker || marker[0] == '\0') return false;
+    if (marker[0] != '/') return strstr(actual, marker) != NULL;
+    const size_t length = strlen(marker);
+    return strncmp(actual, marker, length) == 0 &&
+           (actual[length] == '\0' || actual[length] == '/');
+}
+
 static void resolve_builtin_syspath_marker(const char *device_path, char *out, size_t out_size)
 {
     if (!out || out_size == 0) return;
     out[0] = '\0';
     if (!device_path) return;
     const char *by_path = strstr(device_path, "/by-path/");
-    if (!by_path) return;
+    if (!by_path) {
+        char resolved[PATH_MAX];
+        if (!resolve_device_syspath(device_path, resolved, sizeof(resolved))) return;
+        trim_input_instance_suffix(resolved);
+        snprintf(out, out_size, "%s", resolved);
+        return;
+    }
     const char *name = by_path + strlen("/by-path/");
     const char *suffix = strstr(name, "-event");
     size_t length = suffix ? (size_t)(suffix - name) : strlen(name);
@@ -339,23 +399,129 @@ static void resolve_builtin_syspath_marker(const char *device_path, char *out, s
         name += prefix_length;
         length -= prefix_length;
     }
+    const char *chip_select = strstr(name, "-cs-");
+    if (chip_select && chip_select < name + length)
+        length = (size_t)(chip_select - name);
     if (length == 0) return;
     if (length >= out_size) length = out_size - 1;
     memcpy(out, name, length);
     out[length] = '\0';
 }
 
-static bool is_builtin_tca8418_device(const struct kbd_ctx *kc, struct libinput_device *dev)
+static bool builtin_hardware_matches_known_candidate(const char *device_path)
+{
+    char actual[PATH_MAX];
+    if (!resolve_device_syspath(device_path, actual, sizeof(actual))) return false;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (!candidates) return false;
+    for (size_t i = 0; i < count; ++i) {
+        char candidate_marker[512];
+        resolve_builtin_syspath_marker(candidates[i], candidate_marker,
+                                       sizeof(candidate_marker));
+        if (candidate_marker[0] != '\0' && syspath_matches_marker(actual, candidate_marker))
+            return true;
+    }
+    return false;
+}
+
+static bool device_path_is_default_candidate(const char *path)
+{
+    if (!path) return false;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (!candidates) return false;
+    for (size_t i = 0; i < count; ++i) {
+        if (strcmp(candidates[i], path) == 0) return true;
+    }
+    return false;
+}
+
+static bool env_has_explicit_keyboard_device(void)
+{
+    const char *app = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+    const char *lv = getenv("LV_LINUX_KEYBOARD_DEVICE");
+    return (app && app[0] != '\0') || (lv && lv[0] != '\0');
+}
+
+static const char *builtin_candidate_for_syspath(const char *syspath,
+                                                 char *matched_marker,
+                                                 size_t matched_marker_size)
+{
+    if (matched_marker && matched_marker_size > 0) matched_marker[0] = '\0';
+    if (!syspath || syspath[0] == '\0') return NULL;
+    size_t count = 0;
+    const char *const *candidates = cp0_keyboard_device_candidates(&count);
+    if (!candidates) return NULL;
+    for (size_t i = 0; i < count; ++i) {
+        char marker[512];
+        resolve_builtin_syspath_marker(candidates[i], marker, sizeof(marker));
+        if (marker[0] != '\0' && syspath_matches_marker(syspath, marker)) {
+            if (matched_marker && matched_marker_size > 0)
+                snprintf(matched_marker, matched_marker_size, "%s", marker);
+            return candidates[i];
+        }
+    }
+    return NULL;
+}
+
+static bool kbd_udev_is_builtin_candidate(const struct kbd_ctx *kc,
+                                          const char *sysname, const char *syspath,
+                                          char *matched_marker,
+                                          size_t matched_marker_size)
+{
+    if (matched_marker && matched_marker_size > 0) matched_marker[0] = '\0';
+    if (cp0_keyboard_udev_is_builtin(sysname, syspath, kc->builtin_sysname,
+                                     kc->builtin_syspath_marker))
+        return true;
+    if (!kc->explicit_override && !kc->builtin_identity_established &&
+        builtin_candidate_for_syspath(syspath, matched_marker,
+                                      matched_marker_size) != NULL)
+        return true;
+    return false;
+}
+
+static bool device_node_is_character_device(const char *path)
+{
+#ifdef __linux__
+    struct stat st;
+    return path != NULL && stat(path, &st) == 0 && S_ISCHR(st.st_mode);
+#else
+    (void)path;
+    return true;
+#endif
+}
+
+static bool device_node_is_event_device(const char *path)
+{
+    if (!path) return false;
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    if (strncmp(base, "event", 5) != 0) return false;
+    const char *digits = base + 5;
+    if (*digits == '\0') return false;
+    for (const char *cursor = digits; *cursor != '\0'; ++cursor) {
+        if (*cursor < '0' || *cursor > '9') return false;
+    }
+    char sysfs[PATH_MAX];
+    return resolve_device_syspath(path, sysfs, sizeof(sysfs));
+}
+
+static const char *builtin_add_failure_reason(int open_errno);
+static bool builtin_error_log_should_report(struct builtin_error_log *log, const char *path);
+
+static bool device_name_contains_tca8418(struct libinput_device *dev)
 {
     if (!dev) return false;
     const char *name = libinput_device_get_name(dev);
-    if (name && strcasestr(name, "tca8418") != NULL)
-        return true;
-    const char *sysname = libinput_device_get_sysname(dev);
-    if (kc->builtin_sysname[0] != '\0' && sysname &&
-        strcmp(sysname, kc->builtin_sysname) == 0)
-        return true;
-    return false;
+    return name && strcasestr(name, "tca8418") != NULL;
+}
+
+static const char *keyboard_device_log_tag(struct libinput_device *dev, bool builtin)
+{
+    if (device_name_contains_tca8418(dev)) return " [tca8418]";
+    if (builtin) return " [builtin]";
+    return "";
 }
 
 /* ============================================================
@@ -785,6 +951,7 @@ static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
             cp0_esc_state_reset();
         if (was_builtin) {
             kc->fn_pressed = false;
+            kc->builtin_sysname[0] = '\0';
             if (kc->compose_state) xkb_compose_state_reset(kc->compose_state);
         }
         if (rescan) schedule_hotplug_rescan(kc, 0);
@@ -794,11 +961,27 @@ static void kbd_forget_device(struct kbd_ctx *kc, struct libinput_device *dev)
     }
 }
 
-static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *path,
-                                               const char *udev_syspath,
-                                               const char *udev_sysname, bool builtin)
+static bool kbd_mark_tracked_builtin(struct kbd_ctx *kc, const char *path)
+{
+    if (!kc || !path) return false;
+    char devnode[128];
+    canonicalize_devnode(path, devnode, sizeof(devnode));
+    if (devnode[0] == '\0') return false;
+    for (size_t i = 0; i < kc->device_count; ++i) {
+        if (strcmp(kc->devices[i].devnode, devnode) == 0) {
+            kc->devices[i].builtin = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+static enum kbd_add_result kbd_add_device_path_impl(struct kbd_ctx *kc, const char *path,
+                                                    const char *udev_syspath,
+                                                    const char *udev_sysname, bool builtin)
 {
     if (!kc || !kc->li || !path || path[0] == '\0') return KBD_ADD_FAILED;
+    kc->last_open_errno = 0;
 
     char devnode[128];
     canonicalize_devnode(path, devnode, sizeof(devnode));
@@ -828,22 +1011,32 @@ static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *p
         kc->device_count, MAX_TRACKED_KEYBOARDS, existing != SIZE_MAX, identity_matches);
     if (slot_action == CP0_KEYBOARD_DEVICE_SLOT_DUPLICATE)
         return KBD_ADD_DUPLICATE;
-    if (slot_action == CP0_KEYBOARD_DEVICE_SLOT_FULL) {
-        SLOGW("[KBD] max tracked keyboards (%d) reached; skipping %s",
-              MAX_TRACKED_KEYBOARDS, devnode);
-        fflush(stdout);
+    if (slot_action == CP0_KEYBOARD_DEVICE_SLOT_FULL)
         return KBD_ADD_TABLE_FULL;
-    }
     if (slot_action == CP0_KEYBOARD_DEVICE_SLOT_REPLACE) {
         SLOGW("[KBD] replacing stale keyboard entry for %s", devnode);
         fflush(stdout);
         kbd_forget_device(kc, kc->devices[existing].dev);
     }
 
+    errno = 0;
+    if (access(devnode, F_OK) != 0) {
+        kc->last_open_errno = errno != 0 ? errno : ENOENT;
+        return KBD_ADD_FAILED;
+    }
+    if (!device_node_is_character_device(devnode)) {
+        kc->last_open_errno = ENODEV;
+        return KBD_ADD_FAILED;
+    }
+    if (!device_node_is_event_device(devnode)) {
+        kc->last_open_errno = ENOTTY;
+        return KBD_ADD_FAILED;
+    }
+
+    last_restricted_open_errno = 0;
     struct libinput_device *dev = libinput_path_add_device(kc->li, devnode);
     if (!dev) {
-        SLOGW("[KBD] failed to add input device %s", devnode);
-        fflush(stdout);
+        kc->last_open_errno = last_restricted_open_errno;
         return KBD_ADD_FAILED;
     }
 
@@ -860,17 +1053,38 @@ static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *p
              libinput_sysname && libinput_sysname[0] ? libinput_sysname : sysname);
     snprintf(slot->syspath, sizeof(slot->syspath), "%.511s", syspath);
     slot->builtin = builtin;
+    if (builtin) {
+        cp0_keyboard_device_clear_rejected_for_path(path);
+        cp0_keyboard_device_clear_rejected_for_marker(kc->builtin_syspath_marker);
+        if (kc->error_log) builtin_error_log_reset(kc->error_log);
+    }
 
+    const char *device_tag = keyboard_device_log_tag(dev, builtin);
     SLOGI("[KBD] keyboard added: %s (%s)%s",
           libinput_device_get_name(dev) ? libinput_device_get_name(dev) : "unknown",
           slot->sysname[0] ? slot->sysname : devnode,
-          builtin || is_builtin_tca8418_device(kc, dev) ? " [tca8418]" : "");
+          device_tag);
     fflush(stdout);
     return KBD_ADD_OK;
 }
 
+static enum kbd_add_result kbd_add_device_path(struct kbd_ctx *kc, const char *path,
+                                               const char *udev_syspath,
+                                               const char *udev_sysname, bool builtin)
+{
+    const enum kbd_add_result result =
+        kbd_add_device_path_impl(kc, path, udev_syspath, udev_sysname, builtin);
+    if (kc) {
+        cp0_keyboard_builtin_sysname_after_add(
+            kc->builtin_sysname, sizeof(kc->builtin_sysname), builtin,
+            result == KBD_ADD_OK || result == KBD_ADD_DUPLICATE);
+    }
+    return result;
+}
+
 static void handle_kbd_add_result(struct kbd_ctx *kc, enum kbd_add_result result,
-                                  const char *devnode)
+                                  const char *devnode, bool builtin,
+                                  const char *candidate_path)
 {
     if (!kc) return;
     switch (result) {
@@ -878,19 +1092,41 @@ static void handle_kbd_add_result(struct kbd_ctx *kc, enum kbd_add_result result
         kc->hotplug_retry_attempts = 0;
         break;
     case KBD_ADD_DUPLICATE:
+        break;
     case KBD_ADD_NOT_KEYBOARD:
+        if (builtin) {
+            const char *log_key = candidate_path ? candidate_path : devnode;
+            if (!kc->error_log || builtin_error_log_should_report(kc->error_log, log_key)) {
+                SLOGW("[KBD] %s is not a keyboard device", log_key);
+                fflush(stdout);
+            }
+        }
         break;
     case KBD_ADD_TABLE_FULL:
+        SLOGW("[KBD] max tracked keyboards (%d) reached; skipping %s",
+              MAX_TRACKED_KEYBOARDS, devnode);
         kc->rescan_on_remove = true;
         break;
     case KBD_ADD_FAILED: {
         ++kc->hotplug_retry_attempts;
         const uint32_t delay_ms =
             cp0_keyboard_hotplug_retry_delay_ms(kc->hotplug_retry_attempts);
-        if (kc->hotplug_retry_attempts <= CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
-            SLOGW("[KBD] failed to add %s; retrying in %u ms", devnode, delay_ms);
-        else
-            SLOGW("[KBD] failed to add %s; retrying slowly in %u ms", devnode, delay_ms);
+        const char *reason = builtin_add_failure_reason(kc->last_open_errno);
+        bool log_retry = true;
+        const char *log_key = devnode;
+        if (builtin) {
+            log_key = candidate_path ? candidate_path : devnode;
+            if (kc->error_log)
+                log_retry = builtin_error_log_should_report(kc->error_log, log_key);
+        }
+        if (log_retry) {
+            if (kc->hotplug_retry_attempts <= CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
+                SLOGW("[KBD] failed to add %s: %s; retrying in %u ms",
+                      log_key, reason, delay_ms);
+            else
+                SLOGW("[KBD] failed to add %s: %s; retrying slowly in %u ms",
+                      log_key, reason, delay_ms);
+        }
         schedule_hotplug_rescan(kc, delay_ms);
         fflush(stdout);
         break;
@@ -965,14 +1201,48 @@ static void kbd_scan_udev_keyboards(struct kbd_ctx *kc, struct udev *udev)
         const char *sysname = udev_device_get_sysname(ud);
         const char *is_kbd = udev_device_get_property_value(ud, "ID_INPUT_KEYBOARD");
         const bool keyboard_property = is_kbd && strcmp(is_kbd, "1") == 0;
-        const bool builtin = cp0_keyboard_udev_is_builtin(
-            sysname, syspath, kc->builtin_sysname, kc->builtin_syspath_marker);
+        const char *matched_candidate = NULL;
+        char resolved_marker[512];
+        resolved_marker[0] = '\0';
+        if (!kc->explicit_override) {
+            matched_candidate = builtin_candidate_for_syspath(
+                syspath, resolved_marker, sizeof(resolved_marker));
+            if (matched_candidate &&
+                cp0_keyboard_device_candidate_is_rejected(matched_candidate)) {
+                udev_device_unref(ud);
+                continue;
+            }
+        }
+        char matched_marker[512];
+        const bool builtin = kbd_udev_is_builtin_candidate(
+            kc, sysname, syspath, matched_marker, sizeof(matched_marker));
+        if (builtin && matched_marker[0] == '\0' && resolved_marker[0] != '\0')
+            snprintf(matched_marker, sizeof(matched_marker), "%s", resolved_marker);
         if (cp0_keyboard_devnode_is_event(devnode) && (keyboard_property || builtin) &&
             cp0_keyboard_udev_device_allowed(kc->external_enabled, builtin)) {
+            if (matched_marker[0] != '\0') {
+                snprintf(kc->builtin_syspath_marker,
+                         sizeof(kc->builtin_syspath_marker), "%s", matched_marker);
+            }
             const enum kbd_add_result result =
                 kbd_add_device_path(kc, devnode, syspath, sysname, builtin);
+            if (result == KBD_ADD_OK && builtin) {
+                kc->builtin_identity_established = true;
+                if (kc->builtin_sysname[0] == '\0') {
+                    snprintf(kc->builtin_sysname, sizeof(kc->builtin_sysname), "%.63s",
+                             sysname ? sysname : "");
+                }
+            }
+            if (builtin && matched_candidate &&
+                (result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED)) {
+                cp0_keyboard_device_reject_candidate(matched_candidate);
+                if (!kc->explicit_override) {
+                    kc->builtin_identity_established = false;
+                    kc->builtin_syspath_marker[0] = '\0';
+                }
+            }
             if (result == KBD_ADD_FAILED) add_failed = true;
-            handle_kbd_add_result(kc, result, devnode);
+            handle_kbd_add_result(kc, result, devnode, builtin, matched_candidate);
         }
         udev_device_unref(ud);
     }
@@ -996,26 +1266,58 @@ static bool handle_udev_monitor_event(struct kbd_ctx *kc, struct udev_monitor *m
         return false;
     }
 
+    (void)builtin_device_path;
     const char *action = udev_device_get_action(ud);
     const char *devnode = udev_device_get_devnode(ud);
     const char *sysname = udev_device_get_sysname(ud);
     const char *syspath = udev_device_get_syspath(ud);
-    if (kc->builtin_sysname[0] == '\0' && builtin_device_path)
-        resolve_builtin_sysname(builtin_device_path, kc->builtin_sysname,
-                                sizeof(kc->builtin_sysname));
     const char *is_kbd = udev_device_get_property_value(ud, "ID_INPUT_KEYBOARD");
     const bool keyboard_property = is_kbd && strcmp(is_kbd, "1") == 0;
-    const bool builtin = cp0_keyboard_udev_is_builtin(
-        sysname, syspath, kc->builtin_sysname, kc->builtin_syspath_marker);
-    const cp0_keyboard_hotplug_action_t hotplug_action =
-        cp0_keyboard_hotplug_action(kc->external_enabled, action, devnode,
-                                    keyboard_property, builtin);
+    const char *matched_candidate = NULL;
+    char resolved_marker[512];
+    resolved_marker[0] = '\0';
+    bool candidate_rejected = false;
+    if (!kc->explicit_override) {
+        matched_candidate = builtin_candidate_for_syspath(
+            syspath, resolved_marker, sizeof(resolved_marker));
+        candidate_rejected = matched_candidate &&
+            cp0_keyboard_device_candidate_is_rejected(matched_candidate);
+    }
+    char matched_marker[512];
+    const bool builtin = !candidate_rejected &&
+        kbd_udev_is_builtin_candidate(kc, sysname, syspath,
+                                      matched_marker, sizeof(matched_marker));
+    if (builtin && matched_marker[0] == '\0' && resolved_marker[0] != '\0')
+        snprintf(matched_marker, sizeof(matched_marker), "%s", resolved_marker);
+    const cp0_keyboard_hotplug_action_t hotplug_action = candidate_rejected
+        ? CP0_KEYBOARD_HOTPLUG_NONE
+        : cp0_keyboard_hotplug_action(kc->external_enabled, action, devnode,
+                                      keyboard_property, builtin);
     if (hotplug_action == CP0_KEYBOARD_HOTPLUG_ADD) {
         if (kc->hotplug_retry_attempts > CP0_KEYBOARD_HOTPLUG_RETRY_LIMIT)
             kc->hotplug_retry_attempts = 0;
+        if (matched_marker[0] != '\0') {
+            snprintf(kc->builtin_syspath_marker,
+                     sizeof(kc->builtin_syspath_marker), "%s", matched_marker);
+        }
         const enum kbd_add_result result =
             kbd_add_device_path(kc, devnode, syspath, sysname, builtin);
-        handle_kbd_add_result(kc, result, devnode);
+        if (result == KBD_ADD_OK && builtin) {
+            kc->builtin_identity_established = true;
+            if (kc->builtin_sysname[0] == '\0') {
+                snprintf(kc->builtin_sysname, sizeof(kc->builtin_sysname), "%.63s",
+                         sysname ? sysname : "");
+            }
+        }
+        if (builtin && matched_candidate &&
+            (result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED)) {
+            cp0_keyboard_device_reject_candidate(matched_candidate);
+            if (!kc->explicit_override) {
+                kc->builtin_identity_established = false;
+                kc->builtin_syspath_marker[0] = '\0';
+            }
+        }
+        handle_kbd_add_result(kc, result, devnode, builtin, matched_candidate);
     } else if (hotplug_action == CP0_KEYBOARD_HOTPLUG_REMOVE) {
         /* libinput emits DEVICE_REMOVED when this device disappears; removing
          * by devnode here could delete a new keyboard that reused the node. */
@@ -1197,13 +1499,76 @@ static void disable_external_keyboard(void *context)
     SLOGI("[KBD] external keyboard disabled");
 }
 
+static bool builtin_error_log_should_report(struct builtin_error_log *log, const char *path)
+{
+    if (log == NULL || path == NULL) return false;
+    for (size_t i = 0; i < log->count; ++i) {
+        if (strcmp(log->paths[i], path) == 0) return false;
+    }
+    if (log->count >= sizeof(log->paths) / sizeof(log->paths[0])) return false;
+    snprintf(log->paths[log->count], sizeof(log->paths[0]), "%s", path);
+    ++log->count;
+    return true;
+}
+
+static bool builtin_failure_rejects_candidate(enum kbd_add_result result)
+{
+    return result == KBD_ADD_NOT_KEYBOARD || result == KBD_ADD_FAILED;
+}
+
+static const char *builtin_add_failure_reason(int open_errno)
+{
+    if (open_errno == ENOENT) return "device node does not exist";
+    if (open_errno == ENODEV) return "not a character device";
+    if (open_errno != 0) return strerror(open_errno);
+    return "root permissions may be required";
+}
+
+static bool report_builtin_identity_mismatch(struct builtin_error_log *log, const char *path)
+{
+    char key[PATH_MAX + 16];
+    snprintf(key, sizeof(key), "mismatch:%s", path);
+    if (!builtin_error_log_should_report(log, key)) return false;
+    SLOGW("[KBD] %s does not match the known built-in keyboard hardware; skipping built-in add", path);
+    return true;
+}
+
+static bool report_builtin_add_failure(struct builtin_error_log *log, const char *path,
+                                       enum kbd_add_result result, int open_errno)
+{
+    if (!builtin_error_log_should_report(log, path)) return false;
+    if (result == KBD_ADD_NOT_KEYBOARD) {
+        SLOGW("[KBD] %s is not a keyboard device", path);
+    } else if (result == KBD_ADD_TABLE_FULL) {
+        SLOGW("[KBD] failed to add %s: keyboard table full", path);
+    } else {
+        SLOGW("[KBD] failed to add %s: %s", path, builtin_add_failure_reason(open_errno));
+    }
+    return true;
+}
+
+static void stop_monitor_if_builtin_ready(struct kbd_ctx *kc,
+                                          struct udev_monitor **mon,
+                                          int *mon_fd,
+                                          uint64_t *udev_retry_at_ms)
+{
+    if (!kc || !mon || !mon_fd || !udev_retry_at_ms) return;
+    if (kc->external_enabled || !kbd_has_builtin_device(kc)) return;
+    if (*mon) udev_monitor_unref(*mon);
+    *mon = NULL;
+    *mon_fd = -1;
+    *udev_retry_at_ms = 0;
+    kc->rescan_pending = false;
+    kc->rescan_on_remove = false;
+    kc->hotplug_retry_attempts = 0;
+}
+
 /* ============================================================
  *  Thread main loop
  * ============================================================ */
 void *keyboard_read_thread(void *argv) {
     char *device_path_arg = argv ? (char *)argv : NULL;
-    const char *device_path = device_path_arg ? device_path_arg
-        : "/dev/input/by-path/platform-3f804000.i2c-event";
+    const char *device_path = device_path_arg;
     struct udev *udev = NULL;
     struct udev_monitor *mon = NULL;
     int mon_fd = -1;
@@ -1211,9 +1576,30 @@ void *keyboard_read_thread(void *argv) {
     struct kbd_ctx kc = {0};
     kc.repeat_fd = -1;
     kc.external_enabled = cp0_external_keyboard_config_enabled() != 0;
-    resolve_builtin_sysname(device_path, kc.builtin_sysname, sizeof(kc.builtin_sysname));
-    resolve_builtin_syspath_marker(
-        device_path, kc.builtin_syspath_marker, sizeof(kc.builtin_syspath_marker));
+    kc.explicit_override = env_has_explicit_keyboard_device();
+    bool builtin_added = false;
+    struct builtin_error_log error_log = {0};
+    kc.error_log = &error_log;
+
+    if (device_path != NULL) {
+        resolve_builtin_sysname(device_path, kc.builtin_sysname, sizeof(kc.builtin_sysname));
+        const bool by_path = strstr(device_path, "/by-path/") != NULL;
+        if (!by_path || device_path_is_default_candidate(device_path)) {
+            resolve_builtin_syspath_marker(
+                device_path, kc.builtin_syspath_marker,
+                sizeof(kc.builtin_syspath_marker));
+            kc.builtin_identity_established = kc.builtin_syspath_marker[0] != '\0';
+        }
+    } else {
+        size_t candidate_count = 0;
+        const char *const *candidates = cp0_keyboard_device_candidates(&candidate_count);
+        if (candidates != NULL && candidate_count > 0) {
+            resolve_builtin_syspath_marker(
+                candidates[0], kc.builtin_syspath_marker, sizeof(kc.builtin_syspath_marker));
+        }
+        SLOGI("No keyboard device found at startup; retrying built-in every %u ms",
+              (unsigned)CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS);
+    }
 
     /* ---------- 1. libinput path backend + libudev multi-seat discovery ---------- */
     kc.li = libinput_path_create_context(&interface, NULL);
@@ -1222,16 +1608,32 @@ void *keyboard_read_thread(void *argv) {
         goto out;
     }
 
-    /* Always add the built-in keypad (may live on seat1 without ID_INPUT_KEYBOARD). */
-    const enum kbd_add_result builtin_result =
-        kbd_add_device_path(&kc, device_path, NULL, NULL, true);
-    const bool builtin_added = builtin_result == KBD_ADD_OK;
-    if (!builtin_added) {
-        if (builtin_result == KBD_ADD_NOT_KEYBOARD)
-            fprintf(stderr, "%s is not a keyboard device\n", device_path);
-        else
-            fprintf(stderr, "Failed to add device %s (root permissions may be required)\n",
-                    device_path);
+    /* Always add the built-in keypad when one was resolved at startup (it may
+     * live on seat1 without ID_INPUT_KEYBOARD). A missing node is retried from
+     * the event loop so external hotplug is never blocked by it. */
+    if (device_path != NULL) {
+        const enum kbd_add_result builtin_result =
+            kbd_add_device_path(&kc, device_path, NULL, NULL, true);
+        builtin_added = builtin_result == KBD_ADD_OK;
+        if (!builtin_added) {
+            const char *failed_path = device_path;
+            report_builtin_add_failure(&error_log, failed_path, builtin_result,
+                                       kc.last_open_errno);
+            if (builtin_failure_rejects_candidate(builtin_result)) {
+                cp0_keyboard_device_reject_candidate(failed_path);
+                if (!kc.explicit_override) {
+                    kc.builtin_identity_established = false;
+                    kc.builtin_syspath_marker[0] = '\0';
+                }
+            }
+            free(device_path_arg);
+            device_path_arg = NULL;
+            device_path = NULL;
+            SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
+                  kc.external_enabled ? "external hotplug" : "builtin recovery");
+            fflush(stdout);
+        }
+    } else {
         SLOGW("[KBD] built-in keyboard unavailable; continuing with %s",
               kc.external_enabled ? "external hotplug" : "builtin recovery");
         fflush(stdout);
@@ -1246,6 +1648,8 @@ void *keyboard_read_thread(void *argv) {
             udev_retry_at_ms = monotonic_ms() + 5000u;
         }
         if (udev) kbd_scan_udev_keyboards(&kc, udev);
+        if (!builtin_added && kbd_has_builtin_device(&kc)) builtin_added = true;
+        stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
     }
 
     /* ---------- 2. xkbcommon ---------- */
@@ -1256,12 +1660,21 @@ void *keyboard_read_thread(void *argv) {
     if (kc.repeat_fd < 0) { perror("timerfd_create"); goto out; }
 
     /* ---------- 4. event loop ---------- */
+    const char *builtin_label = "unavailable";
+    if (builtin_added) {
+        if (kc.builtin_sysname[0])
+            builtin_label = kc.builtin_sysname;
+        else if (device_path)
+            builtin_label = device_path;
+        else
+            builtin_label = "recovered";
+    }
+    const bool external_hotplug_enabled = kc.external_enabled && mon_fd >= 0;
     SLOGI("[KBD] Listening on %zu keyboard device(s) (built-in: %s, external: %s, hotplug: %s)",
           kc.device_count,
-          builtin_added ? (kc.builtin_sysname[0] ? kc.builtin_sysname : device_path)
-                        : "unavailable",
+          builtin_label,
           kc.external_enabled ? "enabled" : "disabled",
-          mon_fd >= 0 ? "enabled" : "disabled");
+          external_hotplug_enabled ? "enabled" : "disabled");
     fflush(stdout);
     if (!drain_libinput_events(&kc, true)) goto out;
 
@@ -1269,8 +1682,16 @@ void *keyboard_read_thread(void *argv) {
     bool fatal = false;
     uint64_t next_config_check_ms =
         cp0_keyboard_next_config_check_ms(monotonic_ms());
+    uint64_t next_builtin_probe_ms = 0;
     while (!fatal && !atomic_load_explicit(&keyboard_shutdown_requested,
                                            memory_order_acquire)) {
+        if (device_path != NULL && !kbd_has_builtin_device(&kc)) {
+            free(device_path_arg);
+            device_path_arg = NULL;
+            device_path = NULL;
+            builtin_added = false;
+            next_builtin_probe_ms = 0;
+        }
         uint64_t now = monotonic_ms();
         if (cp0_keyboard_config_check_due(now, next_config_check_ms)) {
             next_config_check_ms = cp0_keyboard_next_config_check_ms(now);
@@ -1284,6 +1705,118 @@ void *keyboard_read_thread(void *argv) {
                     disable_external_keyboard, &control);
             if (transition != CP0_KEYBOARD_EXTERNAL_UNCHANGED) fflush(stdout);
         }
+        bool probe_attempted = false;
+        if (device_path == NULL && !kbd_has_builtin_device(&kc) &&
+            now >= next_builtin_probe_ms) {
+            next_builtin_probe_ms = now + CP0_KEYBOARD_DEVICE_POLL_INTERVAL_MS;
+            bool rejected_before_probe = false;
+            size_t probe_candidate_count = 0;
+            const char *const *probe_candidates =
+                cp0_keyboard_device_candidates(&probe_candidate_count);
+            for (size_t i = 0; probe_candidates != NULL && i < probe_candidate_count; ++i) {
+                if (cp0_keyboard_device_candidate_is_rejected(probe_candidates[i])) {
+                    rejected_before_probe = true;
+                    break;
+                }
+            }
+            const char *found = cp0_keyboard_device_resolve_retry();
+            bool reportable = false;
+            if (found == NULL && rejected_before_probe && !kc.explicit_override)
+                schedule_hotplug_rescan(&kc, 0);
+            if (found != NULL) {
+                char *copy = strdup(found);
+                if (copy == NULL) {
+                    perror("strdup keyboard_device");
+                } else {
+                    probe_attempted = true;
+                    bool identity_ok = true;
+                    const bool from_by_path = strstr(copy, "/by-path/") != NULL;
+                    const bool default_candidate = device_path_is_default_candidate(copy);
+                    if (from_by_path && default_candidate) {
+                        char resolved_marker[512];
+                        resolve_builtin_syspath_marker(copy, resolved_marker,
+                                                       sizeof(resolved_marker));
+                        if (resolved_marker[0] != '\0') {
+                            snprintf(kc.builtin_syspath_marker,
+                                     sizeof(kc.builtin_syspath_marker), "%s",
+                                     resolved_marker);
+                            kc.builtin_identity_established = true;
+                        }
+                    } else if (!from_by_path && !kc.builtin_identity_established) {
+                        char resolved_marker[512];
+                        resolve_builtin_syspath_marker(copy, resolved_marker,
+                                                       sizeof(resolved_marker));
+                        if (resolved_marker[0] != '\0') {
+                            if (builtin_hardware_matches_known_candidate(copy)) {
+                                snprintf(kc.builtin_syspath_marker,
+                                         sizeof(kc.builtin_syspath_marker), "%s",
+                                         resolved_marker);
+                                kc.builtin_identity_established = true;
+                            } else {
+                                identity_ok = false;
+                            }
+                        }
+                    }
+                    if (identity_ok && kc.builtin_syspath_marker[0] != '\0') {
+                        char actual[PATH_MAX];
+                        if (resolve_device_syspath(copy, actual, sizeof(actual)) &&
+                            !syspath_matches_marker(actual, kc.builtin_syspath_marker)) {
+                            identity_ok = false;
+                        }
+                    }
+                    if (!identity_ok) {
+                        reportable = report_builtin_identity_mismatch(&error_log, found);
+                        free(copy);
+                        device_path_arg = NULL;
+                        device_path = NULL;
+                    } else {
+                        resolve_builtin_sysname(copy, kc.builtin_sysname, sizeof(kc.builtin_sysname));
+                        if (kbd_mark_tracked_builtin(&kc, copy)) {
+                            cp0_keyboard_device_clear_rejected_for_path(copy);
+                            cp0_keyboard_device_clear_rejected_for_marker(kc.builtin_syspath_marker);
+                            device_path_arg = copy;
+                            device_path = copy;
+                            builtin_added = true;
+                            builtin_error_log_reset(&error_log);
+                            reportable = true;
+                            SLOGI("[KBD] keyboard device already active: %s", copy);
+                        } else {
+                            const enum kbd_add_result result =
+                                kbd_add_device_path(&kc, copy, NULL, NULL, true);
+                            if (result == KBD_ADD_OK) {
+                                device_path_arg = copy;
+                                device_path = copy;
+                                builtin_added = true;
+                                builtin_error_log_reset(&error_log);
+                                reportable = true;
+                                SLOGI("[KBD] keyboard device found after startup: %s", copy);
+                            } else {
+                                free(copy);
+                                device_path_arg = NULL;
+                                device_path = NULL;
+                                if (builtin_failure_rejects_candidate(result)) {
+                                    cp0_keyboard_device_reject_candidate(found);
+                                    if (!kc.explicit_override) {
+                                        kc.builtin_identity_established = false;
+                                        kc.builtin_syspath_marker[0] = '\0';
+                                    }
+                                }
+                                reportable = report_builtin_add_failure(
+                                    &error_log, found, result, kc.last_open_errno);
+                            }
+                        }
+                    }
+                    if (kbd_has_builtin_device(&kc) || reportable) {
+                        stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
+                        fflush(stdout);
+                    }
+                }
+            }
+        }
+        if (probe_attempted && !drain_libinput_events(&kc, !paused)) {
+            fatal = true;
+            break;
+        }
         if (kc.rescan_pending && now >= kc.rescan_at_ms) {
             kc.rescan_pending = false;
             if (udev) {
@@ -1293,6 +1826,7 @@ void *keyboard_read_thread(void *argv) {
                     break;
                 }
             }
+            stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
             if (cp0_keyboard_monitor_recovery_needed(
                     kc.external_enabled, kbd_has_builtin_device(&kc)) &&
                 mon_fd < 0 && udev_retry_at_ms == 0) {
@@ -1305,6 +1839,7 @@ void *keyboard_read_thread(void *argv) {
             if (start_udev_monitor(&udev, &mon, &mon_fd)) {
                 udev_retry_at_ms = 0;
                 if (udev) kbd_scan_udev_keyboards(&kc, udev);
+                stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
             } else {
                 udev_retry_at_ms = now + 5000u;
             }
@@ -1404,6 +1939,7 @@ void *keyboard_read_thread(void *argv) {
                 }
                 while (handle_udev_monitor_event(&kc, mon, device_path)) {
                 }
+                stop_monitor_if_builtin_ready(&kc, &mon, &mon_fd, &udev_retry_at_ms);
                 if (!drain_libinput_events(&kc, !paused)) {
                     fatal = true;
                     break;
@@ -1445,21 +1981,27 @@ void init_input(void)
     if (LV_EVENT_KEYBOARD == 0)
         LV_EVENT_KEYBOARD = lv_event_register_id();
 
-    const char *default_keyboard_device = cp0_file_path("keyboard_device");
-    const char *keyboard_device = getenv_default("LV_LINUX_KEYBOARD_DEVICE", default_keyboard_device);
-    if (keyboard_device == NULL || keyboard_device[0] == '\0')
-        keyboard_device = "/dev/input/by-path/platform-3f804000.i2c-event";
-    setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
-    setenv("LV_LINUX_KEYBOARD_DEVICE", keyboard_device, 1);
+    const char *app_keyboard_override = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+    const char *lv_keyboard_override = getenv("LV_LINUX_KEYBOARD_DEVICE");
+    const bool explicit_override =
+        (app_keyboard_override && app_keyboard_override[0] != '\0') ||
+        (lv_keyboard_override && lv_keyboard_override[0] != '\0');
+    if (!explicit_override) {
+        unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+        unsetenv("LV_LINUX_KEYBOARD_DEVICE");
+    }
+    const char *resolved_keyboard_device = cp0_keyboard_device_resolve();
+    char *keyboard_device_arg = NULL;
+    if (resolved_keyboard_device != NULL) {
+        keyboard_device_arg = strdup(resolved_keyboard_device);
+        if (keyboard_device_arg == NULL) {
+            perror("strdup keyboard_device");
+            pthread_mutex_unlock(&keyboard_thread_mutex);
+            return;
+        }
+    }
 
     cp0_keyboard_keymap_load();
-
-    char *keyboard_device_arg = strdup(keyboard_device);
-    if (keyboard_device_arg == NULL) {
-        perror("strdup keyboard_device");
-        pthread_mutex_unlock(&keyboard_thread_mutex);
-        return;
-    }
 
     atomic_store_explicit(&keyboard_shutdown_requested, false,
                           memory_order_release);

@@ -115,19 +115,18 @@ pthread_create(&keyboard_read_thread_id, NULL,
 cp0_create_lvgl_input_devices();
 ```
 
-The keyboard device defaults to:
+The built-in keyboard device is resolved in this order:
 
-```c
-const char *keyboard_device = getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
-```
-
-If the environment variable is empty, `keyboard_read_thread()` uses this default:
+1. A non-empty `APPLAUNCH_LINUX_KEYBOARD_DEVICE`.
+2. A non-empty `LV_LINUX_KEYBOARD_DEVICE`.
+3. The first existing candidate node, I2C first and SPI as fallback:
 
 ```text
 /dev/input/by-path/platform-3f804000.i2c-event
+/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
 ```
 
-This path can also be queried with `cp0_file_path("keyboard_device")`.
+Empty environment values count as unset. `cp0_file_path("keyboard_device")` and the external-app runner use the same resolution, and fall back to the historical I2C path when no candidate exists; if I2C was rejected, the fallback is the first non-rejected candidate (the first candidate if all were rejected). If neither candidate exists at startup, the thread still starts libinput immediately (and the udev monitor when external keyboards are enabled or the built-in node needs recovery); it retries the candidates every 2 seconds and adds the built-in node when it appears, so a missing built-in node never blocks external keyboards when `external_keyboard` is enabled. Only explicit environment overrides are exported to child processes; a built-in path resolved automatically (at startup or later) is not written back into the environment. Use `cp0_file_path("keyboard_device")` (refreshed on each call) in-process, or pass the device explicitly. A candidate that libinput rejects as not a keyboard or cannot be added stays skipped by these resolvers until it is retried; a failed built-in add also clears the cached event sysname (for example `event3`), so a different keyboard reusing that event number is not accepted as built-in when external keyboards are off, while the real built-in can still be recognized by its syspath marker or explicit retry. An explicit `/dev/input/eventN` override also records the selected device's hardware sysfs parent path, so after it is removed a different keyboard reusing `eventN` is not accepted as built-in, while the original hardware is recognized again when it returns with a new `inputN` instance and a stable parent hardware path (I2C/SPI built-in keyboards); USB/Bluetooth HID instance numbers may change on re-plug, so those devices may require a restart or the external keyboard switch. If the explicit `/dev/input/eventN` node is absent at startup, it is only adopted later when its hardware path matches the known I2C/SPI built-in keyboard hardware; a USB/Bluetooth keyboard reusing that event number is not treated as built-in (and is ignored while external keyboards are off).
 
 This setting names the built-in keyboard. External USB/Bluetooth keyboards are off by default: when `external_keyboard` is absent or `0`, the keyboard thread opens only the built-in keypad, does not scan external keyboards, and ignores their hotplug events. Enabling Settings → Keyboard → External makes the thread start the udev monitor, enumerate already-connected keyboards, and accept later hotplug events within about 0.5 s; disabling it removes external keyboards, discards queued external key events, and resets their held-key state. The built-in keypad is never gated by this switch. The first-boot LaunchWizard also follows this switch, so external keyboards stay off there until enabled in Settings; the SDL simulator's host keyboard is independent of this switch.
 

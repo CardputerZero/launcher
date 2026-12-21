@@ -88,7 +88,7 @@ Core rules:
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `keyboard_device` | `/dev/input/by-path/platform-3f804000.i2c-event` |
+| `keyboard_device` | Non-empty `APPLAUNCH_LINUX_KEYBOARD_DEVICE`, then `LV_LINUX_KEYBOARD_DEVICE`; otherwise the first existing non-rejected built-in candidate (I2C `/dev/input/by-path/platform-3f804000.i2c-event`, then SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`). When no candidate exists, the first non-rejected candidate (the historical I2C path when none was rejected) |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
 | `*.wav` / `*.mp3` / `*.ogg` | `/usr/share/APPLaunch/share/audio/<file>` |
@@ -99,7 +99,7 @@ The current device-side image rule returns a relative path such as `share/images
 
 The page UI lock (screen token) path is not resolved through `cp0_file_path()`: it is defined by APPLaunch's own `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` (`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`). `cp0_lvgl` implements no UI lock and has no `lock_file` special path.
 
-`keyboard_device` names only the built-in keyboard; external USB/Bluetooth keyboards are off by default and are discovered through udev only after `external_keyboard` (Settings → Keyboard → External) is enabled.
+`keyboard_device` names only the built-in keyboard. A non-empty `APPLAUNCH_LINUX_KEYBOARD_DEVICE` wins over `LV_LINUX_KEYBOARD_DEVICE`; with neither set, the launcher picks the first existing candidate (I2C first, SPI fallback) and skips candidates that libinput rejected as not a keyboard or could not add. If no candidate exists yet and none was rejected, `cp0_file_path("keyboard_device")` and the external-app runner keep returning the historical I2C path; when I2C was rejected the fallback is the first non-rejected candidate (the first candidate if all were rejected). External USB/Bluetooth keyboards are off by default and are discovered through udev only after `external_keyboard` (Settings → Keyboard → External) is enabled.
 
 ### 3.2 SDL Implementation `sdl_lvgl_file.cpp`
 
@@ -109,7 +109,7 @@ Special names are still kept under SDL:
 
 ```cpp
 if (file == "applications") return root_path + "/applications";
-if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-event";
+if (file == "keyboard_device") return hal_path_keyboard_device() ? hal_path_keyboard_device() : "";
 if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 ```
 
@@ -123,22 +123,29 @@ The C interface is declared in `ext_components/cp0_lvgl/include/cp0_lvgl_app.h`:
 const char *cp0_file_path_c(const char *file);
 ```
 
-The implementation uses a `thread_local std::unordered_map<std::string, std::string>` cache:
+The implementation uses a `thread_local std::unordered_map<std::string, std::string>` cache for ordinary keys and resolves `keyboard_device` on every call:
 
 ```cpp
 extern "C" const char *cp0_file_path_c(const char *file)
 {
-    static thread_local std::unordered_map<std::string, std::string> paths;
-    std::string key = file ? std::string(file) : std::string();
-    auto it = paths.find(key);
-    if (it == paths.end()) {
-        it = paths.emplace(key, cp0_file_path(key)).first;
-    }
-    return it->second.c_str();
+    return cp0::invoke_c_api_or("", [file] {
+        std::string key = file ? std::string(file) : std::string();
+        if (key == "keyboard_device") {
+            static thread_local std::string keyboard_device_path;
+            keyboard_device_path = cp0_file_path(key);
+            return keyboard_device_path.c_str();
+        }
+        static thread_local std::unordered_map<std::string, std::string> paths;
+        auto it = paths.find(key);
+        if (it == paths.end()) {
+            it = paths.emplace(key, cp0_file_path(key)).first;
+        }
+        return it->second.c_str();
+    });
 }
 ```
 
-Therefore, the returned `const char *` is stable within the thread and can be passed directly to LVGL style or image APIs. If saving the pointer across threads, prefer saving a `std::string` instead.
+Except for `keyboard_device`, the returned `const char *` is stable within the thread and can be passed directly to LVGL style or image APIs. Each `keyboard_device` call rewrites a thread-local string with the latest resolution, so its pointer is valid only until the next same-thread lookup; copy it to a `std::string` if it must be kept. Saving pointers across threads should also use `std::string` instead.
 
 ## 4. Image, Audio, and Font Usage Examples
 

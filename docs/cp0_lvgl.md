@@ -80,7 +80,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
+`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。`keyboard_device` 每次调用都会重新解析，返回的 `const char *` 在下一次同线程查询时会被覆盖；需要保留时请复制为 `std::string`。
 
 `cp0_external_keyboard_config_enabled` 读取配置 key `external_keyboard`，只有精确值为 `"1"` 时返回 `1`；配置缺失、取值非法或读取失败时返回 `0`（关闭）。配置服务已初始化时返回其中的实际配置值；未初始化时，设备构建会回落到桌面用户的 `~/.config/cardputerzero/config.json`，并约每秒刷新一次该缓存值，SDL 构建返回默认关闭。SDL 键盘后端不使用这个开关，主机键盘输入不受影响。
 

@@ -12,6 +12,7 @@
 #include "../cp0_c_api_boundary.hpp"
 #include "../cp0_init_once.hpp"
 #include "../cp0_integer_codec.hpp"
+#include "cp0_keyboard_device.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -179,7 +180,7 @@ private:
             const char *home = std::getenv("HOME");
             return home && home[0] ? home : "/tmp";
         }
-        if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-event";
+        if (file == "keyboard_device") return cp0_keyboard_device_resolve_or_fallback();
         if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 
         const cp0::filesystem::ResourceKind kind = cp0::filesystem::classify_resource(file);
@@ -311,8 +312,13 @@ std::string cp0_file_path(std::string file)
 extern "C" const char *cp0_file_path_c(const char *file)
 {
     return cp0::invoke_c_api_or("", [file] {
-        static thread_local std::unordered_map<std::string, std::string> paths;
         std::string key = file ? std::string(file) : std::string();
+        if (key == "keyboard_device") {
+            static thread_local std::string keyboard_device_path;
+            keyboard_device_path = cp0_file_path(key);
+            return keyboard_device_path.c_str();
+        }
+        static thread_local std::unordered_map<std::string, std::string> paths;
         auto it = paths.find(key);
         if (it == paths.end()) it = paths.emplace(key, cp0_file_path(key)).first;
         return it->second.c_str();
