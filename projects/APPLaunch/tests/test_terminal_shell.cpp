@@ -201,8 +201,20 @@ int main()
                0644);
     assert_runs(run_shell(passwd_path, home, bin, true, "/bin/other"), zsh, "-i", zsh, home);
 
-    assert_runs(run_shell(missing_passwd, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
+    const RunResult missing_result = run_shell(missing_passwd, home, bin, true, zsh);
+    assert_runs(missing_result, bash, "-i", "/bin/bash", home);
+    assert(missing_result.output.find("terminal-shell:") == std::string::npos);
     assert_runs(run_shell(missing_passwd, home, bin, false, ""), bash, "-i", "/bin/bash", home);
+    if (geteuid() != 0) {
+        const std::string unreadable_passwd = root + "/unreadable-passwd";
+        write_passwd(unreadable_passwd, home, zsh);
+        assert(chmod(unreadable_passwd.c_str(), 0) == 0);
+        const RunResult unreadable_result =
+            run_shell(unreadable_passwd, home, bin, true, zsh);
+        assert_runs(unreadable_result, bash, "-i", "/bin/bash", home);
+        assert(unreadable_result.output.find("terminal-shell:") ==
+               std::string::npos);
+    }
 
     std::string shell_with_spaces = root + "/term shell";
     write_file(shell_with_spaces, shell_script(), 0755);

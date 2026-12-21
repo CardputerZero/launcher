@@ -4,7 +4,6 @@
 
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "main/ui/page_app/ui_app_st_session.cpp").read_text(encoding="utf-8")
 MODEL = (ROOT / "main/ui/model/terminal_shell.cpp").read_text(encoding="utf-8")
@@ -21,6 +20,7 @@ assert "cli: failed to open PTY" in body
 assert '"bash"' not in body
 assert "bashrc" not in body
 assert "/etc/passwd" in MODEL
+assert 'if [ -r "$passwd_file" ]' in MODEL
 assert 'exec "$shell" -i' in MODEL
 assert "shopt -s execfail" in MODEL
 assert 'export SHELL="$shell"' in MODEL
