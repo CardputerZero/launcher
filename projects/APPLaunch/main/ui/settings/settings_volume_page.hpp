@@ -50,6 +50,7 @@ public:
         int code = -3;
         int value = -1;
         std::string data;
+        bool from_cache = false;
     };
 
     bool ready() const;

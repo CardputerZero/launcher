@@ -132,6 +132,17 @@ private:
         return result;
     }
 
+    static LvSettingVolumePage3::VolumeResponse decode_mixer_volume(
+        const LvSettingVolumePage3::Response &response)
+    {
+        LvSettingVolumePage3::VolumeResponse result{response.code, -1, response.data};
+        if (response.code != 0 || !setup_values::parse_volume_read(response.data, result.value)) {
+            if (response.code == 0) result.code = static_cast<int>(ErrorCode::Invalid);
+            result.value = -1;
+        }
+        return result;
+    }
+
 public:
     static bool volume_value_valid(int value)
     {
@@ -150,13 +161,20 @@ public:
 
     static LvSettingVolumePage3::VolumeResponse read_volume()
     {
-        const auto backend = decode_volume(invoke_default({"VolumeRead"}, std::chrono::milliseconds(3000)));
+        const auto backend =
+            decode_mixer_volume(invoke_default({"VolumeRead"}, std::chrono::milliseconds(3000)));
         if (backend.code == 0) return backend;
 
-        // Use the same persisted value as the shortcut path when the mixer is unavailable.
-        const auto saved = decode_volume(
-            invoke_config_default({"GetInt", "volume", "50"}, std::chrono::milliseconds(3000)));
-        return saved.code == 0 ? saved : backend;
+        const bool has_cache = launcher_media_controls::has_cached_volume();
+        const int cached = has_cache ? launcher_media_controls::cached_volume() : -1;
+        LvSettingVolumePage3::VolumeResponse saved;
+        if (!has_cache)
+            saved = decode_volume(invoke_config_default(
+                {"GetInt", "volume", "50"}, std::chrono::milliseconds(3000)));
+        const auto fallback =
+            setup_values::select_volume_read_fallback(has_cache, cached, saved.code == 0, saved.value);
+        if (!fallback.valid) return backend;
+        return {0, fallback.value, fallback.from_cache ? backend.data : saved.data, fallback.from_cache};
     }
 
     // The persisted key is only a fallback: the launcher caches the mixer
@@ -537,8 +555,11 @@ void LvSettingVolumePage3::handle_volume_result(const ActiveRequest &request,
     if (request.kind == RequestKind::Read) {
         if (valid) {
             /* The mixer is authoritative; publish what it reports so the
-             * shortcut OSD and every later render share this value. */
-            launcher_media_controls::update_cached_volume(result.value);
+             * shortcut OSD and every later render share this value. A cached
+             * fallback is already the shared value and must not bump the cache
+             * generation. */
+            if (!result.from_cache)
+                launcher_media_controls::update_cached_volume(result.value);
             original_volume_       = result.value;
             backend_volume_        = result.value;
             last_preview_requested_ = result.value;

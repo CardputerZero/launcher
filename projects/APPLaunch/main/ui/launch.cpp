@@ -80,13 +80,13 @@ void Launch::lv_go_back_home(void *arg) noexcept
         if (auto page = self->launch_page_.lock()) page->show_home_screen();
         lv_refr_now(nullptr);
         self->app_Page.reset();
-        launcher_media_controls::refresh_volume_cache();
         self->esc_ui_watchdog_.disarm();
         SLOGI("[HOME] lv_go_back_home done, on launcher home");
     } catch (...) {
         self->app_Page.reset();
         self->esc_ui_watchdog_.disarm();
     }
+    launcher_media_controls::refresh_volume_cache();
 }
 
 void Launch::go_back_home()
@@ -124,6 +124,7 @@ void Launch::abort_page_launch() noexcept
     } catch (...) {
         app_Page.reset();
     }
+    launcher_media_controls::refresh_volume_cache();
 
     try {
         ui_loading::hide();

@@ -108,9 +108,46 @@ def test_mixer_results_refresh_the_shared_cache():
     assert cache in write_branch, "preview/commit writes must refresh the shared cache"
 
 
+def test_mixer_read_accepts_boosted_volume_and_clamps_to_100():
+    body = normalized(function_body(SOURCE, "static LvSettingVolumePage3::VolumeResponse decode_mixer_volume"))
+
+    assert "setup_values::parse_volume_read" in body
+    assert "if (response.code != 0 || !setup_values::parse_volume_read(response.data, result.value))" in body
+    assert "result.value = -1" in body
+
+    read_body = normalized(function_body(SOURCE, "static LvSettingVolumePage3::VolumeResponse read_volume()"))
+    assert "decode_mixer_volume" in read_body
+    assert "if (backend.code == 0) return backend;" in read_body
+
+
+def test_failed_mixer_read_does_not_overwrite_the_cached_volume_with_config():
+    read_body = normalized(function_body(SOURCE, "static LvSettingVolumePage3::VolumeResponse read_volume()"))
+
+    assert "const bool has_cache = launcher_media_controls::has_cached_volume();" in read_body
+    assert "const int cached = has_cache ? launcher_media_controls::cached_volume() : -1;" in read_body
+    assert "if (!has_cache) saved = decode_volume(invoke_config_default(" in read_body
+    assert "setup_values::select_volume_read_fallback(has_cache, cached, saved.code == 0, saved.value)" in read_body
+    assert (
+        "return {0, fallback.value, fallback.from_cache ? backend.data : saved.data, fallback.from_cache};" in read_body
+    )
+    assert read_body.index("has_cached_volume") < read_body.index("invoke_config_default")
+
+
+def test_cached_mixer_fallback_does_not_bump_the_shared_cache():
+    body = normalized(function_body(SOURCE, "void LvSettingVolumePage3::handle_volume_result("))
+    read_branch = body[body.index("RequestKind::Read") : body.index("RequestKind::RestoreWrite")]
+    assert "if (!result.from_cache) launcher_media_controls::update_cached_volume(result.value);" in read_branch
+
+
 def test_launcher_startup_starts_and_stops_the_cache():
     init_body = normalized(function_body(UI_SOURCE, "void init()"))
     deinit_body = normalized(function_body(UI_SOURCE, "void deinit()"))
 
     assert "launcher_media_controls::start_volume_cache()" in init_body
     assert "launcher_media_controls::stop_volume_cache()" in deinit_body
+
+
+if __name__ == "__main__":
+    for name, value in sorted(globals().items()):
+        if name.startswith("test_") and callable(value):
+            value()

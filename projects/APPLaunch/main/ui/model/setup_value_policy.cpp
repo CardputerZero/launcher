@@ -106,6 +106,23 @@ bool parse_nonnegative_int(std::string_view text, int &value)
     return true;
 }
 
+bool parse_volume_read(std::string_view text, int &value)
+{
+    int parsed = 0;
+    if (!parse_nonnegative_int(text, parsed)) return false;
+    constexpr int min_percent = volume_metric(VolumeMetric::MinPercent);
+    constexpr int max_percent = volume_metric(VolumeMetric::MaxPercent);
+    value = std::clamp(parsed, min_percent, max_percent);
+    return true;
+}
+
+VolumeReadFallback select_volume_read_fallback(bool has_cache, int cached_value, bool config_ok, int config_value)
+{
+    if (has_cache) return {true, true, cached_value};
+    if (config_ok) return {true, false, config_value};
+    return {};
+}
+
 int dark_time_index(int seconds)
 {
     const int index = dark_time_preset_index(seconds);

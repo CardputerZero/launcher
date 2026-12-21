@@ -14,23 +14,27 @@ constexpr int VOLUME_STEP_PERCENT =
     setup_values::volume_metric(setup_values::VolumeMetric::StepPercent);
 
 /* Volume cached for the lifetime of the launcher process. The launcher reads
- * the system mixer once at startup and keeps this value in sync with every
- * volume write it performs, so the shortcut OSD and Settings -> Speaker render
- * the same number instead of querying the mixer at different times.
+ * the system mixer at startup and refreshes it after returning home, after a
+ * launch abort, after an external app exits, and when another program releases
+ * the page UI lock, including the home-return and launch-abort error paths; it
+ * keeps this value in sync with every volume write it performs, so the
+ * shortcut OSD and Settings -> Speaker render the same number instead of
+ * querying the mixer at different times.
  * The system output volume is owned by APPLaunch; the public contract is
  * 0-100%. A boosted mixer value above 100% is clamped to 100%, so Fn+D from
  * 120% landing on 100% is correct rather than a defect.
  * cached_volume() returns -1 until the startup read produced a value. */
 bool has_cached_volume();
 int cached_volume();
-/* Read the mixer once, off the LVGL thread, and publish the settled value.
- * Safe to call once at launcher startup; a later call restarts the read. */
+/* Read the mixer off the LVGL thread and publish the settled value.
+ * Safe to call at launcher startup; a later call restarts the read. */
 void start_volume_cache();
 /* Refresh after the launcher regains ownership of the system output (home
- * return or external app exit). Coalesces with an in-flight read instead of
- * joining it, so the UI thread never blocks. */
-void refresh_volume_cache();
-/* Join the startup reader so teardown cannot race a signal call. */
+ * return, launch abort, external app exit, or page UI lock release), including
+ * their error paths. Coalesces with an in-flight read instead of waiting for
+ * it; a finished worker may be joined briefly. Never throws. */
+void refresh_volume_cache() noexcept;
+/* Join the reader so teardown cannot race a signal call. */
 void stop_volume_cache();
 /* Record a value that was just written to the mixer, or read back from it. */
 void update_cached_volume(int percent);

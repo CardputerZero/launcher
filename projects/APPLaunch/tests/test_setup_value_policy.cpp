@@ -48,6 +48,25 @@ int main()
     assert(!setup_values::parse_nonnegative_int("-1", parsed));
     assert(!setup_values::parse_nonnegative_int("2147483648", parsed));
 
+    int read_volume = -1;
+    assert(setup_values::parse_volume_read("0", read_volume) && read_volume == 0);
+    assert(setup_values::parse_volume_read("100", read_volume) && read_volume == 100);
+    assert(setup_values::parse_volume_read("120", read_volume) && read_volume == 100);
+    assert(setup_values::parse_volume_read("2147483647", read_volume) && read_volume == 100);
+    assert(!setup_values::parse_volume_read("", read_volume));
+    assert(!setup_values::parse_volume_read("-1", read_volume));
+    assert(!setup_values::parse_volume_read("12junk", read_volume));
+    assert(!setup_values::parse_volume_read("2147483648", read_volume));
+
+    const auto cached_fallback = setup_values::select_volume_read_fallback(true, 20, true, 50);
+    assert(cached_fallback.valid && cached_fallback.from_cache && cached_fallback.value == 20);
+    const auto cached_only = setup_values::select_volume_read_fallback(true, 20, false, -1);
+    assert(cached_only.valid && cached_only.from_cache && cached_only.value == 20);
+    const auto config_fallback = setup_values::select_volume_read_fallback(false, -1, true, 50);
+    assert(config_fallback.valid && !config_fallback.from_cache && config_fallback.value == 50);
+    const auto invalid_fallback = setup_values::select_volume_read_fallback(false, -1, false, -1);
+    assert(!invalid_fallback.valid && !invalid_fallback.from_cache && invalid_fallback.value == -1);
+
     assert(setup_values::dark_time_index(0) == 0);
     assert(setup_values::dark_time_index(10) == 1);
     assert(setup_values::dark_time_index(30) == 2);

@@ -51,6 +51,10 @@ bool read_gate_enabled = false;
 bool read_entered      = false;
 bool read_release      = false;
 bool volume_read_failed = false;
+std::mutex read_sequence_mutex;
+bool read_sequence_enabled = false;
+std::vector<int> read_sequence;
+std::size_t read_sequence_index = 0;
 
 TestVolume sink_volume;
 int configured_volume = 80;
@@ -103,10 +107,18 @@ int main()
                 std::lock_guard<std::mutex> lock(audio_commands_mutex);
                 audio_commands.push_back(command);
             }
+            int read_value = 0;
             if (command == "VolumeRead") {
                 if (volume_read_failed) {
                     reply(callback, -1, "read failed");
                     return;
+                }
+                {
+                    std::lock_guard<std::mutex> sequence_lock(read_sequence_mutex);
+                    if (read_sequence_enabled && read_sequence_index < read_sequence.size())
+                        read_value = read_sequence[read_sequence_index++];
+                    else
+                        read_value = sink_volume;
                 }
                 std::unique_lock<std::mutex> lock(read_gate_mutex);
                 if (read_gate_enabled) {
@@ -123,7 +135,7 @@ int main()
                 ++mute_toggles;
                 reply(callback, 0, sink_muted ? "1" : "0");
             } else if (command == "VolumeRead") {
-                reply(callback, 0, std::to_string(sink_volume));
+                reply(callback, 0, std::to_string(read_value));
             } else if (command == "VolumeWrite") {
                 if (volume_write_failed) {
                     reply(callback, -1, "write failed");
@@ -370,6 +382,26 @@ int main()
     assert(sink_volume == 40);
     assert(configured_volume == configured_before_failed_read);
 
+    // A cycle that never settles and partly fails still publishes its last valid read.
+    launcher_media_controls::stop_volume_cache();
+    launcher_media_controls::update_cached_volume(10);
+    {
+        std::lock_guard<std::mutex> lock(read_sequence_mutex);
+        read_sequence_enabled = true;
+        read_sequence = {20, -1, 30, -1, 40};
+        read_sequence_index = 0;
+    }
+    launcher_media_controls::start_volume_cache();
+    assert(wait_for_cached_volume(40, 4000));
+    launcher_media_controls::stop_volume_cache();
+    {
+        std::lock_guard<std::mutex> lock(read_sequence_mutex);
+        read_sequence_enabled = false;
+        read_sequence.clear();
+        read_sequence_index = 0;
+    }
+    assert(launcher_media_controls::cached_volume() == 40);
+
     // A second start stops and replaces the first worker instead of assigning
     // to a joinable std::thread.
     launcher_media_controls::stop_volume_cache();
@@ -405,6 +437,62 @@ int main()
     assert(wait_for_cached_volume(40));
     launcher_media_controls::stop_volume_cache();
     assert(launcher_media_controls::cached_volume() == 40);
+
+    // A shortcut pressed while a refresh read is in flight steps from the
+    // previous cached value; the stale read must not overwrite the write.
+    launcher_media_controls::stop_volume_cache();
+    sink_volume = 63;
+    sink_muted = false;
+    launcher_media_controls::start_volume_cache();
+    assert(wait_for_cached_volume(63));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    launcher_media_controls::update_cached_volume(100);
+    sink_volume = 20;
+    sink_muted = false;
+    {
+        std::lock_guard<std::mutex> lock(read_sequence_mutex);
+        read_sequence_enabled = true;
+        read_sequence = {20, 20};
+        read_sequence_index = 0;
+    }
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = true;
+        read_entered      = false;
+        read_release      = false;
+    }
+    const std::size_t stale_shortcut_reads_before = count_commands("VolumeRead");
+    launcher_media_controls::refresh_volume_cache();
+    {
+        std::unique_lock<std::mutex> lock(read_gate_mutex);
+        assert(read_gate_cv.wait_for(lock, std::chrono::seconds(1), [] { return read_entered; }));
+    }
+    assert(launcher_media_controls::cached_volume() == 100);
+    assert(launcher_media_controls::adjust_volume(-10) == 90);
+    assert(sink_volume == 90);
+    assert(configured_volume == 90);
+    assert(launcher_media_controls::cached_volume() == 90);
+    {
+        std::lock_guard<std::mutex> lock(read_gate_mutex);
+        read_gate_enabled = false;
+        read_release      = true;
+    }
+    read_gate_cv.notify_all();
+    const auto stale_shortcut_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (count_commands("VolumeRead") < stale_shortcut_reads_before + 2 &&
+           std::chrono::steady_clock::now() < stale_shortcut_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    {
+        std::lock_guard<std::mutex> lock(read_sequence_mutex);
+        read_sequence_enabled = false;
+        read_sequence.clear();
+        read_sequence_index = 0;
+    }
+    launcher_media_controls::stop_volume_cache();
+    assert(launcher_media_controls::cached_volume() == 90);
 
     assert(launcher_media_controls::adjust_brightness(-10) == 30);
     assert(backlight_value == 76);

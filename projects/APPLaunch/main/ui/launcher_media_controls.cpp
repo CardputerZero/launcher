@@ -10,6 +10,7 @@
 #include "model/brightness_operation.hpp"
 #include "model/launcher_media_model.hpp"
 #include "model/setup_value_policy.hpp"
+#include "sample_log.h"
 
 #include <algorithm>
 #include <atomic>
@@ -24,9 +25,10 @@ namespace {
 
 LauncherMediaControlsModel model;
 
-/* Volume cached at launcher startup. Every successful write (and every
- * authoritative mixer read routed through update_cached_volume()) refreshes
- * it, so shortcuts and Settings render one value instead of racing the mixer. */
+/* Volume cached for the lifetime of the launcher. The startup read and each
+ * refresh publish it; every successful write (and every authoritative mixer
+ * read routed through update_cached_volume()) refreshes it, so shortcuts and
+ * Settings render one value instead of racing the mixer. */
 struct CachedVolume
 {
     void store(int percent)
@@ -77,18 +79,19 @@ int read_mixer_volume()
 }
 
 /* Reads the mixer on a worker thread because a PulseAudio session can take up
- * to two seconds to answer, and the startup path must not block the first
- * frame. WirePlumber applies the speaker port's stored/default volume while
- * the card comes up, which can land after the first successful read, so the
- * value is published only once two consecutive reads agree. If that never
- * happens, the last valid reading is used rather than leaving the cache empty.
- * The worker is joinable: launcher teardown joins it before the audio signal
- * is released, and the static destructor joins as a last resort. */
+ * to two seconds to answer, and neither startup nor a refresh may block the
+ * UI. WirePlumber applies the speaker port's stored/default volume while the
+ * card comes up, which can land after the first successful read, so the value
+ * is published only once two consecutive reads agree. If that never happens,
+ * the last valid reading is used rather than leaving the cache empty. The
+ * worker is joinable: launcher teardown joins it before the audio signal is
+ * released, and the static destructor joins as a last resort. */
 #if defined(__EMSCRIPTEN__)
 class StartupVolumeCache
 {
 public:
     void start() {}
+    void refresh() {}
     void stop() {}
 };
 
@@ -115,6 +118,7 @@ public:
             std::lock_guard<std::mutex> lock(mutex_);
             running_ = false;
             refresh_pending_ = false;
+            SLOGE("volume cache worker failed to start");
         }
     }
 
@@ -135,6 +139,7 @@ public:
         } catch (...) {
             running_ = false;
             refresh_pending_ = false;
+            SLOGE("volume cache refresh worker failed to start");
         }
     }
 
@@ -165,6 +170,7 @@ private:
             std::lock_guard<std::mutex> lock(mutex_);
             running_ = false;
             refresh_pending_ = false;
+            SLOGE("volume cache worker failed");
         }
     }
 
@@ -211,6 +217,8 @@ private:
                 previous = volume;
             }
             if (!published && last_valid >= 0 && !stop_requested()) publish(last_valid, generation);
+            if (!published && last_valid < 0 && !stop_requested())
+                SLOGW("volume cache read failed after %d attempts", kStartupVolumeReadAttempts);
 
             std::lock_guard<std::mutex> lock(mutex_);
             if (stop_) {
@@ -402,13 +410,13 @@ void start_volume_cache()
     g_startup_volume_cache.start();
 }
 
-void refresh_volume_cache()
+void refresh_volume_cache() noexcept
 {
-#if defined(__EMSCRIPTEN__)
-    return;
-#else
-    g_startup_volume_cache.refresh();
-#endif
+    try {
+        g_startup_volume_cache.refresh();
+    } catch (...) {
+        SLOGE("volume cache refresh failed");
+    }
 }
 
 void stop_volume_cache()

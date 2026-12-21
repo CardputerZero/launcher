@@ -43,6 +43,14 @@ int brightness_step_index_from_raw(int value, int maximum);
 int brightness_step_percent_from_raw(int value, int maximum);
 int brightness_step_percent_after(int current_percent, int direction);
 bool parse_nonnegative_int(std::string_view text, int &value);
+bool parse_volume_read(std::string_view text, int &value);
+
+struct VolumeReadFallback {
+    bool valid = false;
+    bool from_cache = false;
+    int value = -1;
+};
+VolumeReadFallback select_volume_read_fallback(bool has_cache, int cached_value, bool config_ok, int config_value);
 
 // Screen -> DarkTime presets, in menu order. This is the single source of truth:
 // dark_time_index()/dark_time_seconds() derive from it, screensaver_timeout_from_config()
