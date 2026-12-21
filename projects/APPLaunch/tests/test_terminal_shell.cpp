@@ -230,13 +230,22 @@ int main()
     assert_runs(no_shell, bash, "-i", "/bin/bash", home);
     assert(no_shell.output.find("--rcfile") == std::string::npos);
 
-    write_file(home + "/.bashrc", "true\n", 0644);
+    const std::string bashrc = home + "/.bashrc";
+    write_file(bashrc, "true\n", 0);
+    if (geteuid() != 0) {
+        const RunResult unreadable_rc =
+            run_shell(other_passwd, home, bin, false, "");
+        assert_runs(unreadable_rc, bash, "-i", "/bin/bash", home);
+        assert(unreadable_rc.output.find("--rcfile") == std::string::npos);
+    }
+    assert(chmod(bashrc.c_str(), 0644) == 0);
+    write_file(bashrc, "true\n", 0644);
     const RunResult with_rc = run_shell(other_passwd, home, bin, false, "");
-    assert_runs(with_rc, bash, "--rcfile " + home + "/.bashrc -i", "/bin/bash", home);
+    assert_runs(with_rc, bash, "--rcfile " + bashrc + " -i", "/bin/bash", home);
     write_passwd(passwd_path, home, bash);
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash,
-                "--rcfile " + home + "/.bashrc -i", bash, home);
-    assert(std::filesystem::remove(home + "/.bashrc"));
+                "--rcfile " + bashrc + " -i", bash, home);
+    assert(std::filesystem::remove(bashrc));
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", bash, home);
 
     const std::string nologin = root + "/nologin";
@@ -255,7 +264,11 @@ int main()
     };
     for (const std::string &invalid : invalid_shells) {
         write_passwd(passwd_path, home, invalid);
-        assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", "/bin/bash", home);
+        const RunResult invalid_result =
+            run_shell(passwd_path, home, bin, false, "");
+        assert_runs(invalid_result, bash, "-i", "/bin/bash", home);
+        assert(invalid_result.output.find("terminal-shell:") ==
+               std::string::npos);
     }
     write_passwd(passwd_path, home, nologin);
     assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
@@ -273,6 +286,11 @@ int main()
     assert_runs(broken_result, bash, "-i", "/bin/bash", home);
 
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", "/bin/bash", home);
+
+    const RunResult missing_home =
+        run_shell(passwd_path, root + "/missing-home", bin, false, "");
+    assert(missing_home.status == 1);
+    assert(missing_home.output.find("shell=") == std::string::npos);
 
     assert(std::filesystem::remove_all(root) > 0);
     return 0;
