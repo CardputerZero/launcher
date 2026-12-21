@@ -115,6 +115,11 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 - 参照：`cp0_cpos_kv_has(key)`、`cp0_cpos_kv_type(key)`、`cp0_cpos_kv_count()`。`get_int/int64/double/bool(key, fallback)` はキー不在または型不一致時に fallback を返します（`get_double` は整数も受け付けます）。`get_str(key, fallback, out, out_size)` は成功時 0、失敗時は fallback を書き込んで -1 を返します（バッファ不足時は切り詰めた値を書き込みます）。
 - C++ 拡張（`#ifdef __cplusplus`）：`cp0_cpos_kv_set_any(key, any)` で任意のコピー可能な C++ 型を保存でき、`cp0_cpos_kv_get_any(key, any&)` で `any` を取得、`cp0_cpos_kv_get_value<T>(key, out)` で厳密な型一致の値を取り出します。これらのキーの `cp0_cpos_kv_type()` は `CP0_CPOS_KV_TYPE_OTHER` を返し、スカラー getter からは無視されます。`set_any` は空の `any` を拒否します。
 - 削除：`cp0_cpos_kv_remove(key)` は 1/0 を返し、`cp0_cpos_kv_clear()` は全削除します。
+- 変更通知（イベントバス）：`src/cp0_cpos_kv.cpp` にはプロセス全体の変更バス `cp0_cpos_kv_event_bus_t`（内部は `eventpp::EventDispatcher<std::string, void(const cp0_cpos_kv_event_t &)>`）もあり、イベントキーは KV キーです（空文字列 `""` は全キーを表すワイルドカードのイベントキーで、有効な KV キーにはなりません）。保存値は引き続き `any` で、キーごとの publisher は map の値ではなくバス側に置かれます。
+  - 成功した `set_*` は毎回 `CP0_CPOS_KV_EVENT_SET` を発行し（値が変わらない書き込みも含む）、既存キーの `remove` 成功時は `CP0_CPOS_KV_EVENT_REMOVE` を発行します。`clear()` は削除したキーごとに `REMOVE` を 1 回発行します（空のときは発行しません）。イベントが運ぶのは `key`、`type`、変更前後の値型 `previous_type`/`current_type` だけで、値のスナップショットは含みません。リスナーは `get_*()` で現在値を読み取ります。
+  - C ABI：`cp0_cpos_kv_subscribe(key, listener, user_data)` は 1 つのキーを購読し、`key == NULL` で全キーを購読します（非 0 の購読 id を返します）。`cp0_cpos_kv_unsubscribe(id)` で解除します（成功 1、未知の id は 0）。
+  - C++：`cp0_cpos_kv_event_bus()` がこのスレッドセーフなバス（`cp0_cpos_kv_event_bus_t`。`appendListener`/`removeListener`/`hasAnyListener` のインターフェースを持ち、内部で `eventpp::EventDispatcher` を包みます）を返します。特定キーはそのキー、全キーは `""` で購読します。C の購読と C++ のリスナーは同じバスと同じワイルドカード経路を共有します。
+  - リスナーは書き込みスレッド上で同期実行され、ストアロックを解放してから呼ばれるため、コールバック内から任意の KV API（再書き込み、`remove`、`subscribe`/`unsubscribe`）を安全に呼べます。同じイベントはまず完全一致のキーのリスナーに、次にワイルドカードのリスナーに届きます。発行時は内部ロック下で完全一致キーとワイルドカードのリスナーをスナップショットし、ロックを外してから順に呼び出します。発行開始後に追加されたリスナーは次の発行から有効になり、順番が来る前に削除されたリスナーはスキップされ、すでに実行中のコールバックは待ちません。別スレッドが書き込む場合、リスナーが並行して実行されることがあります。`event` とその `key` はコールバック中のみ有効です。リスナーごとに投げられた例外は捕捉して破棄されます（書き込み結果は確定済みで、残りのリスナーは実行を続けます）。コールバックが LVGL スレッド以外の場合は、UI 更新側で LVGL スレッドへ戻してください。
 - すべての関数は内部でロックし、並行呼び出しに対応します。`get_*` はコピーまたは呼び出し元バッファへの書き込みのみで、内部ポインタを公開しません。
 
 ### ネットワークと Wi-Fi
