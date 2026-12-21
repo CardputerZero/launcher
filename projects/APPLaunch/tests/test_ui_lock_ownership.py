@@ -104,7 +104,7 @@ assert (
 )
 runner_source = read(RUNNER_FILES[0])
 assert runner_source.count("cp0_keyboard_discard_pending_events();") >= 2
-device_keyboard_source = read(COMPONENT / "src/cp0/cp0_lvgl_keyboard.c")
+device_keyboard_source = read(COMPONENT / "src/cp0/cp0_keyboard_lvgl_input.c")
 discard_start = device_keyboard_source.index("void cp0_keyboard_discard_pending_events(void)")
 discard_body = device_keyboard_source[discard_start:]
 discard_body = discard_body[: discard_body.index("}") + 1]

@@ -183,6 +183,11 @@ void cp0_keyboard_reset_lvgl_input_state(void)
     }
 }
 
+void cp0_keyboard_discard_pending_events(void)
+{
+    cp0_keyboard_reset_lvgl_input_state();
+}
+
 void cp0_keyboard_create_lvgl_input_devices(void)
 {
 #if LV_USE_EVDEV
