@@ -7,7 +7,13 @@
 The launcher's ui_screensaver.cpp drives the stages; this pins the platform
 half (status pause flag, LED/governor/panel helpers, the paused callbacks and
 the network polling hold) and the packaging that makes the sysfs nodes
-writable for the device user.
+writable for the device user.  It also pins the backlight sysfs device
+resolution: the legacy generic node comes first and the SPI panel node second
+(first existing wins), the compiled default list lives in cp0_cpos_defaults.h
+(overridable via cpos.conf), and both the settings and network halves go
+through it.  Fixed hardware fallbacks (GPIO debugfs path, BACKLIGHT GPIO
+controller/line, ACT LED directory, cpufreq governor paths) also live in
+cp0_cpos_defaults.h but remain compile-time only (not cpos.conf keys).
 """
 
 import re
@@ -22,6 +28,11 @@ PAGE = (PLATFORM / "src/ui_app_page.cpp").read_text()
 NETWORK = (PLATFORM / "src/cp0/cp0_lvgl_network.cpp").read_text()
 SETTINGS_DEVICE = (PLATFORM / "src/cp0/cp0_lvgl_settings.cpp").read_text()
 SETTINGS_SDL = (PLATFORM / "src/sdl/sdl_lvgl_settings.cpp").read_text()
+SETTINGS_SDL_HAL = (PLATFORM / "src/sdl/sdl_hal_settings.cpp").read_text()
+SETTINGS_POLICY = (PLATFORM / "src/cp0_settings_policy.cpp").read_text()
+SETTINGS_POLICY_HEADER = (PLATFORM / "src/cp0_settings_policy.hpp").read_text()
+BACKLIGHT_SYSFS = (PLATFORM / "src/cp0/cp0_backlight_sysfs.hpp").read_text()
+CPOS_DEFAULTS = (PLATFORM / "include/cp0_cpos_defaults.h").read_text()
 APP_HEADER = (PLATFORM / "include/cp0_lvgl_app.h").read_text()
 PACKAGER = (ROOT / "../../scripts/debian_packager.py").read_text()
 CONTROLS = (ROOT / "main/ui/launcher_media_controls.cpp").read_text()
@@ -65,12 +76,88 @@ for symbol in (
     assert symbol in SETTINGS_SDL
 
 # The LED stage saves the active trigger token before detaching it, so the
-# red status led comes back with its original behaviour.
+# red status led comes back with its original behaviour; the ACT LED directory
+# comes from the compiled defaults header (not a cpos.conf key).
 assert "active_trigger_token" in SETTINGS_DEVICE
-assert '"/sys/class/leds/ACT"' in SETTINGS_DEVICE
+assert '"/sys/class/leds/ACT"' in CPOS_DEFAULTS
+assert "CP0_CPOS_DEFAULT_STATUS_LED_DIR" in SETTINGS_DEVICE
+assert '"/sys/class/leds/ACT"' not in SETTINGS_DEVICE
 assert "FB_BLANK_POWERDOWN" in SETTINGS_DEVICE
 assert "FB_BLANK_UNBLANK" in SETTINGS_DEVICE
 assert "g_status_led_trigger.c_str()" in SETTINGS_DEVICE
+
+# Fixed hardware defaults: GPIO debugfs path, BACKLIGHT GPIO controller/line,
+# ACT LED directory and cpufreq governor paths are compiled-in only (not
+# cpos.conf keys) and referenced by settings.cpp from cp0_cpos_defaults.h.
+for macro in (
+    "CP0_CPOS_DEFAULT_GPIO_DEBUG_PATH",
+    "CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_CONTROLLER",
+    "CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_LINE",
+    "CP0_CPOS_DEFAULT_STATUS_LED_DIR",
+    "CP0_CPOS_DEFAULT_CPUFREQ_GOVERNOR_PATHS",
+):
+    assert macro in CPOS_DEFAULTS
+    assert macro in SETTINGS_DEVICE
+assert (
+    "cp0::cpos::split_lines(CP0_CPOS_DEFAULT_CPUFREQ_GOVERNOR_PATHS)"
+    in SETTINGS_DEVICE
+)
+assert "scaling_governor" in CPOS_DEFAULTS
+assert "scaling_governor" not in SETTINGS_DEVICE
+assert '"m5ioe1"' not in SETTINGS_DEVICE
+assert '"/sys/kernel/debug/gpio"' not in SETTINGS_DEVICE
+
+# The backlight class device has two candidate sysfs names: the legacy generic
+# name (first, old board) and the SPI panel's device node (second, CardputerQ).
+# The compiled default list lives in cp0_cpos_defaults.h and cpos.conf can
+# override it; cp0_settings_policy keeps the parsing/selection helpers.
+LEGACY_BACKLIGHT_DIR = "/sys/class/backlight/backlight"
+SPI_BACKLIGHT_DIR = "/sys/class/backlight/4a80000.spi:spidev@0:backlight"
+assert "CP0_CPOS_DEFAULT_BACKLIGHT_DEVICES" in CPOS_DEFAULTS
+assert SPI_BACKLIGHT_DIR in CPOS_DEFAULTS
+assert LEGACY_BACKLIGHT_DIR in CPOS_DEFAULTS
+assert CPOS_DEFAULTS.index(LEGACY_BACKLIGHT_DIR) < CPOS_DEFAULTS.index(
+    SPI_BACKLIGHT_DIR
+)
+assert "cp0_cpos_defaults.h" in SETTINGS_POLICY
+assert "CP0_CPOS_DEFAULT_BACKLIGHT_DEVICES" in SETTINGS_POLICY
+assert "backlight_device_dirs();" in SETTINGS_POLICY_HEADER
+assert "select_backlight_device_dir(" in SETTINGS_POLICY_HEADER
+assert "select_backlight_device_dir(" in SETTINGS_POLICY
+
+# The device HAL takes the configured candidate list from the cpos config
+# module (lazily loaded once), picks the first existing directory and derives
+# both sysfs files from it.
+assert "namespace cp0::backlight" in BACKLIGHT_SYSFS
+assert "cp0_cpos_backlight_device_count()" in BACKLIGHT_SYSFS
+assert "cp0_cpos_backlight_device_at(" in BACKLIGHT_SYSFS
+assert "access(" in BACKLIGHT_SYSFS
+assert "std::string device_dir()" in BACKLIGHT_SYSFS
+assert "std::string brightness_path()" in BACKLIGHT_SYSFS
+assert "std::string max_brightness_path()" in BACKLIGHT_SYSFS
+assert '"/brightness"' in BACKLIGHT_SYSFS
+assert '"/max_brightness"' in BACKLIGHT_SYSFS
+
+# Both device consumers resolve through cp0::backlight instead of the old
+# hardcoded /sys/class/backlight/backlight/brightness (or the legacy
+# max_brightness file).
+assert '#include "cp0_backlight_sysfs.hpp"' in SETTINGS_DEVICE
+assert "cp0::backlight::brightness_path()" in SETTINGS_DEVICE
+assert "cp0::backlight::max_brightness_path()" in SETTINGS_DEVICE
+assert "/sys/class/backlight" not in SETTINGS_DEVICE
+assert '#include "cp0_backlight_sysfs.hpp"' in NETWORK
+assert "cp0::backlight::brightness_path()" in NETWORK
+assert "/sys/class/backlight" not in NETWORK
+
+# The SDL simulator keeps its hal_backlight_* stubs and never touches sysfs.
+for sdl_source in (SETTINGS_SDL, SETTINGS_SDL_HAL):
+    assert "/sys/class/backlight" not in sdl_source
+    assert "cp0_backlight_sysfs" not in sdl_source
+    assert "cp0::backlight" not in sdl_source
+assert "hal_backlight_read()" in SETTINGS_SDL
+assert "hal_backlight_write(" in SETTINGS_SDL
+assert 'extern "C" int hal_backlight_read(void) { return 75; }' in SETTINGS_SDL_HAL
+assert 'extern "C" int hal_backlight_max(void) { return 100; }' in SETTINGS_SDL_HAL
 
 # The runner has an explicit idle state so lv_timer_enable(false) does not
 # make lv_timer_handler() spin at 1 ms.

@@ -7,12 +7,17 @@
 #include "hal_lvgl_bsp.h"
 #include "cp0_lvgl_app.h"
 
+#include "cp0_backlight_sysfs.hpp"
 #include "cp0_lvgl_log.h"
+#include "../cp0_cpos_config.h"
+#include "../cp0_cpos_config.hpp"
 #include "../cp0_settings_policy.hpp"
+#include "../include/cp0_cpos_defaults.h"
 #include "../cp0_signal_registration.hpp"
 #include "../cp0_sync_signal.hpp"
 
 #include <cerrno>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -29,40 +34,126 @@
 #include <linux/gpio.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace {
 
-struct ExtPortGpioMap {
-    const char *chip_path;
-    unsigned int grove5v_line;
-    unsigned int ext5v_line;
-    bool grove5v_active_low;
-    bool ext5v_active_low;
-};
-
-static constexpr const char *kHwIdPath = "/proc/cardputerzero_hw_id";
-static constexpr const char *kGpioDebugPath = "/sys/kernel/debug/gpio";
-static constexpr const char *kBacklightControllerName = "m5ioe1";
-static constexpr unsigned int kBacklightLine = 9;
-static constexpr ExtPortGpioMap kCardputerZeroGpioMap = {"/dev/gpiochip1", 3, 12, false, false};
-static constexpr ExtPortGpioMap kFallbackGpioMap = {"/dev/gpiochip0", 17, 5, false, true};
-static constexpr const char *kGrove5vLedPaths[] = {
-    "/sys/class/leds/grove_5v_out/brightness",
-};
-static constexpr const char *kExt5vLedPaths[] = {
-    "/sys/class/leds/ext_5v_out/brightness",
-};
-
 static int gpio_v2_get_value(int line_fd);
+
+static bool all_digits(const std::string &text)
+{
+    if (text.empty()) return false;
+    for (const char ch : text)
+        if (std::isdigit(static_cast<unsigned char>(ch)) == 0) return false;
+    return true;
+}
+
+static std::string resolve_gpiochip_path(const std::string &spec)
+{
+    if (spec.empty()) return {};
+    if (spec.rfind("/dev/", 0) == 0) return spec;
+    if (spec.rfind("gpiochip", 0) == 0 && all_digits(spec.substr(8))) return "/dev/" + spec;
+
+    for (int index = 0; index < 32; ++index) {
+        char path[32];
+        std::snprintf(path, sizeof(path), "/dev/gpiochip%d", index);
+        const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        struct gpiochip_info info;
+        std::memset(&info, 0, sizeof(info));
+        const int result = ioctl(fd, GPIO_GET_CHIPINFO_IOCTL, &info);
+        ::close(fd);
+        if (result != 0) continue;
+        if (std::strcmp(info.name, spec.c_str()) == 0 || std::strcmp(info.label, spec.c_str()) == 0)
+            return path;
+    }
+    return {};
+}
+
+static int resolve_gpio_line(const std::string &chip_path, const std::string &spec)
+{
+    if (chip_path.empty() || spec.empty()) return -1;
+    if (all_digits(spec)) {
+        char *end = nullptr;
+        const long value = std::strtol(spec.c_str(), &end, 10);
+        if (end && *end == '\0' && value >= 0 && value < 1024) return static_cast<int>(value);
+        return -1;
+    }
+
+    const int chip_fd = ::open(chip_path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (chip_fd < 0) return -1;
+    struct gpiochip_info info;
+    std::memset(&info, 0, sizeof(info));
+    if (ioctl(chip_fd, GPIO_GET_CHIPINFO_IOCTL, &info) != 0) {
+        ::close(chip_fd);
+        return -1;
+    }
+    int found = -1;
+    for (unsigned int offset = 0; offset < info.lines; ++offset) {
+        struct gpio_v2_line_info line_info;
+        std::memset(&line_info, 0, sizeof(line_info));
+        line_info.offset = offset;
+        if (ioctl(chip_fd, GPIO_V2_GET_LINEINFO_IOCTL, &line_info) != 0) continue;
+        line_info.name[sizeof(line_info.name) - 1] = '\0';
+        if (std::strcmp(line_info.name, spec.c_str()) == 0) {
+            found = static_cast<int>(offset);
+            break;
+        }
+    }
+    ::close(chip_fd);
+    return found;
+}
+
+static bool extport_power_config(cp0::settings::PowerOutput output, cp0_cpos_power_gpio_t &port)
+{
+    const char *name = nullptr;
+    if (output == cp0::settings::PowerOutput::Grove5V)
+        name = "GROVE5V";
+    else if (output == cp0::settings::PowerOutput::Ext5V)
+        name = "EXT5V";
+    return name != nullptr && cp0_cpos_extport_gpio(name, &port) != 0;
+}
+
+static int write_led_path(const char *path, int val)
+{
+    if (path == nullptr || path[0] == '\0') return -ENOENT;
+    const char value = cp0::settings::switch_value(val) ? '1' : '0';
+    const int fd = ::open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return -errno;
+    const ssize_t written = ::write(fd, &value, 1);
+    const int err = written == 1 ? 0 : (written < 0 ? errno : EIO);
+    ::close(fd);
+    return -err;
+}
+
+static int read_led_path(const char *path)
+{
+    if (path == nullptr || path[0] == '\0') return -ENOENT;
+    const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -errno;
+    char buf[16] = {};
+    const ssize_t size = ::read(fd, buf, sizeof(buf) - 1);
+    const int err = size >= 0 ? 0 : errno;
+    ::close(fd);
+    if (err != 0) return -err;
+    if (size == 0) return -EIO;
+    int value = 0;
+    return cp0::settings::parse_integer_file_line(
+               std::string_view(buf, static_cast<std::size_t>(size)), 0,
+               std::numeric_limits<int>::max(), value)
+               ? cp0::settings::switch_value(value)
+               : -EINVAL;
+}
 
 static std::string backlight_chip_path()
 {
-    FILE *file = std::fopen(kGpioDebugPath, "r");
+    FILE *file = std::fopen(CP0_CPOS_DEFAULT_GPIO_DEBUG_PATH, "r");
     if (!file) return {};
     char line[512];
     std::string path;
     while (std::fgets(line, sizeof(line), file)) {
-        path = cp0::settings::gpiochip_path_from_debug_line(line, kBacklightControllerName);
+        path = cp0::settings::gpiochip_path_from_debug_line(
+            line, CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_CONTROLLER);
         if (!path.empty()) break;
     }
     std::fclose(file);
@@ -121,7 +212,11 @@ static int gpio_v2_read_input(const char *chip_path, unsigned int line, const ch
     req.offsets[0] = line;
     req.num_lines = 1;
     std::snprintf(req.consumer, sizeof(req.consumer), "%s", consumer ? consumer : "applaunch");
-    req.config.flags = GPIO_V2_LINE_FLAG_INPUT;
+    /* Power-switch lines may be output-only (m5io-hub-gpio on CardputerQ):
+     * requesting GPIO_V2_LINE_FLAG_INPUT makes gpiolib call direction_input(),
+     * which the expander rejects with EINVAL.  Request the line as-is
+     * (flags == 0) and read its current level instead. */
+    req.config.flags = 0;
 
     if (ioctl(chip_fd, GPIO_V2_GET_LINE_IOCTL, &req) < 0) {
         int err = errno;
@@ -265,7 +360,6 @@ public:
 
 private:
     std::mutex gpio_mutex_;
-    const ExtPortGpioMap *gpio_map_ = nullptr;
 
     void report(callback_t callback, int code, const std::string &data)
     {
@@ -279,25 +373,29 @@ private:
     int set_named_gpio(cp0::settings::PowerOutput output, int val)
     {
         std::lock_guard<std::mutex> lock(gpio_mutex_);
-        if (output == cp0::settings::PowerOutput::Grove5V) {
-            int ret = write_led_value(kGrove5vLedPaths, val);
-            if (ret != -ENOENT)
-                return ret;
-            const ExtPortGpioMap &map = active_gpio_map_locked();
-            return set_gpio_value(map.chip_path, map.grove5v_line, map.grove5v_active_low, "GROVE5V", val);
-        }
-        if (output == cp0::settings::PowerOutput::Ext5V) {
-            int ret = write_led_value(kExt5vLedPaths, val);
-            if (ret != -ENOENT)
-                return ret;
-            const ExtPortGpioMap &map = active_gpio_map_locked();
-            return set_gpio_value(map.chip_path, map.ext5v_line, map.ext5v_active_low, "EXT5V", val);
+        if (output == cp0::settings::PowerOutput::Grove5V ||
+            output == cp0::settings::PowerOutput::Ext5V) {
+            cp0_cpos_power_gpio_t port {};
+            if (!extport_power_config(output, port)) return -EINVAL;
+            if (port.led && port.led[0] != '\0') {
+                const int ret = write_led_path(port.led, val);
+                if (ret != -ENOENT) return ret;
+            }
+            const std::string chip_path = resolve_gpiochip_path(port.chip ? port.chip : "");
+            if (chip_path.empty()) return -ENOENT;
+            const int line = resolve_gpio_line(chip_path, port.line ? port.line : "");
+            if (line < 0) return -ENOENT;
+            return set_gpio_value(chip_path.c_str(), static_cast<unsigned int>(line),
+                                  port.active_low != 0,
+                                  output == cp0::settings::PowerOutput::Grove5V ? "GROVE5V" : "EXT5V",
+                                  val);
         }
         if (output == cp0::settings::PowerOutput::Backlight) {
             const std::string chip_path = backlight_chip_path();
             return chip_path.empty()
                 ? -ENOENT
-                : set_gpio_value(chip_path.c_str(), kBacklightLine, false, "BACKLIGHT", val);
+                : set_gpio_value(chip_path.c_str(), CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_LINE,
+                                 false, "BACKLIGHT", val);
         }
         return -EINVAL;
     }
@@ -305,35 +403,30 @@ private:
     int get_named_gpio(cp0::settings::PowerOutput output)
     {
         std::lock_guard<std::mutex> lock(gpio_mutex_);
-        if (output == cp0::settings::PowerOutput::Grove5V) {
-            int value = read_led_value(kGrove5vLedPaths);
-            if (value != -ENOENT)
-                return value;
-            const ExtPortGpioMap &map = active_gpio_map_locked();
-            return get_gpio_value(map.chip_path, map.grove5v_line, map.grove5v_active_low, "GROVE5V");
-        }
-        if (output == cp0::settings::PowerOutput::Ext5V) {
-            int value = read_led_value(kExt5vLedPaths);
-            if (value != -ENOENT)
-                return value;
-            const ExtPortGpioMap &map = active_gpio_map_locked();
-            return get_gpio_value(map.chip_path, map.ext5v_line, map.ext5v_active_low, "EXT5V");
+        if (output == cp0::settings::PowerOutput::Grove5V ||
+            output == cp0::settings::PowerOutput::Ext5V) {
+            cp0_cpos_power_gpio_t port {};
+            if (!extport_power_config(output, port)) return -EINVAL;
+            if (port.led && port.led[0] != '\0') {
+                const int value = read_led_path(port.led);
+                if (value != -ENOENT) return value;
+            }
+            const std::string chip_path = resolve_gpiochip_path(port.chip ? port.chip : "");
+            if (chip_path.empty()) return -ENOENT;
+            const int line = resolve_gpio_line(chip_path, port.line ? port.line : "");
+            if (line < 0) return -ENOENT;
+            return get_gpio_value(chip_path.c_str(), static_cast<unsigned int>(line),
+                                  port.active_low != 0,
+                                  output == cp0::settings::PowerOutput::Grove5V ? "GROVE5V" : "EXT5V");
         }
         if (output == cp0::settings::PowerOutput::Backlight) {
             const std::string chip_path = backlight_chip_path();
             return chip_path.empty()
                 ? -ENOENT
-                : get_gpio_value(chip_path.c_str(), kBacklightLine, false, "BACKLIGHT");
+                : get_gpio_value(chip_path.c_str(), CP0_CPOS_DEFAULT_BACKLIGHT_GPIO_LINE,
+                                 false, "BACKLIGHT");
         }
         return -EINVAL;
-    }
-
-    const ExtPortGpioMap &active_gpio_map_locked()
-    {
-        const ExtPortGpioMap *map = access(kHwIdPath, F_OK) == 0 ? &kCardputerZeroGpioMap : &kFallbackGpioMap;
-        if (gpio_map_ != map)
-            gpio_map_ = map;
-        return *gpio_map_;
     }
 
     int set_gpio_value(const char *chip_path, unsigned int line, bool active_low, const char *consumer, int val)
@@ -350,53 +443,6 @@ private:
     {
         int value = gpio_v2_read_input(chip_path, line, consumer);
         return value < 0 ? value : cp0::settings::logical_line_value(value, active_low);
-    }
-
-    template <size_t N>
-    static int write_led_value(const char *const (&paths)[N], int val)
-    {
-        const char value = cp0::settings::switch_value(val) ? '1' : '0';
-        for (const char *path : paths) {
-            int fd = open(path, O_WRONLY | O_CLOEXEC);
-            if (fd < 0) {
-                if (errno == ENOENT)
-                    continue;
-                return -errno;
-            }
-            ssize_t written = write(fd, &value, 1);
-            int err = written == 1 ? 0 : (written < 0 ? errno : EIO);
-            close(fd);
-            return -err;
-        }
-        return -ENOENT;
-    }
-
-    template <size_t N>
-    static int read_led_value(const char *const (&paths)[N])
-    {
-        for (const char *path : paths) {
-            int fd = open(path, O_RDONLY | O_CLOEXEC);
-            if (fd < 0) {
-                if (errno == ENOENT)
-                    continue;
-                return -errno;
-            }
-            char buf[16] = {};
-            ssize_t size = read(fd, buf, sizeof(buf) - 1);
-            int err = size >= 0 ? 0 : errno;
-            close(fd);
-            if (err != 0)
-                return -err;
-            if (size == 0)
-                return -EIO;
-            int value = 0;
-            return cp0::settings::parse_integer_file_line(
-                       std::string_view(buf, static_cast<std::size_t>(size)), 0,
-                       std::numeric_limits<int>::max(), value)
-                       ? cp0::settings::switch_value(value)
-                       : -EINVAL;
-        }
-        return -ENOENT;
     }
 
     static void copy_string(char *dst, size_t dst_size, const std::string &src)
@@ -440,24 +486,30 @@ private:
 
     int backlight_read()
     {
-        return read_int_file("/sys/class/backlight/backlight/brightness", -1, 0,
-                             std::numeric_limits<int>::max());
+        const std::string path = cp0::backlight::brightness_path();
+        return path.empty() ? -1
+                            : read_int_file(path.c_str(), -1, 0,
+                                            std::numeric_limits<int>::max());
     }
 
     int backlight_max()
     {
-        return read_int_file("/sys/class/backlight/backlight/max_brightness", 100, 1,
-                             std::numeric_limits<int>::max());
+        const std::string path = cp0::backlight::max_brightness_path();
+        return path.empty() ? 100
+                            : read_int_file(path.c_str(), 100, 1,
+                                            std::numeric_limits<int>::max());
     }
 
     int backlight_write(int val)
     {
+        const std::string path = cp0::backlight::brightness_path();
+        if (path.empty()) return -1;
         if (val < 0)
             val = 0;
         int mx = backlight_max();
         if (val > mx)
             val = mx;
-        FILE *f = std::fopen("/sys/class/backlight/backlight/brightness", "w");
+        FILE *f = std::fopen(path.c_str(), "w");
         if (!f)
             return -1;
         const int written = std::fprintf(f, "%d", val);
@@ -522,12 +574,6 @@ namespace {
  * the package (mirror of the image's cardputerzero-leds.conf) grants the gpio
  * group write access at boot. */
 
-constexpr const char *kStatusLedDir = "/sys/class/leds/ACT";
-constexpr const char *kCpufreqGovernorPaths[] = {
-    "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor",
-    "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
-};
-
 bool g_status_led_suspended = false;
 std::string g_status_led_trigger;
 int g_status_led_brightness = 0;
@@ -580,13 +626,15 @@ std::string active_trigger_token(const std::string &trigger_list)
 
 const char *first_writable_governor_path()
 {
-    for (const char *path : kCpufreqGovernorPaths) {
+    static const std::vector<std::string> paths =
+        cp0::cpos::split_lines(CP0_CPOS_DEFAULT_CPUFREQ_GOVERNOR_PATHS);
+    for (const std::string &path : paths) {
         /* Open read-write without truncating: this is both the writability
          * probe and the handle check for a node that must keep its content. */
-        FILE *f = std::fopen(path, "r+");
+        FILE *f = std::fopen(path.c_str(), "r+");
         if (f) {
             std::fclose(f);
-            return path;
+            return path.c_str();
         }
     }
     return nullptr;
@@ -604,8 +652,9 @@ std::string trim_node_text(std::string text)
 
 extern "C" int cp0_status_led_suspend(void)
 {
-    const std::string trigger_path = std::string(kStatusLedDir) + "/trigger";
-    const std::string brightness_path = std::string(kStatusLedDir) + "/brightness";
+    const std::string trigger_path = std::string(CP0_CPOS_DEFAULT_STATUS_LED_DIR) + "/trigger";
+    const std::string brightness_path =
+        std::string(CP0_CPOS_DEFAULT_STATUS_LED_DIR) + "/brightness";
     const bool was_suspended = g_status_led_suspended;
     if (!was_suspended) {
         std::string trigger_list;
@@ -641,8 +690,9 @@ extern "C" void cp0_status_led_restore(void)
 {
     if (!g_status_led_suspended) return;
     g_status_led_suspended = false;
-    const std::string trigger_path = std::string(kStatusLedDir) + "/trigger";
-    const std::string brightness_path = std::string(kStatusLedDir) + "/brightness";
+    const std::string trigger_path = std::string(CP0_CPOS_DEFAULT_STATUS_LED_DIR) + "/trigger";
+    const std::string brightness_path =
+        std::string(CP0_CPOS_DEFAULT_STATUS_LED_DIR) + "/brightness";
     if (!g_status_led_trigger.empty())
         (void)write_text_node(trigger_path.c_str(), g_status_led_trigger);
     if (g_status_led_brightness > 0)
@@ -689,9 +739,22 @@ extern "C" int cp0_cpufreq_wake_reset(void)
 
 extern "C" int cp0_panel_fb_blank(int blank)
 {
-    const char *paths[] = {"/dev/fb_lcd", "/dev/fb0"};
-    for (const char *path : paths) {
-        const int fd = open(path, O_RDWR | O_CLOEXEC);
+    /* Prefer the framebuffer the launcher actually opened (exported by
+     * init_freambuffer_disp) or configured via cpos.conf, then the legacy
+     * detection order. */
+    std::string paths[8];
+    size_t count = 0;
+    const char *exported = std::getenv("APPLAUNCH_LINUX_FBDEV_DEVICE");
+    if (exported && exported[0] != '\0') paths[count++] = exported;
+    const char *configured = cp0_cpos_framebuffer_device();
+    if (configured && configured[0] != '\0') paths[count++] = configured;
+    for (const std::string &candidate :
+         cp0::cpos::split_lines(CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES)) {
+        if (count < sizeof(paths) / sizeof(paths[0])) paths[count++] = candidate;
+    }
+
+    for (size_t index = 0; index < count; ++index) {
+        const int fd = open(paths[index].c_str(), O_RDWR | O_CLOEXEC);
         if (fd < 0) continue;
         const int result = ioctl(fd, FBIOBLANK,
                                  blank ? FB_BLANK_POWERDOWN : FB_BLANK_UNBLANK);

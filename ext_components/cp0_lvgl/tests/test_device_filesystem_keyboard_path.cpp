@@ -19,6 +19,23 @@ eventpp::CallbackList<void(std::list<std::string>, std::function<void(int, std::
 extern "C" void init_filesystem(void);
 extern "C" void cp0_keyboard_device_clear_rejected_candidates(void);
 
+/* Board-configuration layer stub: the filesystem test expects the compiled
+ * default keyboard candidates and the default keymap path. */
+extern "C" size_t cp0_cpos_keyboard_device_candidate_count(void)
+{
+    return 0;
+}
+
+extern "C" const char *cp0_cpos_keyboard_device_candidate_at(size_t)
+{
+    return "";
+}
+
+extern "C" const char *cp0_cpos_keyboard_map(void)
+{
+    return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
+}
+
 namespace {
 
 constexpr const char *kI2c = "/dev/input/by-path/platform-3f804000.i2c-event";

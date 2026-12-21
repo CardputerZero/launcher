@@ -80,14 +80,14 @@ ls -l /dev/input/event*
 sudo evtest
 ```
 
-Built-in keyboard candidates in code (I2C first, SPI fallback):
+Built-in keyboard candidates (probed in order; the first existing node wins; I2C first, SPI fallback). On the device the resolver retries every 2 s while no candidate exists and falls back to the next candidate when libinput rejects one, so a late-probed keyboard still works:
 
-```text
-/dev/input/by-path/platform-3f804000.i2c-event
-/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
-```
+1. Legacy I2C: `/dev/input/by-path/platform-3f804000.i2c-event`
+2. CardputerQ SPI: `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` (equivalent to `/dev/input/cardputer-zero-internal`; both point to the same event3)
 
-Override with a non-empty environment variable (`APPLAUNCH_LINUX_KEYBOARD_DEVICE` wins over `LV_LINUX_KEYBOARD_DEVICE`; empty values are ignored):
+Override order: `APPLAUNCH_LINUX_KEYBOARD_DEVICE` > `LV_LINUX_KEYBOARD_DEVICE` (used verbatim, no splitting or probing; highest priority) > `input.keyboard_device` in `cpos.conf` (comma candidates are probed in order, falling back when a candidate is rejected) > compiled default candidates. Compiled default candidate lists are newline-separated (`\n`), while candidate values in `cpos.conf` use commas; put multiple candidates in one `cpos.conf` to reuse it across models (see §1.8 and [cpos-config.md](../cpos-config.md)).
+
+Temporarily override it with an environment variable:
 
 ```bash
 sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
@@ -110,6 +110,35 @@ Common configuration keys:
 - `startup_mode`: startup mode.
 - `extport_usb`, `extport_5vout`: extension port settings.
 - `run_as_user`: user used when lowering privileges for external processes.
+
+The list above is user settings. Board-level hardware overrides (keyboard, framebuffer, backlight, ExtPort 5V) live in a separate read-only file, `/usr/share/APPLaunch/etc/cpos.conf`; see §1.8.
+
+### 1.8 cpos.conf Hardware Configuration
+
+`/usr/share/APPLaunch/etc/cpos.conf` is an optional board-level hardware override file, separate from `/var/lib/applaunch/settings` and not installed by default. Precedence is `environment variable > cpos.conf explicit key > compiled default` (for `input.*` and `framebuffer.device` the environment variable always wins, even when `cpos.conf` sets the same key); it is loaded lazily once on the first hardware-parameter access, is read-only (never written back), and edits take effect after restarting the APPLaunch service.
+
+Common overrides:
+
+| Key | Purpose | Default |
+| --- | --- | --- |
+| `input.keyboard_device` | Keyboard evdev node (comma candidates accepted) | Legacy I2C first + CardputerQ SPI candidate (first existing node wins; first candidate if neither exists) |
+| `input.keyboard_map` | TCA8418 keymap file | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
+| `framebuffer.device` | Explicit framebuffer path (comma candidates accepted) | Default auto-detection: `/dev/fb_lcd` → `/proc/fb` `st7789` entry → `/dev/fb0` (`/dev/fb_lcd` if none exists) |
+| `backlight.devices` / `backlight.device` | Backlight sysfs candidates (comma-separated, `devices` wins) | Legacy `backlight` node first, new SPI node second (first existing wins; order-independent when only one exists) |
+| `power.ext5v.*` / `power.grove5v.*` | ExtPort 5V `chip`/`line`/`active_low`/`led` | Auto: `/proc/cardputerzero_hw_id` (legacy) → `m5io-hub-gpio` (CardputerQ) → legacy `gpiochip0` fallback |
+
+Environment layer: `input.keyboard_device` supports `APPLAUNCH_LINUX_KEYBOARD_DEVICE` > `LV_LINUX_KEYBOARD_DEVICE`; `input.keyboard_map` supports `LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`; `framebuffer.device` supports `LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`. `backlight.*` and `power.*` have no environment override. **Environment variables always have the highest priority**: `Environment=LV_LINUX_FBDEV_DEVICE=...` set by the service overrides an explicit `cpos.conf` key. Environment values are used verbatim without probing; with the environment unset, `cpos.conf` values for `input.keyboard_device` and `framebuffer.device` accept comma candidates (the first existing one is probed); with both unset, the compiled default candidates are probed (compiled lists are `\n`-separated, `cpos.conf` candidates use commas). Default candidates cover both the legacy board and CardputerQ, so one `cpos.conf` can serve multiple models, with missing/invalid keys falling back per key.
+
+The default ExtPort 5V mapping is auto-selected in order: `/proc/cardputerzero_hw_id` (legacy board) → `/sys/bus/platform/drivers/m5io-hub-gpio` (CardputerQ: `m5io-hub-gpio` + `HAT_EN`/`GROVE1_EN`, `active_low=0`, empty `led=`) → legacy `gpiochip0` fallback. Power-switch pins may be output-only (for example `m5io-hub-gpio`): state is read as-is (`flags=0`, without changing the direction). If `GpioGet` fails or the Settings ExtPort toggle does not respond, check `power.*.chip`/`line` resolution and confirm the as-is read path is in use. CardputerQ has no `ext_5v_out`/`grove_5v_out` LED nodes, so `power.*.led=` should be left empty; disabling `HAT_EN` also drops the HAT/CAP_EXT 5V and HAT_3V3 level-shifter domains, so check attached HAT/peripherals first.
+
+See [cpos-config.md](../cpos-config.md) for the full format, all keys, legacy-board/CardputerQ examples, and troubleshooting (Chinese).
+
+Check the file:
+
+```bash
+ls -l /usr/share/APPLaunch/etc/cpos.conf
+sudo cat /usr/share/APPLaunch/etc/cpos.conf
+```
 
 ## 2. Log Keyword Quick Reference
 
@@ -167,18 +196,40 @@ Different stopping points suggest different directions:
 
 ### 3.3 Check Framebuffer and Backlight
 
+First confirm the framebuffer and backlight device nodes. The default framebuffer auto-detection order is `/dev/fb_lcd` → `/dev/fb<N>` whose `/proc/fb` line carries `st7789` → `/dev/fb0` (`/dev/fb_lcd` if none exists); an explicit `framebuffer.device` key or environment variable overrides the probe. By default the backlight has two candidate sysfs directories, legacy first and new SPI second; the first one that exists wins:
+
+1. `/sys/class/backlight/backlight` (legacy/generic node, first)
+2. `/sys/class/backlight/4a80000.spi:spidev@0:backlight` (CardputerQ SPI panel backlight, second)
+
 ```bash
-ls -l /dev/fb0
+ls -l /dev/fb_lcd /dev/fb0
 id
-sudo cat /sys/class/backlight/backlight/brightness
-sudo cat /sys/class/backlight/backlight/max_brightness
+ls -l /sys/class/backlight/
+if [ -d /sys/class/backlight/backlight ]; then
+    BACKLIGHT=/sys/class/backlight/backlight
+else
+    BACKLIGHT=/sys/class/backlight/4a80000.spi:spidev@0:backlight
+fi
+sudo cat "$BACKLIGHT/brightness"
+sudo cat "$BACKLIGHT/max_brightness"
 ```
 
-Try increasing brightness:
+Try increasing brightness (selecting the node in the same order):
 
 ```bash
-echo 80 | sudo tee /sys/class/backlight/backlight/brightness
+if [ -d /sys/class/backlight/backlight ]; then
+    BACKLIGHT=/sys/class/backlight/backlight
+else
+    BACKLIGHT=/sys/class/backlight/4a80000.spi:spidev@0:backlight
+fi
+echo 80 | sudo tee "$BACKLIGHT/brightness"
 ```
+
+If neither node exists, device-side `cp0_backlight_read()` returns -1, `cp0_backlight_max()` returns 100, and `cp0_backlight_write()` returns -1; in that case first check whether the kernel driver created the backlight class device.
+
+Also, the APPLaunch service normally runs as an unprivileged user. If `sudo` can read and write the node but brightness writes fail inside the service (the Settings page reports `backlight write failed` and the boot log reports `failed to restore working backlight brightness`), check the owner and permissions of `brightness`: it is usually `root:root 0644`, so the image needs a udev rule that grants the node to the launcher user's group (mirror the image's existing `/etc/udev/rules.d/10-leds.rules` pattern with a `SUBSYSTEM=="backlight"` rule that runs `chgrp`/`chmod`; confirm the actual group name with `id`).
+
+If the actual backlight node or framebuffer differs from the default candidates above, override it in `/usr/share/APPLaunch/etc/cpos.conf` with `backlight.devices` (comma-separated candidates; the first existing one wins) or `framebuffer.device`; restart the APPLaunch service afterwards. See §1.8 and [cpos-config.md](../cpos-config.md).
 
 If the Settings page previously saved very low brightness, check:
 
@@ -273,13 +324,15 @@ When adding events to a built-in page, make sure the event is attached to the co
 
 ### 5.2 Check Whether Device evdev Has Events
 
+First identify the actual keyboard node (the default candidates are the legacy I2C `/dev/input/by-path/platform-3f804000.i2c-event` and CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`, auto-selected by existence; on CardputerQ `/dev/input/cardputer-zero-internal` is equivalent):
+
 ```bash
-ls -l /dev/input/by-path/platform-3f804000.i2c-event
-ls -l /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
-sudo evtest /dev/input/event3  # replace event3 with the actual node shown above
+ls -l /dev/input/by-path/ /dev/input/event*
+ls -l /dev/input/cardputer-zero-internal 2>/dev/null
+sudo evtest /dev/input/by-path/platform-3f804000.i2c-event   # legacy default; on CardputerQ use the SPI path or cardputer-zero-internal
 ```
 
-If no built-in node exists, external USB/Bluetooth keyboards still work through udev hotplug when `external_keyboard` is enabled in Settings → Keyboard → External (off by default). To force a specific node, temporarily override it:
+If neither default candidate exists (or the node was rejected), set `input.keyboard_device` in `/usr/share/APPLaunch/etc/cpos.conf` (comma candidates accepted), or temporarily override it with an environment variable (the environment variable has the highest priority and overrides an explicit `cpos.conf` key). Without a built-in node, external USB/Bluetooth keyboards still work through udev hotplug when `external_keyboard` is enabled in Settings → Keyboard → External (off by default).
 
 ```bash
 sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
@@ -296,6 +349,8 @@ Related files:
 | `ext_components/cp0_lvgl/include/keyboard_input.h` | cp0_lvgl input interface |
 | `ext_components/cp0_lvgl/src/cp0/cp0_lvgl_keyboard.c` | Device-side keyboard input implementation |
 | `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` | SDL2 keyboard input implementation |
+
+The keymap defaults to `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` and can be overridden with `input.keyboard_map` in `cpos.conf` (see §1.8); if the file is absent, the built-in table is used.
 
 Troubleshooting method:
 

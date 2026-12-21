@@ -7,9 +7,11 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <list>
 #include <string_view>
 #include <string>
+#include <vector>
 
 namespace cp0::settings {
 
@@ -52,6 +54,16 @@ bool parse_integer_file_line(std::string_view text,
 bool parse_switch_response(std::string_view text, int &value);
 std::string gpiochip_path_from_debug_line(std::string_view line,
                                           std::string_view controller_name);
+
+// Sysfs backlight device directories in priority order.  The SPI panel
+// backlight exposed by newer kernels is preferred; the generic legacy name is
+// the fallback.
+const std::vector<std::string> &backlight_device_dirs();
+std::string select_backlight_device_dir(
+    const std::vector<std::string> &candidates,
+    const std::function<bool(const std::string &)> &exists);
+std::string select_backlight_device_dir(
+    const std::function<bool(const std::string &)> &exists);
 
 PowerOutput power_output_from_name(const std::string &name);
 int switch_value(int value);

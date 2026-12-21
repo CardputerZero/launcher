@@ -16,12 +16,14 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 binary="${TMPDIR:-/tmp}/cp0_lvgl_test_async_utils.$$"
 init_plan_object="${TMPDIR:-/tmp}/cp0_lvgl_test_init_plan.$$"
 esc_state_object="${TMPDIR:-/tmp}/cp0_esc_state.$$.$$.o"
+keymap_object="${TMPDIR:-/tmp}/cp0_keyboard_keymap.$$.o"
+keymap_test_object="${TMPDIR:-/tmp}/cp0_keyboard_keymap_test.$$.o"
 keyboard_device_object="${TMPDIR:-/tmp}/cp0_keyboard_device.$$.$$.o"
 gc_sections_flag="-Wl,--gc-sections"
 if [ "$(uname -s)" = "Darwin" ]; then
     gc_sections_flag="-Wl,-dead_strip"
 fi
-trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keyboard_device_object"' EXIT HUP INT TERM
+trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keymap_object" "$keymap_test_object" "$keyboard_device_object"' EXIT HUP INT TERM
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$root/include" \
     -c "$root/src/cp0_esc_state.c" -o "$esc_state_object"
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$root/src/cp0" \
@@ -105,6 +107,8 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keyboard_device_
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$root/include" -I"$root/../../SDK/github_source/eventpp/include" \
+    "$root/src/cp0_cpos_config.cpp" \
+    "$root/src/cp0_settings_policy.cpp" \
     "$root/src/cp0/cp0_network_policy.cpp" \
     "$root/src/cp0_network_api_contract.cpp" \
     "$root/src/cp0_status_pause.c" \
@@ -270,6 +274,7 @@ fi
 if [ "$(uname -s)" = Linux ]; then
     "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
         -I"$root/include" -I"$root/src" "$esc_state_object" "$keyboard_device_object" \
+        "$root/src/cp0_cpos_config.cpp" \
         "$root/src/cp0/cp0_external_app_runner.cpp" \
         "$root/tests/test_device_external_app_runner.cpp" -o "$binary"
     "$binary"
@@ -413,10 +418,27 @@ fi
 "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
-    -I"$root/src" \
+    -I"$root/src" -I"$root/include" \
+    "$root/src/cp0_cpos_config.cpp" \
     "$root/src/cp0_settings_policy.cpp" \
     "$root/tests/test_settings_policy.cpp" -o "$binary"
 "$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+    -I"$root/src" -I"$root/include" \
+    "$root/src/cp0_cpos_config.cpp" \
+    "$root/tests/test_cpos_config.cpp" -o "$binary"
+"$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/include" -I"$root/../../SDK/components/anyany/include" \
+    "$root/src/cp0_cpos_kv.cpp" \
+    "$root/../../SDK/components/anyany/src/any.cpp" \
+    "$root/tests/test_cpos_kv.cpp" -o "$binary"
+"$binary"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/include" -c "$root/tests/test_cpos_kv_header.c" -o "$binary"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src" \
@@ -483,14 +505,24 @@ fi
 if [ "$(uname -s)" = "Linux" ]; then
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
         -I"$root/include" -I"$root/src/cp0" \
-        "$root/src/cp0/cp0_keyboard_keymap.c" \
-        "$root/tests/test_keyboard_keymap.c" -lxkbcommon -o "$binary"
+        -c "$root/src/cp0/cp0_keyboard_keymap.c" -o "$keymap_object"
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+        -I"$root/include" -I"$root/src/cp0" \
+        -c "$root/tests/test_keyboard_keymap.c" -o "$keymap_test_object"
+    "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+        -I"$root/include" -I"$root/src" -I"$root/src/cp0" \
+        "$root/src/cp0_cpos_config.cpp" "$keymap_object" \
+        "$keymap_test_object" -lxkbcommon -o "$binary"
     "$binary"
 
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
         -I"$root/include" -I"$root/src/cp0" \
-        "$root/src/cp0/cp0_keyboard_keymap.c" \
-        "$root/tests/test_keyboard_device_policy.c" -lxkbcommon -o "$binary"
+        -c "$root/tests/test_keyboard_device_policy.c" -o "$keymap_test_object"
+    "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+        -I"$root/include" -I"$root/src" -I"$root/src/cp0" \
+        "$root/src/cp0_cpos_config.cpp" "$keymap_object" \
+        "$keymap_test_object" -lxkbcommon -o "$binary"
     "$binary"
 
     "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \

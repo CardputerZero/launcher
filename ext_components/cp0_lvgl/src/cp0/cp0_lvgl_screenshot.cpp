@@ -6,6 +6,7 @@
 
 #include "hal_lvgl_bsp.h"
 #include "../cp0_callback_contract.hpp"
+#include "../cp0_cpos_config.h"
 #include "../cp0_display_screenshot_contract.hpp"
 #include "../cp0_init_once.hpp"
 
@@ -60,7 +61,8 @@ private:
     {
         saved_path.clear();
         const char *fbdev = getenv("APPLAUNCH_LINUX_FBDEV_DEVICE");
-        if (!fbdev) fbdev = "/dev/fb0";
+        if (!fbdev || fbdev[0] == '\0') fbdev = cp0_cpos_framebuffer_device();
+        if (!fbdev) fbdev = "";
 
         int fd = open(fbdev, O_RDONLY);
         if (fd < 0) return -1;

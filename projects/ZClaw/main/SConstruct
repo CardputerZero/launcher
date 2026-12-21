@@ -16,7 +16,7 @@ SRCS += append_srcs_dir(ADir('ui'))
 
 INCLUDE = [ADir('.'), ADir('include'), ADir('ui'), applaunch_lvgl_dir]
 PRIVATE_INCLUDE = []
-REQUIREMENTS = ['cp0_lvgl', 'lvgl_component', 'pthread', 'Sigslot', 'eventpp', 'ssl', 'crypto', 'utilities', 'hv']
+REQUIREMENTS = ['cp0_lvgl', 'lvgl_component', 'pthread', 'Sigslot', 'eventpp', 'anyany', 'ssl', 'crypto', 'utilities', 'hv']
 STATIC_LIB = []
 DYNAMIC_LIB = []
 DEFINITIONS = []

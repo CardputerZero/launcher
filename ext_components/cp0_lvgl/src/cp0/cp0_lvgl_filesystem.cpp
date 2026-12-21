@@ -10,6 +10,7 @@
 #include "../cp0_posix_filesystem.hpp"
 #include "../cp0_resource_path_policy.hpp"
 #include "../cp0_c_api_boundary.hpp"
+#include "../cp0_cpos_config.h"
 #include "../cp0_init_once.hpp"
 #include "../cp0_integer_codec.hpp"
 #include "cp0_keyboard_device.h"
@@ -181,8 +182,10 @@ private:
             return home && home[0] ? home : "/tmp";
         }
         if (file == "keyboard_device") return cp0_keyboard_device_resolve_or_fallback();
-        if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
-
+        if (file == "keyboard_map") {
+            const char *configured = cp0_cpos_keyboard_map();
+            return configured ? std::string(configured) : std::string();
+        }
         const cp0::filesystem::ResourceKind kind = cp0::filesystem::classify_resource(file);
         if (kind != cp0::filesystem::ResourceKind::none &&
             cp0::filesystem::has_parent_component(file))

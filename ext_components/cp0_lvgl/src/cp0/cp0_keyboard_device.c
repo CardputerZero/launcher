@@ -4,9 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+/* Standalone builds need the X/Open declarations (realpath, strdup, ...).
+ * Test translation units include this file after defining _GNU_SOURCE and
+ * pulling in libc headers; newer glibc already defines _XOPEN_SOURCE (800)
+ * there, so only request 700 when neither macro is present. */
+#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
 #define _XOPEN_SOURCE 700
+#endif
 
 #include "cp0_keyboard_device.h"
+#include "../cp0_cpos_config.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -16,13 +23,53 @@
 #include <string.h>
 #include <unistd.h>
 
-/* Order matters: the I2C keypad stays first so boards that already expose it
+/* Compiled fallback candidates, used when the cpos.conf board configuration
+ * layer provides no candidate list (for example in standalone unit tests).
+ * Order matters: the I2C keypad stays first so boards that already expose it
  * keep using the same device node. The SPI keyboard is selected only when the
- * I2C one is absent. */
+ * I2C one is absent. The production candidate list comes from
+ * cp0_cpos_keyboard_device_candidate_*(): cpos.conf input.keyboard_device
+ * (comma candidates) or the CP0_CPOS_DEFAULT_KEYBOARD_DEVICES defaults, which
+ * match this fallback list. */
 static const char *const kDefaultKeyboardDevices[] = {
     "/dev/input/by-path/platform-3f804000.i2c-event",
     "/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event",
 };
+
+#define CP0_KEYBOARD_MAX_CANDIDATES 16u
+
+static atomic_int candidates_ready = 0;
+static const char *candidate_storage[CP0_KEYBOARD_MAX_CANDIDATES];
+static size_t candidate_count = 0;
+
+static void ensure_candidates(void)
+{
+    if (atomic_load_explicit(&candidates_ready, memory_order_acquire)) return;
+    size_t count = cp0_cpos_keyboard_device_candidate_count();
+    if (count > CP0_KEYBOARD_MAX_CANDIDATES) count = CP0_KEYBOARD_MAX_CANDIDATES;
+    for (size_t i = 0; i < count; ++i) {
+        const char *path = cp0_cpos_keyboard_device_candidate_at(i);
+        candidate_storage[i] = (path != NULL && path[0] != '\0') ? path : NULL;
+    }
+    if (count == 0) {
+        count = sizeof(kDefaultKeyboardDevices) / sizeof(kDefaultKeyboardDevices[0]);
+        for (size_t i = 0; i < count; ++i) candidate_storage[i] = kDefaultKeyboardDevices[i];
+    } else {
+        /* Compact out empty entries so probes never match "". */
+        size_t write = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (candidate_storage[i] != NULL) candidate_storage[write++] = candidate_storage[i];
+        }
+        if (write == 0) {
+            count = sizeof(kDefaultKeyboardDevices) / sizeof(kDefaultKeyboardDevices[0]);
+            for (size_t i = 0; i < count; ++i) candidate_storage[i] = kDefaultKeyboardDevices[i];
+        } else {
+            count = write;
+        }
+    }
+    candidate_count = count;
+    atomic_store_explicit(&candidates_ready, 1, memory_order_release);
+}
 
 static int device_exists_probe(const char *path)
 {
@@ -36,10 +83,9 @@ static const char *non_empty(const char *value)
 
 const char *const *cp0_keyboard_device_candidates(size_t *count)
 {
-    if (count != NULL) {
-        *count = sizeof(kDefaultKeyboardDevices) / sizeof(kDefaultKeyboardDevices[0]);
-    }
-    return kDefaultKeyboardDevices;
+    ensure_candidates();
+    if (count != NULL) *count = candidate_count;
+    return candidate_storage;
 }
 
 static atomic_uint rejected_candidate_mask = 0;

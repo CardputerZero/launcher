@@ -7,16 +7,18 @@
 #include "cp0_keyboard_keymap.h"
 
 #include "input_keys.h"
+#include "../cp0_cpos_config.h"
+#include "../include/cp0_cpos_defaults.h"
 #include "../../../../SDK/components/utilities/include/sample_log.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon.h>
 
-#define TCA8418_KEYMAP_PATH "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map"
 #define TCA8418_KEYMAP_MAX_ENTRIES 64
 
 struct runtime_keymap_entry {
@@ -100,13 +102,17 @@ static int parse_keymap_line(char *line, struct runtime_keymap_entry *out)
 
 void cp0_keyboard_keymap_load(void)
 {
-    if (access(TCA8418_KEYMAP_PATH, F_OK) != 0)
+    const char *keymap_path = cp0_cpos_keyboard_map();
+    if (keymap_path == NULL || keymap_path[0] == '\0')
+        keymap_path = CP0_CPOS_DEFAULT_KEYBOARD_MAP;
+
+    if (access(keymap_path, F_OK) != 0)
         return;
 
-    FILE *file = fopen(TCA8418_KEYMAP_PATH, "r");
+    FILE *file = fopen(keymap_path, "r");
     if (!file) {
         SLOGW("[KBD] failed to open %s: %s; using built-in keymap",
-              TCA8418_KEYMAP_PATH, strerror(errno));
+              keymap_path, strerror(errno));
         return;
     }
 
@@ -122,7 +128,7 @@ void cp0_keyboard_keymap_load(void)
     runtime_keymap_size = count;
     runtime_keymap_loaded = 1;
     SLOGI("[KBD] loaded %zu TCA8418 keymap entries from %s",
-          runtime_keymap_size, TCA8418_KEYMAP_PATH);
+          runtime_keymap_size, keymap_path);
 }
 
 const struct cp0_keyboard_keymap_entry *cp0_keyboard_keymap_lookup(uint32_t keycode)

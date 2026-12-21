@@ -58,6 +58,29 @@ static int mock_pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 #undef realpath
 #undef pthread_create
 
+/* Board-configuration layer stub: the recovery scenarios exercise the
+ * compiled default candidates (cpos.conf layer reports no configured list). */
+size_t cp0_cpos_keyboard_device_candidate_count(void)
+{
+    return 0;
+}
+
+const char *cp0_cpos_keyboard_device_candidate_at(size_t index)
+{
+    (void)index;
+    return "";
+}
+
+const char *cp0_cpos_keyboard_map(void)
+{
+    return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
+}
+
+/* cp0_keyboard_lvgl_input.c is linked into the full build; these recovery
+ * scenarios only exercise the device layer, so stub the LVGL input reset that
+ * cp0_keyboard_discard_pending_events() (UI-lock hand-over) calls. */
+void cp0_keyboard_reset_lvgl_input_state(void) {}
+
 #define PTR(type) ((struct type *)(void *)&fake)
 #define I2C_KEYBOARD_PATH kDefaultKeyboardDevices[0]
 #define SPI_KEYBOARD_PATH kDefaultKeyboardDevices[1]

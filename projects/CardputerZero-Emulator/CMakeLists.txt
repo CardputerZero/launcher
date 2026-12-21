@@ -18,6 +18,7 @@ set(REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 set(APPLAUNCH  ${REPO_ROOT}/projects/APPLaunch/main)
 set(USERDEMO   ${REPO_ROOT}/projects/UserDemo/main)
 set(CP0_LVGL   ${REPO_ROOT}/ext_components/cp0_lvgl)
+set(ANYANY_DIR ${REPO_ROOT}/SDK/components/anyany)
 set(APPLAUNCH_LVGL_OVERRIDE ${APPLAUNCH}/lvgl)
 set(APPLAUNCH_EMU_ENTRY ${CMAKE_CURRENT_SOURCE_DIR}/src/app_launch_entry.cpp)
 
@@ -171,6 +172,7 @@ endmacro()
 set(CP0_LVGL_APP_COMMON_SRCS
     ${CP0_LVGL}/src/commount.c
     ${CP0_LVGL}/src/commount.cpp
+    ${CP0_LVGL}/src/cp0_cpos_config.cpp
     ${CP0_LVGL}/src/cp0_esc_state.c
     ${CP0_LVGL}/src/cp0_font_service.cpp
     ${CP0_LVGL}/src/cp0_montserrat_medium_latin_10.c
@@ -208,11 +210,14 @@ file(GLOB CP0_LVGL_SDL_SRCS CONFIGURE_DEPENDS
     ${CP0_LVGL}/src/cp0/cp0_process_lifecycle.cpp
     ${CP0_LVGL}/src/sdl/*.c
     ${CP0_LVGL}/src/sdl/*.cpp
+    ${ANYANY_DIR}/src/any.cpp
 )
 set(CP0_LVGL_WIN32_SRCS
     src/cp0_web_runtime.cpp
     src/emu_service_stubs.cpp
     ${CP0_LVGL_APP_COMMON_SRCS}
+    ${CP0_LVGL}/src/cp0_cpos_kv.cpp
+    ${ANYANY_DIR}/src/any.cpp
     ${CP0_LVGL}/src/win32/cp0_hal_stubs_win32.c
 )
 
@@ -237,6 +242,7 @@ target_include_directories(APPLaunch PRIVATE
     ${REPO_ROOT}/ext_components/cp0_lvgl/include
     ${REPO_ROOT}/SDK/github_source/eventpp/include
     ${REPO_ROOT}/SDK/components/utilities/include
+    ${ANYANY_DIR}/include
     ${REPO_ROOT}/ext_components/Miniaudio/include
     ${APPLAUNCH_GENERATED_INCLUDE}
     ${APPLAUNCH}/ui
@@ -311,6 +317,7 @@ if(WIN32 AND NOT EMU_SKIP_APPLAUNCH)
         ${REPO_ROOT}/ext_components/cp0_lvgl/include
         ${REPO_ROOT}/SDK/github_source/eventpp/include
         ${REPO_ROOT}/SDK/components/utilities/include
+        ${ANYANY_DIR}/include
         ${REPO_ROOT}/ext_components/Miniaudio/include
         ${APPLAUNCH_GENERATED_INCLUDE}
         ${APPLAUNCH}/ui ${APPLAUNCH}/include ${APPLAUNCH} ${APPLAUNCH}/hal)
@@ -387,6 +394,7 @@ target_include_directories(cardputer-zero-emu PRIVATE
     ${CP0_LVGL}/include
     ${CP0_LVGL}/src/sdl
     ${REPO_ROOT}/SDK/github_source/eventpp/include
+    ${ANYANY_DIR}/include
     ${REPO_ROOT}/ext_components/Miniaudio/include
 )
 if(NOT MSVC)
@@ -575,6 +583,7 @@ if(EMSCRIPTEN)
         ${CP0_LVGL}/include
         ${REPO_ROOT}/SDK/github_source/eventpp/include
         ${REPO_ROOT}/SDK/components/utilities/include
+        ${ANYANY_DIR}/include
         ${REPO_ROOT}/ext_components/Miniaudio/include
         ${APPLAUNCH_GENERATED_INCLUDE}
         ${APPLAUNCH}/ui

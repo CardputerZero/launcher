@@ -19,6 +19,19 @@
     "/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event"
 #define OVERRIDE_KEYBOARD_DEVICE "/dev/input/test-keyboard-override"
 
+/* Board-configuration layer stub: this standalone test exercises the compiled
+ * default candidates (cpos.conf layer reports no configured candidate list). */
+size_t cp0_cpos_keyboard_device_candidate_count(void)
+{
+    return 0;
+}
+
+const char *cp0_cpos_keyboard_device_candidate_at(size_t index)
+{
+    (void)index;
+    return "";
+}
+
 static const char *g_only_path;
 
 #if defined(__linux__)
