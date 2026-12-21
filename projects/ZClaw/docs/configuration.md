@@ -67,14 +67,15 @@ The SDL build initializes resource paths relative to the executable directory. D
 
 ZClaw is a local UI client and service bootstrapper, not an embedded ZeroClaw implementation. Quickstart performs these operations through the managed CLI at `~/.zeroclaw/bin/zeroclaw`:
 
-1. Download the AArch64 GNU/Linux ZeroClaw `v0.8.2` archive when the managed executable is absent.
-2. Set the local gateway host, port, pairing requirement, and timeouts.
-3. Configure the selected model provider and API credentials.
-4. Ensure the selected agent exists and references that provider.
-5. Run `zeroclaw service install` and `zeroclaw service start`.
-6. Generate a new gateway pairing code and exchange it for a bearer token.
+1. Download the AArch64 GNU/Linux ZeroClaw `v0.9.1` gnu archive (SHA-256 verified) when the managed executable is absent, older than `0.9.1`, or its `--version` output is unrecognized. An existing executable reporting `0.9.1` is reused; a newer reported version is refused without replacing it or touching the service/configuration.
+2. Run `zeroclaw config migrate` to upgrade a schema V3 `config.toml` to schema V4. The command is idempotent; the first upgrade leaves owner-only `config.toml.backup` and `config.toml.v3.backup` copies that may still contain removed configuration or secrets.
+3. Stop any running ZeroClaw user service with `zeroclaw service stop` before writing configuration, so the CLI does not coordinate with an older daemon or race a live daemon reload.
+4. Set the local gateway host, port, pairing requirement, timeouts, six-digit numeric pairing-code policy, and the selected model provider and API credentials.
+5. Ensure the selected agent exists and references that provider.
+6. Run `zeroclaw service install` and `zeroclaw service start`; this also refreshes an older systemd user unit with the current template.
+7. Generate a new gateway pairing code with `zeroclaw gateway get-paircode --new --json` and exchange it for a bearer token.
 
-The UI assumes the default gateway is reachable at `127.0.0.1:42617`. Pairing posts the code to `/pair`. Paired chat uses `/ws/chat` with WebSocket subprotocol `zeroclaw.v1`; unpaired chat posts JSON to `/webhook` and may include `X-Webhook-Secret`.
+The UI assumes the default gateway is reachable at `127.0.0.1:42617`. Pairing posts the `X-Pairing-Code` value to `/pair`; ZClaw's JSON parser accepts any pairing-code length even though it configures six-digit numeric codes. Paired chat uses `/ws/chat` with WebSocket subprotocol `zeroclaw.v1`. The gateway requires a bearer token when `gateway.require_pairing = true`; clearing the local token makes ZClaw require Quickstart or manual pairing before chatting. The `/webhook` transport still requires authentication when pairing is enabled.
 
 ## Network behavior
 
@@ -103,3 +104,5 @@ Tabs, newlines, and backslashes are escaped when written. These formats are impl
 The first provider record is the active Setup provider. Selecting another provider family moves its existing record to the front instead of recreating it from defaults, so values survive switching away and back. A preset is created only when that family has no saved record. Both TSV files are written through a mode-`0600` temporary file, flushed, and atomically renamed over the previous file.
 
 Because credentials are stored as plain text, packaging and diagnostic tooling must not collect these files by default.
+
+`config.toml.backup` and `config.toml.v3.backup` are mode `0600` and owned by the user. They are created by `config migrate` without automatic cleanup and may retain old secrets or removed settings. To roll back a configuration upgraded to schema V4 for use with an older binary, copy `config.toml.v3.backup` back to `config.toml` (and replace the binary with the matching older version).

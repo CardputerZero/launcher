@@ -18,6 +18,12 @@ enum class BinaryInstallPhase {
     Installing,
 };
 
+enum class BinaryReadiness {
+    Ready,
+    InstallRequired,
+    UnsupportedNewer,
+};
+
 struct BinaryInstallProgress {
     BinaryInstallProgress() = default;
     BinaryInstallProgress(BinaryInstallPhase phase_value,
@@ -48,7 +54,7 @@ public:
     virtual ~BinaryInstallerBackend() = default;
 
     virtual bool prepare_destination(std::string *error) const = 0;
-    virtual bool binary_ready() const = 0;
+    virtual BinaryReadiness check_readiness(std::string *error) const = 0;
     virtual bool install(std::string *error,
                          const ProgressHandler &progress_handler) const = 0;
 };

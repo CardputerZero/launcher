@@ -60,6 +60,13 @@ bool CliService::apply_config(UiConfig *config, const ProviderConfig &provider,
             *error = "Missing UI configuration.";
         return false;
     }
+    const CommandResult migrate =
+        command_runner_(zeroclaw_command({"config", "migrate"}));
+    if (!migrate.ok()) {
+        if (error)
+            *error = "config migrate failed:\n" + migrate.output;
+        return false;
+    }
     const CliConfigPlan plan = make_cli_config_plan(*config, provider);
     for (const CliConfigEntry &setting : plan.initial_settings) {
         if (!config_set(setting.path, setting.value, error))
@@ -77,6 +84,17 @@ bool CliService::apply_config(UiConfig *config, const ProviderConfig &provider,
     config->agent_alias = plan.agent_alias;
     config->webhook_url = plan.webhook_url;
     return true;
+}
+
+bool CliService::stop_service(std::string *error) const
+{
+    const CommandResult result =
+        command_runner_(zeroclaw_command({"service", "stop"}));
+    if (result.ok())
+        return true;
+    if (error)
+        *error = "service stop failed:\n" + result.output;
+    return false;
 }
 
 bool CliService::start_service(std::string *error) const
@@ -114,7 +132,7 @@ std::string CliService::generate_pairing_code() const
 {
     for (int attempt = 0; attempt < 12; ++attempt) {
         const CommandResult result = command_runner_(
-            zeroclaw_command({"gateway", "get-paircode", "--new"}));
+            zeroclaw_command({"gateway", "get-paircode", "--new", "--json"}));
         if (result.ok()) {
             const std::string code = extract_pairing_code(result.output);
             if (!code.empty())

@@ -46,14 +46,30 @@ int main()
     std::ofstream script(binary);
     script << "#!/bin/sh\n"
               "printf '%s\\n' \"$*\" >>\"$ZCLAW_TEST_ARGV_LOG\"\n"
-              "if [ \"$1 $2\" = 'config set' ]; then\n"
-              "  case \"$*\" in *.api_key*) "
-              "stty -echo; "
-              "printf 'Enter value for %s: ' \"$3\"; "
-              "IFS= read -r secret; printf '%s' \"$secret\" "
-              ">\"$ZCLAW_TEST_SECRET_LOG\";; esac\n"
+              "if [ \"$1 $2\" = 'config migrate' ]; then\n"
+              "  if [ -n \"${ZCLAW_TEST_FAIL_MIGRATE:-}\" ]; then\n"
+              "    printf 'migrate failed\\n' >&2\n"
+              "    exit 1\n"
+              "  fi\n"
+              "  : >\"$HOME/.zeroclaw/migrated.marker\"\n"
+              "  printf 'Config already at current schema version.\\n'\n"
+              "elif [ \"$1 $2\" = 'config set' ]; then\n"
+              "  if [ ! -f \"$HOME/.zeroclaw/migrated.marker\" ]; then\n"
+              "    printf 'config is schema_version 3; run zeroclaw config migrate\\n' >&2\n"
+              "    exit 1\n"
+              "  fi\n"
+              "  case \"$*\" in *.api_key*)\n"
+              "    stty -echo\n"
+              "    printf 'Enter value for %s\\n' \"$3\"\n"
+              "    IFS= read -r secret\n"
+              "    printf '%s' \"$secret\" >\"$ZCLAW_TEST_SECRET_LOG\"\n"
+              "    ;;\n"
+              "  esac\n"
               "elif [ \"$1 $2\" = 'agents list' ]; then\n"
               "  printf 'zclaw\\n'\n"
+              "elif [ \"$1 $2 $3 $4\" = 'gateway get-paircode --new --json' ]; then\n"
+              "  printf '{\"message\":\"ok 123456\","
+              "\"pairing_code\":\"PeZrBQ6xx3NFbv1OLy6udSjbutjOr1pm\"}\\n'\n"
               "fi\n";
     script.close();
     assert(::chmod(binary.c_str(), 0700) == 0);
@@ -79,7 +95,24 @@ int main()
     }
 
     assert(read_file(secret_log) == provider.api_key);
-    assert(read_file(argv_log).find(provider.api_key) == std::string::npos);
+    const std::string argv = read_file(argv_log);
+    assert(argv.rfind("config migrate\n", 0) == 0);
+    assert(argv.find(provider.api_key) == std::string::npos);
+
+    std::ofstream(argv_log, std::ios::trunc).close();
+    assert(service.generate_pairing_code() ==
+           "PeZrBQ6xx3NFbv1OLy6udSjbutjOr1pm");
+    assert(read_file(argv_log) == "gateway get-paircode --new --json\n");
+
+    std::ofstream(argv_log, std::ios::trunc).close();
+    std::ofstream(secret_log, std::ios::trunc).close();
+    assert(::setenv("ZCLAW_TEST_FAIL_MIGRATE", "1", 1) == 0);
+    error.clear();
+    assert(!service.apply_config(&config, provider, &error));
+    assert(error == "config migrate failed:\nmigrate failed");
+    assert(read_file(argv_log) == "config migrate\n");
+    assert(read_file(secret_log).empty());
+    assert(::unsetenv("ZCLAW_TEST_FAIL_MIGRATE") == 0);
 
     std::filesystem::remove_all(home);
     return 0;

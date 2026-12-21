@@ -8,6 +8,7 @@
 
 #include "zclaw_archive_installer.h"
 #include "zclaw_binary_archive_cache.h"
+#include "zclaw_cli_output_model.h"
 #include "zclaw_file_downloader.h"
 #include "zclaw_paths.h"
 #include "zclaw_process_executor.h"
@@ -21,11 +22,12 @@
 namespace zclaw {
 namespace {
 
+constexpr const char *kZeroClawVersion = "0.9.1";
 constexpr const char *kZeroClawReleaseUrl =
-    "https://github.com/zeroclaw-labs/zeroclaw/releases/download/v0.8.2/"
+    "https://github.com/zeroclaw-labs/zeroclaw/releases/download/v0.9.1/"
     "zeroclaw-aarch64-unknown-linux-gnu.tar.gz";
 constexpr const char *kZeroClawArchiveSha256 =
-    "d395ccb57e6d94c26a96d565183b7965f326d741244503b4dac2fa7c3124ec14";
+    "fa5803aacaf0ff65ff68fe1a1940ffaedd5e9065fae0a38b99e90a2ab46a0e26";
 
 }  // namespace
 
@@ -56,10 +58,33 @@ bool LocalBinaryInstallerBackend::prepare_destination(std::string *error) const
     return false;
 }
 
-bool LocalBinaryInstallerBackend::binary_ready() const
+BinaryReadiness LocalBinaryInstallerBackend::check_readiness(std::string *error) const
 {
-    return std::filesystem::is_regular_file(paths::zeroclaw_binary()) &&
-           ::access(paths::zeroclaw_binary().c_str(), X_OK) == 0;
+    const std::string binary = paths::zeroclaw_binary();
+    if (!std::filesystem::is_regular_file(binary) ||
+        ::access(binary.c_str(), X_OK) != 0)
+        return BinaryReadiness::InstallRequired;
+    CommandResult version_result;
+    if (processes_)
+        version_result = processes_->run({binary, "--version"});
+    else {
+        ProcessExecutor executor;
+        version_result = executor.run({binary, "--version"});
+    }
+    if (!version_result.ok())
+        return BinaryReadiness::InstallRequired;
+    const CliVersionStatus status =
+        cli_version_status(version_result.output, kZeroClawVersion);
+    if (status == CliVersionStatus::Equal)
+        return BinaryReadiness::Ready;
+    if (status == CliVersionStatus::Newer) {
+        if (error)
+            *error = "Installed ZeroClaw is newer than the supported v" +
+                     std::string(kZeroClawVersion) +
+                     ". Update ZClaw instead of replacing it.";
+        return BinaryReadiness::UnsupportedNewer;
+    }
+    return BinaryReadiness::InstallRequired;
 }
 
 bool LocalBinaryInstallerBackend::install(

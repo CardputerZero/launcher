@@ -15,14 +15,20 @@ integration, timeouts, and persistence details.
 - Checks internet connectivity before opening the application.
 - Provides first-run Quickstart for OpenAI, OpenRouter, Anthropic, Ollama,
   DeepSeek, and custom OpenAI-compatible endpoints.
-- Downloads the pinned ZeroClaw `v0.8.2` AArch64 release when the local binary
-  is missing, installs/starts its service, creates the selected agent, and
-  configures the local gateway on `127.0.0.1:42617`.
-- Generates and submits a pairing code automatically during Quickstart, with a
-  manual pairing-code flow available under Authorization settings.
+- Downloads the pinned ZeroClaw `v0.9.1` AArch64 release when the local binary
+  is missing or is an older or unrecognized version; an existing `0.9.1`
+  binary is reused, and a newer installed version is refused without being
+  replaced. Quickstart runs `zeroclaw config migrate` before writing settings,
+  stops any running service, installs/starts it, creates the selected agent,
+  and configures the local gateway on `127.0.0.1:42617`.
+- Generates and submits a pairing code automatically during Quickstart using
+  `gateway get-paircode --new --json`, with a manual pairing-code flow
+  available under Authorization settings. ZClaw configures six-digit numeric
+  local pairing codes (`[gateway.pairing_code] length = 6`, `charset =
+  "numeric"`); the parser still accepts any length from the JSON output.
 - Uses authenticated WebSocket chat after pairing, including interactive tool
-  approvals (`Yes`, `Always`, or `No`). Before pairing, chat falls back to the
-  configured webhook endpoint.
+  approvals (`Yes`, `Always`, or `No`). Chat requires a paired bearer token;
+  clearing the token makes ZClaw ask to run Quickstart or pair again.
 - Stores multiple provider profiles and exposes setup, authorization, provider,
   agent, and transport status from the settings panel.
 
@@ -55,12 +61,18 @@ ZClaw keeps its state under `$HOME/.zeroclaw`:
 ```text
 bin/zeroclaw          downloaded ZeroClaw executable
 config.toml           ZeroClaw gateway, agent, and provider configuration
+config.toml.backup    previous config saved by the latest config migration
+config.toml.v3.backup schema V3 original kept on first upgrade (owner-only)
 zclaw_providers.tsv   provider profiles managed by the UI
 zclaw_ui.tsv          webhook, agent, pairing token, and setup state
 ```
 
-The UI configuration files may contain provider API keys, webhook secrets, and
-the gateway bearer token. Protect the user's home directory accordingly.
+The migration backup files are mode `0600` and are not removed automatically.
+They can contain the old configuration, including secrets that were removed by
+the migration or plaintext keys if the file was hand-edited; delete them once
+you no longer need to roll back. The UI configuration files may contain
+provider API keys, webhook secrets, and the gateway bearer token. Protect the
+user's home directory accordingly.
 
 Packaged image assets are installed below `APPLaunch/share/images`; the build
 also stages JetBrains Mono and its OFL license from the APPLaunch project for
@@ -104,6 +116,9 @@ Run the warning-clean unit and concurrency suite from this directory:
 ```bash
 tests/run_tests.sh
 ```
+
+The runner links the host x86_64 `libhv.a` at `projects/ZClaw/build/hv/libhv.a`;
+build it first (for example with the SDL2 profile above) on a clean checkout.
 
 After an SDL build, a short lifecycle smoke test verifies that startup remains
 responsive to process termination:
@@ -193,20 +208,22 @@ evdev input and use `/usr/share/APPLaunch/` as the LVGL POSIX asset root.
   readiness short-circuiting, and Setup progress orchestration
 - `main/ui/zclaw_binary_installer_backend.h` and
   `zclaw_local_binary_installer_backend.*` - testable installation side-effect
-  boundary and production filesystem/download/archive adapter
+  boundary and production filesystem/download/archive/version-check adapter
 - `main/ui/zclaw_file_downloader.*` - cancellable streaming HTTP file transfer,
   timeout policy, byte progress, and throughput measurement independent of Setup UI
 - `main/ui/zclaw_temporary_directory.*` - RAII ownership and recursive cleanup
   for private installation work directories
 - `main/ui/zclaw_archive_installer.*` - archive extraction, executable discovery,
   symlink-safe atomic deployment, and owner-only executable permissions
-- `main/ui/zclaw_cli_service.*` - ZeroClaw CLI configuration, Agent preparation,
-  service control, and pairing-code generation behind injectable argv command
-  and retry-wait boundaries
+- `main/ui/zclaw_cli_service.*` - ZeroClaw CLI config migration and
+  configuration, Agent preparation, service stop/start/restart, and JSON
+  pairing-code generation behind injectable argv command and retry-wait
+  boundaries
 - `main/ui/zclaw_cli_config_model.*` - pure staged ZeroClaw configuration plan,
-  Agent defaults, Provider references, and resulting local webhook policy
-- `main/ui/zclaw_cli_output_model.*` - pure Agent-list parsing and idempotent
-  service-command result interpretation
+  six-digit numeric pairing-code policy, Agent defaults, Provider references,
+  and resulting local webhook policy
+- `main/ui/zclaw_cli_output_model.*` - pure Agent-list parsing, ZeroClaw
+  version comparison, and idempotent service-command result interpretation
 - `main/ui/zclaw_risk_profile_model.*` - pure idempotent default risk-profile
   document transformation
 - `main/ui/zclaw_risk_profile_store.*` - permission-preserving ZeroClaw config
@@ -215,7 +232,7 @@ evdev input and use `/usr/share/APPLaunch/` as the LVGL POSIX asset root.
   testable transfer presentation data and a parent-owned LVGL progress subtree
   with delete-event lifetime cleanup
 - `main/ui/zclaw_quickstart_model.*` - testable Quickstart defaults and
-  pairing-code extraction
+  JSON pairing-code extraction with legacy six-digit text fallback
 - `main/ui/zclaw_paths.*`, `zclaw_path_model.*`, and `zclaw_types.h` -
   thread-safe account lookup, pure portable runtime path policy, and shared
   namespaced data contracts used across UI, persistence, setup, and transport
@@ -324,10 +341,11 @@ evdev input and use `/usr/share/APPLaunch/` as the LVGL POSIX asset root.
   archive discovery, executable deployment, and permission coverage
 - `tests/zclaw_cli_config_model_test.cpp` - isolated ZeroClaw CLI configuration
   path, value, staging, and default-Agent coverage
-- `tests/zclaw_cli_output_model_test.cpp` - isolated Agent-list and service
-  command-output interpretation coverage
-- `tests/zclaw_cli_service_test.cpp` - deterministic command sequencing,
-  service failure, pairing retry, wait-count, and invalid-input coverage
+- `tests/zclaw_cli_output_model_test.cpp` - isolated Agent-list, ZeroClaw
+  version status, and service command-output interpretation coverage
+- `tests/zclaw_cli_service_test.cpp` - deterministic command sequencing
+  (including `config migrate` and service stop), service failure, JSON/legacy
+  pairing retry, wait-count, and invalid-input coverage
 - `tests/zclaw_config_codec_test.cpp` - isolated persistent field-codec and
   tab-separated line-boundary coverage
 - `tests/zclaw_config_document_model_test.cpp` - isolated Provider/UI document
@@ -341,7 +359,11 @@ evdev input and use `/usr/share/APPLaunch/` as the LVGL POSIX asset root.
 - `tests/zclaw_runtime_model_test.cpp` - isolated first-run readiness truth-table
   coverage independent of HOME and filesystem state
 - `tests/zclaw_binary_installer_test.cpp` - isolated installation sequencing,
-  short-circuiting, failure propagation, and progress mapping with a fake backend
+  readiness short-circuiting, unsupported-newer refusal, failure propagation,
+  and progress mapping with a fake backend
+- `tests/zclaw_local_binary_installer_backend_test.cpp` - real adapter version
+  checks (`--version`, matching/older/newer/garbage/exit failure/missing) and
+  newer-version refusal coverage
 - `tests/zclaw_text_test.cpp` - isolated ASCII whitespace normalization coverage
 - `tests/zclaw_text_file_test.cpp` - missing, empty, binary-content, and
   invalid-file-type read coverage
@@ -369,9 +391,11 @@ evdev input and use `/usr/share/APPLaunch/` as the LVGL POSIX asset root.
 - `tests/zclaw_lhv_http_client_test.cpp` - localhost async response and
   in-flight shutdown completion coverage
 - `tests/zclaw_process_executor_test.cpp` - process output, process-group
-  cancellation, child reaping, sticky rejection, and cancellable wait coverage
-- `tests/zclaw_setup_service_test.cpp` - Setup sequencing, normalization,
-  progress, failure short-circuiting, and pairing-code coverage with a fake backend
+  cancellation, child reaping, sticky rejection, secure secret prompt formats
+  (including raw-mode CR submission), and cancellable wait coverage
+- `tests/zclaw_setup_service_test.cpp` - Setup sequencing (including service
+  stop before configuration), normalization, progress, failure
+  short-circuiting, and pairing-code coverage with a fake backend
 - `tests/zclaw_quickstart_service_test.cpp` - Quickstart result composition,
   pairing success criteria, completion state, and progress with a fake backend
 - `tests/zclaw_async_service_test.cpp` - callback execution, UI-task deferral,

@@ -42,6 +42,11 @@ bool LocalSetupBackend::apply_config(UiConfig *config,
     return make_local_cli_service(processes_).apply_config(config, provider, error);
 }
 
+bool LocalSetupBackend::stop_service(std::string *error) const
+{
+    return make_local_cli_service(processes_).stop_service(error);
+}
+
 bool LocalSetupBackend::start_service(std::string *error) const
 {
     return make_local_cli_service(processes_).start_service(error);

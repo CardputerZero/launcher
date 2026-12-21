@@ -59,9 +59,14 @@ bool BinaryInstaller::ensure_installed(
     }
     if (!backend_->prepare_destination(error))
         return false;
-    if (backend_->binary_ready()) {
+    switch (backend_->check_readiness(error)) {
+    case BinaryReadiness::Ready:
         report_progress(progress_handler, "ZeroClaw is ready", 65);
         return true;
+    case BinaryReadiness::UnsupportedNewer:
+        return false;
+    case BinaryReadiness::InstallRequired:
+        break;
     }
     return backend_->install(
         error, [&progress_handler](const BinaryInstallProgress &progress) {

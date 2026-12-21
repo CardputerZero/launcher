@@ -59,7 +59,7 @@ launcher/
 │   │   ├── APPLaunch/         #   runtime resource tree (copied wholesale into dist/): bin share lib applications adb
 │   │   ├── tests/             #   59 .cpp test files + 29 Python tests (28 source contracts + wrapper behavior) + run_tests.sh (+ low_battery_ui/ runner)
 │   │   └── dist/ build/       #   artifacts (git-ignored, wholly replaced on every build)
-│   ├── ZClaw/                 # ZeroClaw chat/config frontend (SCons, 37 tests)
+│   ├── ZClaw/                 # ZeroClaw chat/config frontend (SCons, 38 tests)
 │   ├── LaunchWizard/          # OOBE first-boot wizard (SCons for the GUI + CMake for pure-logic tests)
 │   ├── CardputerZero-Emulator/ # desktop/web device emulator (**CMake**, reuses APPLaunch/main at source level)
 │   ├── HelloWorld/ UserDemo/  # minimal example / official demo
@@ -403,7 +403,7 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 | APPLaunch (LVGL UI) | `bash projects/APPLaunch/tests/low_battery_ui/run_tests.sh` | 2 `.cpp` test files + shared weak-stub helper (device + SDL keyboard backend runs; needs an LVGL build; CI passes `LVGL_ROOT`) | ✅ run |
 | cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 88 `.cpp` + 12 `.c` test sources | ✅ run |
 | cp0_lvgl (Bluetooth, on-device) | `run_bluetooth_reset_test.sh`, `build_bluetooth_backend_smoke.sh` | 2 `.cpp` (need real hardware) | ❌ |
-| ZClaw | `sh projects/ZClaw/tests/run_tests.sh` | 37 | ❌ |
+| ZClaw | `sh projects/ZClaw/tests/run_tests.sh` | 38 | ❌ |
 | LaunchWizard | `cmake --preset dev && ctest --preset dev` | 10 | ❌ |
 | CardputerZero-Emulator | `cmake -S projects/CardputerZero-Emulator -B build/emulator -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON && cmake --build build/emulator && ctest --test-dir build/emulator --output-on-failure --no-tests=error` | 6 CTest cases | ✅ macOS/Linux (`emulator-build.yml`) |
 | Repo-root `tests/` | — | **empty directory, not an entry point** | — |

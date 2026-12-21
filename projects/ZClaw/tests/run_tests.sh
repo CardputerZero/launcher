@@ -219,6 +219,34 @@ build_and_run zclaw_binary_archive_cache_test \
     "$ui_dir/zclaw_binary_archive_cache.cpp" \
     "$ui_dir/zclaw_temporary_directory.cpp"
 
+build_and_run zclaw_local_binary_installer_backend_test \
+    "$test_dir/zclaw_local_binary_installer_backend_test.cpp" \
+    "$ui_dir/zclaw_archive_installer.cpp" \
+    "$ui_dir/zclaw_atomic_file.cpp" \
+    "$ui_dir/zclaw_binary_archive_cache.cpp" \
+    "$ui_dir/zclaw_binary_installer.cpp" \
+    "$ui_dir/zclaw_cli_config_model.cpp" \
+    "$ui_dir/zclaw_cli_output_model.cpp" \
+    "$ui_dir/zclaw_cli_service.cpp" \
+    "$ui_dir/zclaw_directory_sync.cpp" \
+    "$ui_dir/zclaw_file_downloader.cpp" \
+    "$ui_dir/zclaw_http_cancellation.cpp" \
+    "$ui_dir/zclaw_http_client_policy.cpp" \
+    "$ui_dir/zclaw_lhv_http_client.cpp" \
+    "$ui_dir/zclaw_local_binary_installer_backend.cpp" \
+    "$ui_dir/zclaw_local_cli_service.cpp" \
+    "$ui_dir/zclaw_local_setup_backend.cpp" \
+    "$ui_dir/zclaw_path_model.cpp" \
+    "$ui_dir/zclaw_paths.cpp" \
+    "$ui_dir/zclaw_process_executor.cpp" \
+    "$ui_dir/zclaw_process_runner.cpp" \
+    "$ui_dir/zclaw_protocol.cpp" \
+    "$ui_dir/zclaw_quickstart_model.cpp" \
+    "$ui_dir/zclaw_risk_profile_model.cpp" \
+    "$ui_dir/zclaw_risk_profile_store.cpp" \
+    "$ui_dir/zclaw_temporary_directory.cpp" \
+    "$ui_dir/zclaw_text.cpp"
+
 build_and_run zclaw_text_test \
     "$test_dir/zclaw_text_test.cpp" \
     "$ui_dir/zclaw_text.cpp"

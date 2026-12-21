@@ -17,6 +17,7 @@ class FakeSetupBackend : public zclaw::SetupBackend {
 public:
     bool install_ok = true;
     bool config_ok = true;
+    bool stop_ok = true;
     bool service_ok = true;
     std::string pairing_code = "123456";
     mutable std::vector<std::string> calls;
@@ -47,6 +48,14 @@ public:
         config->agent_alias = "configured-agent";
         config->webhook_url = "http://configured/webhook";
         return true;
+    }
+
+    bool stop_service(std::string *error) const override
+    {
+        calls.push_back("stop");
+        if (!stop_ok && error)
+            *error = "stop failed";
+        return stop_ok;
     }
 
     bool start_service(std::string *error) const override
@@ -89,12 +98,12 @@ int main()
     assert(prepared.pairing_code == "123456");
     assert(prepared.config.agent_alias == "configured-agent");
     assert(prepared.config.webhook_url == "http://configured/webhook");
-    assert((backend.calls ==
-            std::vector<std::string>{"install", "config", "start", "pair-code"}));
+    assert((backend.calls == std::vector<std::string>{
+        "install", "stop", "config", "start", "pair-code"}));
     assert(backend.configured_provider.alias == "zclaw");
     assert(backend.configured_provider.family == "openai");
     assert(backend.configured_provider.model == "gpt-4.1-mini");
-    assert((progress == std::vector<int>{50, 72, 86, 94}));
+    assert((progress == std::vector<int>{50, 70, 72, 86, 94}));
 
     backend.calls.clear();
     config.setup_complete = true;
@@ -102,7 +111,17 @@ int main()
         zclaw::SetupService(backend).prepare(config, provider, {});
     assert(reconfigured.ok);
     assert((backend.calls == std::vector<std::string>{
-        "install", "config", "restart", "pair-code"}));
+        "install", "stop", "config", "start", "pair-code"}));
+
+    FakeSetupBackend stop_failed_backend;
+    stop_failed_backend.stop_ok = false;
+    config.setup_complete = false;
+    const zclaw::PreparedSetup stop_failed =
+        zclaw::SetupService(stop_failed_backend).prepare(config, provider, {});
+    assert(!stop_failed.ok);
+    assert(stop_failed.error == "stop failed");
+    assert((stop_failed_backend.calls ==
+            std::vector<std::string>{"install", "stop"}));
 
     FakeSetupBackend failed_backend;
     failed_backend.service_ok = false;
@@ -112,7 +131,7 @@ int main()
     assert(!failed.ok);
     assert(failed.error == "service failed");
     assert((failed_backend.calls ==
-            std::vector<std::string>{"install", "config", "start"}));
+            std::vector<std::string>{"install", "stop", "config", "start"}));
 
     FakeSetupBackend missing_code_backend;
     missing_code_backend.pairing_code.clear();

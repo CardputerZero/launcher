@@ -19,30 +19,34 @@ int main()
 
     assert(plan.agent_alias == "zclaw");
     assert(plan.webhook_url == "http://127.0.0.1:42617/webhook");
-    assert(plan.initial_settings.size() == 9);
+    assert(plan.initial_settings.size() == 11);
     assert(plan.initial_settings[0].path == "gateway.host");
     assert(plan.initial_settings[0].value == "127.0.0.1");
     assert(plan.initial_settings[4].path ==
            "gateway.long_running_request_timeout_secs");
     assert(plan.initial_settings[4].value == "600");
-    assert(plan.initial_settings[5].path ==
-           "providers.models.openai.primary.model");
-    assert(plan.initial_settings[5].value == "gpt-test");
-    assert(plan.initial_settings[6].path ==
-           "providers.models.openai.primary.uri");
-    assert(plan.initial_settings[6].value == "https://api.example/v1");
+    assert(plan.initial_settings[5].path == "gateway.pairing_code.length");
+    assert(plan.initial_settings[5].value == "6");
+    assert(plan.initial_settings[6].path == "gateway.pairing_code.charset");
+    assert(plan.initial_settings[6].value == "numeric");
     assert(plan.initial_settings[7].path ==
-           "providers.models.openai.primary.api_key");
-    assert(plan.initial_settings[7].value == "secret");
+           "providers.models.openai.primary.model");
+    assert(plan.initial_settings[7].value == "gpt-test");
     assert(plan.initial_settings[8].path ==
+           "providers.models.openai.primary.uri");
+    assert(plan.initial_settings[8].value == "https://api.example/v1");
+    assert(plan.initial_settings[9].path ==
+           "providers.models.openai.primary.api_key");
+    assert(plan.initial_settings[9].value == "secret");
+    assert(plan.initial_settings[10].path ==
            "providers.models.openai.primary.wire_api");
-    assert(plan.initial_settings[8].value == "chat_completions");
+    assert(plan.initial_settings[10].value == "chat_completions");
 
     zclaw::ProviderConfig responses_provider = provider;
     responses_provider.wire_api = "responses";
     const zclaw::CliConfigPlan responses_plan =
         zclaw::make_cli_config_plan(config, responses_provider);
-    assert(responses_plan.initial_settings[8].value == "responses");
+    assert(responses_plan.initial_settings[10].value == "responses");
 
     assert(plan.agent_settings.size() == 4);
     assert(plan.agent_settings[0].path == "agents.zclaw.enabled");

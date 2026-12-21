@@ -51,10 +51,21 @@ bool ends_with(const zclaw::CliService::Command &command,
 
 int main()
 {
-    FakeCommands start_commands;
-    start_commands.results = {{1, "already installed"}, {0, "started"}};
+    FakeCommands stop_commands;
+    stop_commands.results = {{0, "stopped"}};
     std::vector<unsigned int> sleeps;
     std::string error;
+    assert(make_service(&stop_commands, &sleeps).stop_service(&error));
+    assert(stop_commands.commands.size() == 1);
+    assert(ends_with(stop_commands.commands[0], {"service", "stop"}));
+
+    FakeCommands stop_failure;
+    stop_failure.results = {{1, "service unavailable"}};
+    assert(!make_service(&stop_failure, &sleeps).stop_service(&error));
+    assert(error == "service stop failed:\nservice unavailable");
+
+    FakeCommands start_commands;
+    start_commands.results = {{1, "already installed"}, {0, "started"}};
     assert(make_service(&start_commands, &sleeps).start_service(&error));
     assert(start_commands.commands.size() == 2);
     assert(ends_with(start_commands.commands[0], {"service", "install"}));
@@ -86,14 +97,15 @@ int main()
 
     FakeCommands pairing;
     pairing.results = {{1, "not ready"},
-                       {0, "still no code"},
-                       {0, "Pairing code: 123456"}};
+                       {0, "{\"message\":\"noise 123456\"}"},
+                       {0, "{\"pairing_code\":\"PeZrBQ6xx3NFbv1OLy6udSjbutjOr1pm\"}"}};
     sleeps.clear();
-    assert(make_service(&pairing, &sleeps).generate_pairing_code() == "123456");
+    assert(make_service(&pairing, &sleeps).generate_pairing_code() ==
+           "PeZrBQ6xx3NFbv1OLy6udSjbutjOr1pm");
     assert(pairing.commands.size() == 3);
     assert((sleeps == std::vector<unsigned int>{1, 1}));
     for (const zclaw::CliService::Command &command : pairing.commands)
-        assert(ends_with(command, {"gateway", "get-paircode", "--new"}));
+        assert(ends_with(command, {"gateway", "get-paircode", "--new", "--json"}));
 
     FakeCommands exhausted;
     exhausted.results.resize(12, {1, "not ready"});
@@ -103,6 +115,37 @@ int main()
     assert(sleeps.size() == 11);
     for (unsigned int seconds : sleeps)
         assert(seconds == 1);
+
+    FakeCommands legacy_pairing;
+    legacy_pairing.results = {{0, "Pairing code: 123456"}};
+    sleeps.clear();
+    assert(make_service(&legacy_pairing, &sleeps).generate_pairing_code() == "123456");
+
+    FakeCommands noisy_pairing;
+    noisy_pairing.results = {{0, "warning line\n{\"message\":\"ignore\"}\n"
+                                  "{\"pairing_code\":\"abc-123\"}\ntrailing"}};
+    sleeps.clear();
+    assert(make_service(&noisy_pairing, &sleeps).generate_pairing_code() == "abc-123");
+
+    FakeCommands null_pairing;
+    null_pairing.results.assign(
+        12, {0, "{\"pairing_code\":null,\"message\":\"code 123456\"}"});
+    sleeps.clear();
+    assert(make_service(&null_pairing, &sleeps).generate_pairing_code().empty());
+    assert(null_pairing.commands.size() == 12);
+
+    FakeCommands missing_pairing;
+    missing_pairing.results.assign(
+        12, {0, "{\"message\":\"code 123456\"}"});
+    sleeps.clear();
+    assert(make_service(&missing_pairing, &sleeps).generate_pairing_code().empty());
+    assert(missing_pairing.commands.size() == 12);
+
+    FakeCommands empty_pairing;
+    empty_pairing.results.assign(
+        12, {0, "{\"pairing_code\":\"\"}"});
+    sleeps.clear();
+    assert(make_service(&empty_pairing, &sleeps).generate_pairing_code().empty());
 
     FakeCommands unused;
     sleeps.clear();

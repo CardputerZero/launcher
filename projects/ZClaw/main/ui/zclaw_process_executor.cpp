@@ -23,7 +23,7 @@
 namespace zclaw {
 namespace {
 
-constexpr const char *kSecretInputPromptSuffix = ".api_key: ";
+constexpr const char *kSecretInputPromptMarker = ".api_key";
 
 CommandResult cancelled_result()
 {
@@ -240,7 +240,7 @@ CommandResult ProcessExecutor::run_with_secret_input(
     bool reaped = false;
     try {
         std::string input = secret;
-        input.push_back('\n');
+        input.push_back('\r');
         std::size_t written = 0;
         bool input_failed = false;
         bool timed_out = false;
@@ -293,7 +293,7 @@ CommandResult ProcessExecutor::run_with_secret_input(
                         result.output.append(buffer, std::min<std::size_t>(
                             static_cast<std::size_t>(bytes), available));
                         prompt_received = prompt_received ||
-                            result.output.find(kSecretInputPromptSuffix) !=
+                            result.output.find(kSecretInputPromptMarker) !=
                                 std::string::npos;
                         continue;
                     }

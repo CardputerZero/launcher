@@ -17,7 +17,7 @@ namespace {
 class FakeBackend final : public zclaw::BinaryInstallerBackend {
 public:
     bool prepare_ok = true;
-    bool ready = false;
+    zclaw::BinaryReadiness readiness = zclaw::BinaryReadiness::InstallRequired;
     bool install_ok = true;
     mutable int prepare_calls = 0;
     mutable int ready_calls = 0;
@@ -31,10 +31,12 @@ public:
         return prepare_ok;
     }
 
-    bool binary_ready() const override
+    zclaw::BinaryReadiness check_readiness(std::string *error) const override
     {
         ++ready_calls;
-        return ready;
+        if (readiness == zclaw::BinaryReadiness::UnsupportedNewer && error)
+            *error = "newer unsupported";
+        return readiness;
     }
 
     bool install(std::string *error,
@@ -77,7 +79,7 @@ int main()
     assert(progress.size() == 1 && progress[0].percent == 3);
 
     backend = std::make_shared<FakeBackend>();
-    backend->ready = true;
+    backend->readiness = zclaw::BinaryReadiness::Ready;
     progress.clear();
     assert(zclaw::BinaryInstaller(backend).ensure_installed(
         &error, [&](const zclaw::SetupProgress &item) { progress.push_back(item); }));
@@ -85,6 +87,17 @@ int main()
     assert(progress.size() == 2);
     assert(progress[1].status == "ZeroClaw is ready");
     assert(progress[1].percent == 65);
+
+    backend = std::make_shared<FakeBackend>();
+    backend->readiness = zclaw::BinaryReadiness::UnsupportedNewer;
+    progress.clear();
+    error.clear();
+    assert(!zclaw::BinaryInstaller(backend).ensure_installed(
+        &error, [&](const zclaw::SetupProgress &item) { progress.push_back(item); }));
+    assert(error == "newer unsupported");
+    assert(backend->ready_calls == 1);
+    assert(backend->install_calls == 0);
+    assert(progress.size() == 1 && progress[0].percent == 3);
 
     backend = std::make_shared<FakeBackend>();
     backend->install_ok = false;

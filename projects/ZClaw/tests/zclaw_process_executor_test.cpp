@@ -53,6 +53,39 @@ int main()
     assert(secret_output.output.find("premature") == std::string::npos);
     assert(secret_output.output.find(secret) == std::string::npos);
 
+    const std::string raw_script =
+        "stty raw -echo; "
+        "printf 'Enter value for test.api_key\\n'; "
+        "value=; "
+        "while :; do "
+        "ch=$(dd bs=1 count=1 2>/dev/null); "
+        "if [ \"$ch\" = $'\\r' ]; then break; fi; "
+        "value+=\"$ch\"; "
+        "done; "
+        "test -n \"$value\" && printf accepted";
+    const zclaw::CommandResult raw_secret_output =
+        executor.run_with_secret_input({"/bin/bash", "-c", raw_script},
+                                       secret, 1000);
+    assert(raw_secret_output.ok());
+    assert(raw_secret_output.output.find("accepted") != std::string::npos);
+    assert(raw_secret_output.output.find(secret) == std::string::npos);
+
+    const std::string localized_raw_script =
+        "stty raw -echo; "
+        "printf '请输入 test.api_key 的值\\n'; "
+        "value=; "
+        "while :; do "
+        "ch=$(dd bs=1 count=1 2>/dev/null); "
+        "if [ \"$ch\" = $'\\r' ]; then break; fi; "
+        "value+=\"$ch\"; "
+        "done; "
+        "test -n \"$value\" && printf accepted";
+    const zclaw::CommandResult localized_secret_output =
+        executor.run_with_secret_input({"/bin/bash", "-c", localized_raw_script},
+                                       secret, 1000);
+    assert(localized_secret_output.ok());
+    assert(localized_secret_output.output.find("accepted") != std::string::npos);
+
     zclaw::ProcessExecutor deadline_executor;
     const auto deadline_started = std::chrono::steady_clock::now();
     const zclaw::CommandResult timed_out = deadline_executor.run_with_secret_input(
