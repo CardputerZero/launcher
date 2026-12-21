@@ -202,6 +202,14 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keyboard_device_
     "$root/tests/test_process_api_contract.cpp" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -ffunction-sections -fdata-sections "$gc_sections_flag" \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/src/cp0/cp0_lock_probe.cpp" \
+    "$root/src/cp0/cp0_process_lifecycle.cpp" \
+    "$root/tests/test_process_check_lock.cpp" -o "$binary"
+"$binary"
+
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src/cp0" \
     "$root/src/cp0/cp0_network_policy.cpp" \

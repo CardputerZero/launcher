@@ -38,6 +38,8 @@ struct Cp0LvglRunOptions {
     std::function<void()> teardown;
     std::function<bool()> update_gate;
     std::function<void()> before_sleep;
+    bool wake_on_keyboard_input = false;
+    std::function<std::uint32_t()> pause_retry_ms;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -45,7 +47,9 @@ void cp0_lvgl_wake();
 
 runner は 1 プロセスにつき成功する実行を 1 回だけ許可します。順序は `lv_init`、`after_lvgl_init`、`cp0_lvgl_init`、`after_resource_init`、`setup`、LVGL timer loop、`teardown`、サービス解放です。`setup` が false、例外、または display 作成失敗の場合は 1 を返します。`should_quit` が true になると終了し、`cp0_lvgl_wake()` は次の timer を待つ loop を起こします。
 
-フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります（デバイスでは `wake_on_keyboard_input` があればキーボードまたは `cp0_lvgl_wake()` まで無期限に待ち、なければ 200 ms 後に再試行。SDL バックエンドは 100 ms 後に再試行）。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を要求します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
+フレームフック: `cp0_lvgl` 自体は画面所有権も UI ロックも実装しません。`update_gate` は中立的な汎用のフレームゲートで、LVGL スレッド上で各ループの先頭に呼ばれます。false を返すと runner は `LVGL_RUN_FLAGE = 0` にして保留中の入力を破棄し、次の wake まで眠ります。デバイスでは `wake_on_keyboard_input` が有効ならキーボードまたは `cp0_lvgl_wake()` まで待ちます。`pause_retry_ms` が正の値（例えば待機スレッドの作成失敗やロックファイルのオープン失敗で 1000 ms）を返す場合は、その時間だけ待ってから再試行します。`wake_on_keyboard_input` が false のときデバイスは `pause_retry_ms` を使わず常に 200 ms 後に再試行し、SDL バックエンドは常に 100 ms 後に再試行します。ゲートが再び開くと runner は `LVGL_RUN_FLAGE = 1` にして画面全体の再描画を保留します。runner は入力の配信後、`lv_timer_handler()` を呼ぶ前にゲートをもう一度確認します。入力コールバックがブロックしてゲート状態を変える可能性があるためです。`before_sleep` は runner が次のイベントを待ってブロックする直前（各更新後とアイドル／一時停止の待機前）に LVGL スレッドで呼ばれ、ゲート所有者が描画リソースを解放するために使います。これらのフックが不要な使用側は空のままでよく、ページ UI ロックの実装に使うのは APPLaunch のみです（APPLaunch の C2 ブロッキング flock 待機スレッドも含み、そのスレッドは APPLaunch の `main.cpp` で注入したコールバックから `cp0_lvgl_wake()` を呼びます。`cp0_lvgl_wake()` は semaphore を post するだけです）。`cp0_lvgl` 上に構築された他のプログラムが画面をロックするために使ってはいけません。フックから投げられた例外は捕捉してログに記録します（`update_gate` の例外は true として扱います）。
+
+runner の再描画 (C4): 初回フレームだけが runner の同期的な `lv_refr_now()` で、しかも runner が idle でない場合に限ります。pause からの復帰、idle 待機、`LV_NO_TIMER_READY` は `pending_full_repaint` を立てるだけにし、次のアクティブな反復で `request_full_repaint()`（`lv_obj_invalidate(lv_screen_active())` と `lv_timer_ready(lv_display_get_refr_timer())`）を呼んで、LVGL タイマー有効のまま `lv_timer_handler()` 内で画面全体を再描画します。idle 中やタイマー無効中に runner ループから同期的に描画してはいけません。この契約は `projects/APPLaunch/tests/test_runner_refresh_contract.py` で固定されています。
 
 `AppPageRoot` は LVGL screen と input group を所有します。`AppPage` は `ui_APP_Container` と top bar を追加し、`AppPageWithBottomBarLayout` は `ui_BOTTOM_Container` を追加します。既存ページには `cp0_lvgl_start_app_page(AppPageRoot&)`、構築とロードには `cp0_lvgl_start_app<PageT>(args...)` を使います。ページの生成と破棄は LVGL スレッドで行い、root screen を手動で削除しないでください。標準 top bar の高さは 20 px です。
 
@@ -70,6 +74,22 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 `cp0_external_keyboard_config_enabled` は設定キー `external_keyboard` を読み、値が完全に `"1"` の場合だけ `1` を返します。キーがない場合、値が不正な場合、読み取りに失敗した場合は `0`（無効）を返します。設定サービスが初期化されている場合はその設定値を返します。初期化されていない場合、デバイスビルドはデスクトップユーザーの `~/.config/cardputerzero/config.json` にフォールバックし、そのキャッシュ値を約 1 秒ごとに更新します。SDL ビルドは既定の無効値を返します。SDL キーボード backend はこのスイッチを使わないため、ホストキーボードの入力には影響しません。
 
+### キーボード入力
+
+`include/keyboard_input.h` は一時停止・復帰・ページ引き継ぎで共有するキュー API を提供します：
+
+```c
+void cp0_keyboard_set_external_handover(bool active);
+void cp0_keyboard_resume_from_handover(void);
+bool cp0_keyboard_take_discarded_shift(void);
+void cp0_keyboard_discard_pending_events(void);
+```
+
+- `cp0_keyboard_set_external_handover(true)` は外部プログラムへページを引き渡すときに呼びます。ESC ウォッチドッグ状態をリセットし、引き継ぎ中および引き継ぎ前から押され続けている ESC のリピート・解放による更新を抑止します。`false` に戻しても runner がまだ `LVGL_RUN_FLAGE=1` を復元していない復帰直後の窓ではキーを抑止し続け、復帰後に新しく押した ESC は通常どおり更新されます。外部アプリを明示的に起動する経路では `false` のままにし、自動入力の ESC 状態更新を維持します。
+- `cp0_keyboard_resume_from_handover()` は runner が `LVGL_RUN_FLAGE=1` を復元した後に呼び、引き継ぎ後の抑止窓を終了します。これにより復帰後に新しいキーなしで明示的な外部アプリを起動しても、自動入力の ESC 状態が更新されます。呼ばない場合も、`LVGL_RUN_FLAGE=1` の状態で次にキーが push された時点で窓は終了します。
+- `cp0_keyboard_take_discarded_shift()` は一時停止・キュー消去で Shift の押下/解放を破棄した記録を読み取ってクリアします。`true` を返した場合、呼び出し側は固定 Shift 状態を消してください。
+- `cp0_keyboard_discard_pending_events()` はウィンドウ層に残ったキーボード/テキスト/マウスイベントを破棄し、ウィンドウ終了・終了イベントは残します。デバイスおよび SDL バックエンドでは LVGL キーパッドおよびポインター入力デバイスの押下/アクティブオブジェクト状態をリセットし、押されていたオブジェクトへ `LV_EVENT_INDEV_RESET` を送ります。SDL バックエンドではさらに SDL マウスドライバーの押下状態もリセットし、解放が失われた後にポインターが押されたまま残ったり長押しを発生させたりしないようにします。
+
 ### ネットワークと Wi-Fi
 
 `cp0_network_list`、`cp0_wifi_status_read`、`cp0_wifi_scan`、`cp0_wifi_connect`、`cp0_wifi_connect_hidden`、`cp0_wifi_profile_forget`、`cp0_wifi_profile_exists`、`cp0_wifi_disconnect_active`、`cp0_wifi_radio_enabled`、`cp0_wifi_radio_set_enabled` を提供します。scan は AP 数、または `CP0_WIFI_ERROR_INVALID=-1`、`RADIO_OFF=-2`、`AUTH=-3`、`NOT_FOUND=-4`、`IP_CONFIG=-5`、`SERVICE=-6`、`TIMEOUT=-7` を返します。`signal` は通常 RSSI dBm ですが、旧 backend は 0..100 の場合があります。
@@ -77,6 +97,8 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ### プロセス、システム、sudo
 
 `cp0_process_exec_blocking`、`cp0_process_spawn`、`cp0_process_stop`、`cp0_process_check_lock`、`cp0_process_kill`、shutdown/reboot、argv 実行・捕捉 API を提供します。`keep_root` と `background` は 0/1、`grace_ms` の上限は 300000 です。`cp0_process_run_sudo` は deprecated なので使用せず、非同期 sudo を使います。外部実行前に `cp0_desktop_exec_is_safe` を確認してください。
+
+`cp0_process_check_lock(path, holder_pid)`（および process signal `CheckLock path`）は、ロックファイルが POSIX レコードロックまたは BSD `flock`（APPLaunch のページ UI ロックプロトコル）で保持されているかを調べます。返却/コールバック code は `0` 未ロック、`>0` ロック済み（保持者 PID が判明すれば `holder_pid`/data に PID、不明なら `holder_pid = 0` かつ code `1`。判明した PID は従来の `F_GETLK` 契約どおり code としても返します）、`-1` エラー（path が null/空、open/fstat/プローブ失敗、非通常ファイル、プローブ非対応）。C ラッパー `cp0_process_check_lock(path, NULL)` は PID を破棄してコードのみ返すことができ、null `holder_pid` で `-1` を返すのは `cp0_lock_probe::probe_lock` / `cp0_process_lifecycle::check_lock` のみです。`cp0_process_lifecycle::check_lock` は `cp0_lock_probe::probe_lock` に委譲し、`O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW`（EACCES/EROFS では `O_RDONLY` にフォールバック、`O_NONBLOCK` 付き。通常ファイルのみ）で開き、`F_GETLK` で POSIX レコードロックを確認した後、`LOCK_EX` を短時間取得・解放して `flock` を検出します。保持者 PID は `F_GETLK` または Linux `/proc/locks` からベストエフォートで取得します（macOS は `flock` を検出できますが `/proc/locks` がないため PID は `0`）。プローブ fd を閉じると呼び出し元自身がそのファイルに持つ POSIX レコードロックが解放される場合があります。`CheckLock` は診断用プローブであり所有権プリミティブではなく、`cp0_lvgl` は UI ロックを実装しません。SDL バックエンドは同じプローブに委譲します。ネイティブ Windows SDL2 SCons プロファイルは probe/lifecycle をコンパイルして SDL HAL から委譲するため `-1` を返し、`0`（未ロック）を返すのは CMake エミュレーターの Win32 HAL stub（`cp0_hal_stubs_win32.c`）と Web HAL stub（`cp0_hal_stubs_web.c`）のみです。
 
 `cp0_sudo_run_argv_async`、`cp0_sudo_run_shell_async`、拡張版 `cp0_sudo_run_argv_async_ex` は output/completion callback と callback thread を受け取ります。`CP0_SUDO_CALLBACK_LVGL` は LVGL スレッド、`CP0_SUDO_CALLBACK_WORKER` は worker スレッドで実行します。出力は順序保証されますが LVGL 配信には上限付き backpressure があるため、callback はすぐ戻してください。完了結果は `SUCCESS`、`AUTH_FAILED`、`EXEC_FAILED`、`CANCELLED`、`TIMED_OUT` です。request id は `cp0_sudo_cancel` でキャンセルできます。未知または期限切れ id は `-ENOENT` です。
 
@@ -120,7 +142,7 @@ Wi-Fi のコマンドは `Status`、`Scan [0..32]`、`Connect ssid [password]`�
 
 Settings のコマンドは `BacklightRead`、`BacklightMax`、`BacklightWrite value`、`Log topic message`、`TimeStr`、`GpioSet name 0|1`、`GpioGet name`。GPIO 名は `GROVE5V`/`extport_usb`、`EXT5V`/`extport_5vout`、`BACKLIGHT` です。
 
-Process のコマンドは `ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、legacy の `RunSudo`、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。OS 情報と timedate は同じ service で、network/account 情報、`TimeSet`、`LocalTime`、`RandomU32`、`NtpGet`、`NtpSet`、背景更新を処理します。
+Process のコマンドは `ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、legacy の `RunSudo`、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`CheckLock path` の callback code は `0` 未ロック、`>0` ロック済み（保持者 PID が判明すれば PID、不明なら `1`）、`-1` エラーで、data は保持者 PID の十進テキスト（不明なら `0`）です。POSIX レコードロックと BSD `flock` の両方を検出します。OS 情報と timedate は同じ service で、network/account 情報、`TimeSet`、`LocalTime`、`RandomU32`、`NtpGet`、`NtpSet`、背景更新を処理します。
 
 ### Battery、screenshot、camera、soundcard
 

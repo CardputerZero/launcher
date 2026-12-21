@@ -51,6 +51,17 @@ public:
      * While it is idle the screensaver only needs to know that something
      * happened, so the next automatic activation is measured from here. */
     void note_activity(uint32_t now);
+    /* Page UI lock hand-over: another program owns the screen for a while and
+     * the launcher's countdowns must not run.  Shift every stored tick forward
+     * by elapsed so the remaining idle time is unchanged on release.  A pending
+     * TAB hold is cancelled by cancel_pending_hold() at hand-over begin instead:
+     * its release may be dropped while the runner is paused. */
+    void shift_timestamps(uint32_t elapsed);
+
+    /* Page UI lock hand-over: drop a pending long-press and its hint.  Returns
+     * true when the hint was visible so the caller can hide the persistent
+     * toast before clearing the model flag (see hide_hold_hint()). */
+    bool cancel_pending_hold();
 
     /* Observation-only tracking of the long-press that requests the lock.
      * It never reports a consume decision: the press and release must keep

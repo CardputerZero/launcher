@@ -90,6 +90,17 @@ int main()
     assert(STKeyEncoder::scrollback_direction(KEY_PAGEUP, 0, true) == 1);
     assert(STKeyEncoder::scrollback_direction(KEY_PAGEDOWN, 0, true) == -1);
 
+    bool shift_down = STKeyEncoder::next_shift_state(false, false, KEY_LEFTSHIFT, KBD_KEY_PRESSED);
+    assert(shift_down);
+    assert(STKeyEncoder::scrollback_direction(KEY_PAGEUP, 0, shift_down) == 1);
+    shift_down = STKeyEncoder::next_shift_state(shift_down, false, KEY_PAGEUP, KBD_KEY_PRESSED);
+    assert(shift_down);
+    shift_down = STKeyEncoder::next_shift_state(shift_down, false, KEY_LEFTSHIFT, KBD_KEY_RELEASED);
+    assert(!shift_down);
+    shift_down = STKeyEncoder::next_shift_state(true, true, KEY_A, KBD_KEY_PRESSED);
+    assert(!shift_down);
+    assert(STKeyEncoder::scrollback_direction(KEY_PAGEUP, 0, shift_down) == 0);
+
     constexpr uint32_t ctrl_alt = KBD_MOD_CTRL | KBD_MOD_ALT;
     assert(STKeyEncoder::scrollback_direction(KEY_PAGEUP, ctrl_alt, false) == 1);
     assert(STKeyEncoder::scrollback_direction(KEY_PAGEDOWN, ctrl_alt, false) == -1);

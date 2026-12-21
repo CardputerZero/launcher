@@ -68,15 +68,42 @@ private:
 
     struct StartupSoundAsyncState
     {
+        // Written by the audio-service completion callback, which runs on the
+        // system-sound player worker thread on device (and synchronously on the
+        // calling thread on SDL). It must not touch LVGL or the page; it only
+        // publishes the result for startup_sound_timer_cb to consume.
+        void publish_result(int code) noexcept
+        {
+            // Ignore a callback that arrives after the page/timer retired the
+            // request (or after the state was detached from the page).
+            if (!alive.load(std::memory_order_acquire) ||
+                !pending.load(std::memory_order_acquire))
+                return;
+            result_code_.store(code, std::memory_order_relaxed);
+            result_ready_.store(true, std::memory_order_release);
+        }
+
+        // Called on the LVGL thread only. Returns true once per published result.
+        bool consume_result(int &code) noexcept
+        {
+            if (!result_ready_.exchange(false, std::memory_order_acq_rel)) return false;
+            code = result_code_.load(std::memory_order_relaxed);
+            return true;
+        }
+
+        // Drop a stale result left behind after the retry timer was stopped.
+        // The LVGL thread calls this only when it starts a fresh request.
+        void discard_result() noexcept
+        {
+            result_ready_.store(false, std::memory_order_release);
+        }
+
         std::atomic<bool> alive{true};
         std::atomic<bool> pending{false};
-    };
 
-    struct StartupSoundResultContext
-    {
-        UILaunchPage *page = nullptr;
-        std::weak_ptr<StartupSoundAsyncState> state;
-        int code = -1;
+    private:
+        std::atomic<int> result_code_{-1};
+        std::atomic<bool> result_ready_{false};
     };
 
     void create_app_container(lv_obj_t *parent);
@@ -111,7 +138,6 @@ private:
     static void on_owned_obj_deleted(lv_event_t *event) noexcept;
     static void on_root_deleted(lv_event_t *event) noexcept;
     static void startup_sound_timer_cb(lv_timer_t *timer) noexcept;
-    static void startup_sound_result_async(void *user_data) noexcept;
     static void startup_delay_timer_cb(lv_timer_t *timer) noexcept;
 
     Launch *launch_ = nullptr;

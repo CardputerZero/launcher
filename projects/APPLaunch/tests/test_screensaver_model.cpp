@@ -121,4 +121,46 @@ int main()
     hold.observe_hold_key(KEY_TAB, false, 20);
     hold.set_foreground(false, 30);
     assert(!hold.hold_pending() && !hold.active() && !hold.foreground());
+
+    // ---- Page UI lock hand-over freezes the countdowns --------------------
+    ScreensaverModel shifted;
+    shifted.reset(1000);
+    assert(shifted.last_activity_tick() == 1000);
+    shifted.shift_timestamps(0);
+    assert(shifted.last_activity_tick() == 1000);
+    shifted.shift_timestamps(30000);
+    assert(shifted.last_activity_tick() == 31000);
+    // The idle timeout runs from the shifted activity tick, so the hand-over
+    // duration did not consume any of the idle interval.
+    assert(!shifted.should_activate(60999, 30000, true));
+    assert(shifted.should_activate(61000, 30000, true));
+    // A shift across the tick wrap is plain modular tick arithmetic.
+    shifted.reset(UINT32_MAX - 10);
+    shifted.shift_timestamps(20);
+    assert(shifted.last_activity_tick() == 9);
+    assert(!shifted.should_activate(30008, 30000, true));
+    assert(shifted.should_activate(30009, 30000, true));
+
+    // A pending long-press is cancelled at hand-over begin instead of being
+    // shifted: its release may be dropped while the runner is paused, so
+    // resuming it could show a stale hint or lock the screen unexpectedly.
+    ScreensaverModel cancelled;
+    cancelled.reset(1000);
+    assert(!cancelled.cancel_pending_hold());
+    cancelled.observe_hold_key(KEY_TAB, false, 2000);
+    assert(cancelled.hold_pending());
+    assert(!cancelled.cancel_pending_hold());
+    assert(!cancelled.hold_pending());
+    assert(!cancelled.poll_hold(2600).show_hint);
+    assert(!cancelled.poll_hold(5000).fire);
+
+    // Cancelling a hold whose hint is already visible reports that the caller
+    // must hide the persistent toast as well.
+    cancelled.reset(1000);
+    cancelled.observe_hold_key(KEY_TAB, false, 2000);
+    assert(cancelled.poll_hold(2500).show_hint);
+    assert(cancelled.hold_hint_visible());
+    assert(cancelled.cancel_pending_hold());
+    assert(!cancelled.hold_pending() && !cancelled.hold_hint_visible());
+    assert(!cancelled.poll_hold(6000).fire);
 }
