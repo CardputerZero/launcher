@@ -8,6 +8,7 @@
 
 #include "ui_app_page.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -36,6 +37,11 @@ struct Cp0LvglRunOptions
     // update_gate owner release its drawing resource before sleeping.
     std::function<void()> before_sleep;
     bool wake_on_keyboard_input = false;
+    // Optional bounded pause wait when a closed update_gate cannot rely on a
+    // wake waiter (for example thread creation failed). Return 0 for the
+    // normal blocking wait; a positive value waits that many milliseconds and
+    // re-checks the gate.
+    std::function<std::uint32_t()> pause_retry_ms;
 };
 
 struct Cp0LvglAppHooks

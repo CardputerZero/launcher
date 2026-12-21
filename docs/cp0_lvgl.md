@@ -44,6 +44,8 @@ struct Cp0LvglRunOptions {
     std::function<void()> teardown;
     std::function<bool()> update_gate;
     std::function<void()> before_sleep;
+    bool wake_on_keyboard_input = false;
+    std::function<std::uint32_t()> pause_retry_ms;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -53,7 +55,9 @@ runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> 
 
 #### 帧钩子（update_gate / before_sleep）
 
-`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，否则 200 ms 后重试；SDL 端 100 ms 后重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并请求整屏重绘。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁，其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
+`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒。设备端在 `wake_on_keyboard_input` 开启时阻塞等待键盘或 `cp0_lvgl_wake()`；如果 `pause_retry_ms` 返回正数（例如等待线程创建失败或锁文件持续打不开时返回 1000 ms），则改为等待该毫秒数后重试。`wake_on_keyboard_input` 关闭时设备端固定 200 ms 后重试，不使用 `pause_retry_ms`；SDL 端固定 100 ms 后重试。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并设置待整屏重绘标志。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁（包括其阻塞 `flock` 的 C2 唤醒等待线程；该线程通过 `main.cpp` 注入的回调调用 `cp0_lvgl_wake()`，`cp0_lvgl_wake()` 只 post semaphore），其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
+
+runner 刷新（C4）：首帧是 runner 唯一一次同步 `lv_refr_now()`（且仅在 runner 非 idle 时执行）。暂停后恢复、idle 等待和 `LV_NO_TIMER_READY` 都只设置 `pending_full_repaint`；下一活跃轮次调用 `request_full_repaint()`，即 `lv_obj_invalidate(lv_screen_active())` 加 `lv_timer_ready(lv_display_get_refr_timer())`，使整屏重绘在 `lv_timer_handler()` 内、LVGL timer 启用时执行。不要在 runner 循环中于 idle 或 timer 禁用时同步渲染。（该契约由 `projects/APPLaunch/tests/test_runner_refresh_contract.py` 固定。）
 
 ### 页面
 
@@ -82,7 +86,7 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
+`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。`keyboard_device` 每次调用都会重新解析，返回的 `const char *` 在下一次同线程查询时会被覆盖；需要保留时请复制为 `std::string`。
 
 `cp0_external_keyboard_config_enabled` 读取配置 key `external_keyboard`，只有精确值为 `"1"` 时返回 `1`；配置缺失、取值非法或读取失败时返回 `0`（关闭）。配置服务已初始化时返回其中的实际配置值；未初始化时，设备构建会回落到桌面用户的 `~/.config/cardputerzero/config.json`，并约每秒刷新一次该缓存值，SDL 构建返回默认关闭。SDL 键盘后端不使用这个开关，主机键盘输入不受影响。
 
@@ -92,7 +96,7 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 ### `cpos.conf` 硬件配置
 
-设备侧板级硬件参数可通过 `/usr/share/APPLaunch/etc/cpos.conf` 覆盖；该文件可选、默认不预置安装。格式为扁平点分 `key=value`（`#`/`;` 整行注释、空白裁剪、重复键后者覆盖、未知/非法行忽略、最大 64 KiB、仅常规文件）。优先级为 `环境变量 > cpos.conf 显式键 > 编译默认值`，其中环境变量始终最高（即使 `cpos.conf` 显式设置了同名键）；环境变量只覆盖 `input.*` 和 `framebuffer.device`（`LV_LINUX_KEYBOARD_DEVICE` > `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`），`backlight.*` 与 `power.*` 没有环境变量覆盖。`input.keyboard_device` 与 `framebuffer.device` 支持多候选：环境变量值原样短路不探测且优先级最高；未设置时，`cpos.conf` 显式值用逗号分隔并按存在性探测首个命中；都未设置时探测编译默认候选。编译默认候选列表（键盘/framebuffer/背光）在 `include/cp0_cpos_defaults.h` 中用换行（`\n`）分隔，`cpos.conf` 内的候选值仍用逗号；默认键盘候选覆盖旧板 I2C 与 CardputerQ SPI，使同一配置/默认值可跨机型复用。
+设备侧板级硬件参数可通过 `/usr/share/APPLaunch/etc/cpos.conf` 覆盖；该文件可选、默认不预置安装。格式为扁平点分 `key=value`（`#`/`;` 整行注释、空白裁剪、重复键后者覆盖、未知/非法行忽略、最大 64 KiB、仅常规文件）。优先级为 `环境变量 > cpos.conf 显式键 > 编译默认值`，其中环境变量始终最高（即使 `cpos.conf` 显式设置了同名键）；环境变量只覆盖 `input.*` 和 `framebuffer.device`（`APPLAUNCH_LINUX_KEYBOARD_DEVICE` > `LV_LINUX_KEYBOARD_DEVICE`、`LV_LINUX_KEYBOARD_MAP` > `APPLAUNCH_LINUX_KEYBOARD_MAP`、`LV_LINUX_FBDEV_DEVICE` > `APPLAUNCH_LINUX_FBDEV_DEVICE`），`backlight.*` 与 `power.*` 没有环境变量覆盖。`input.keyboard_device` 与 `framebuffer.device` 支持多候选：环境变量值原样短路不探测且优先级最高；未设置时，`cpos.conf` 显式值用逗号分隔并按存在性探测首个命中；都未设置时探测编译默认候选。编译默认候选列表（键盘/framebuffer/背光）在 `include/cp0_cpos_defaults.h` 中用换行（`\n`）分隔，`cpos.conf` 内的候选值仍用逗号；默认键盘候选覆盖旧板 I2C 与 CardputerQ SPI，使同一配置/默认值可跨机型复用。
 
 配置在首次访问任一硬件参数时**懒加载一次**并持有只读快照，运行期间不重读；文件不存在或键缺失时使用 `include/cp0_cpos_defaults.h` 的编译默认值，且程序**不会写出**该文件。
 
@@ -108,13 +112,15 @@ typedef struct cp0_cpos_power_gpio {
 
 const char *cp0_cpos_keyboard_device(void);
 const char *cp0_cpos_keyboard_map(void);
+size_t cp0_cpos_keyboard_device_candidate_count(void);
+const char *cp0_cpos_keyboard_device_candidate_at(size_t index);
 const char *cp0_cpos_framebuffer_device(void);   /* 有序候选解析后的最终路径 */
 size_t cp0_cpos_backlight_device_count(void);
 const char *cp0_cpos_backlight_device_at(size_t index);
 int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 ```
 
-- `input.keyboard_device` / `input.keyboard_map`：键盘 evdev 节点（支持逗号候选）与 keymap 路径；键盘缺省候选为旧板 I2C `/dev/input/by-path/platform-3f804000.i2c-event` 优先、CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` 次之（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`，`\n` 分隔，首个存在者生效，均缺失时取第一候选）；keymap 缺省为 `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`。
+- `input.keyboard_device` / `input.keyboard_map`：键盘 evdev 节点（支持逗号候选）与 keymap 路径。候选来自 `cpos.conf` 的 `input.keyboard_device`（逗号分隔）或编译默认 `CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`（`\n` 分隔），旧板 I2C `/dev/input/by-path/platform-3f804000.i2c-event` 优先、CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` 次之。运行时键盘解析器（`cp0_keyboard_device.{c,h}`）通过 `cp0_cpos_keyboard_device_candidate_count()` / `cp0_cpos_keyboard_device_candidate_at()` 读取这份候选列表，并使用 `APPLAUNCH_LINUX_KEYBOARD_DEVICE` > `LV_LINUX_KEYBOARD_DEVICE` 的显式覆盖；节点晚出现时每 2 s 重试，被 libinput 拒绝的候选会回退到下一个候选。`cp0_cpos_keyboard_device()` 是配置层的静态快照 getter（首个存在候选，均不存在取第一候选），不承担运行时重试；`commount.c` 只导出显式环境变量覆盖，`cp0_lvgl_keyboard.c`、`cp0_external_app_runner.cpp` 和 `cp0_file_path("keyboard_device")` 都实时调用运行时解析器。keymap 缺省为 `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`。
 - `framebuffer.device`：显式 framebuffer 路径，也可写逗号候选（首个存在者生效）；缺省按原自动探测顺序：`/dev/fb_lcd`（第一候选）→ `/proc/fb` 中含 `st7789`（如 `fb_st7789v`）的 `/dev/fb<N>` → `/dev/fb0`（剩余默认候选），均不存在时取 `/dev/fb_lcd`。默认候选列表 `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`、`/proc/fb` 路径与面板 token 宏在 `include/cp0_cpos_defaults.h`；`/proc/fb` 探测由 resolver 完成（`parse_proc_fb_panel_device()`/`find_proc_fb_panel_device()`），显式配置或环境变量会短路该探测。该值同时用于面板 blank、截图与 RPC 截帧。
 - `backlight.device` / `backlight.devices`：单路径或逗号分隔候选，`backlight.devices` 优先；缺省候选顺序为旧板 `/sys/class/backlight/backlight` 在前、CardputerQ 新 SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` 在后；首个存在者生效（仅一个节点存在时行为与顺序无关）。
 - `power.ext5v.*` / `power.grove5v.*`：`chip`（`/dev/gpiochipN` 或芯片 name/label，如 `m5io-hub-gpio`）、`line`（数字偏移或 line 名，如 `HAT_EN`）、`active_low`（`0`/`1`/`true`/`false`）、`led`（LED brightness sysfs 路径，留空禁用 LED 路径）；缺省按 `/proc/cardputerzero_hw_id`（旧板）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ）→ 旧 `gpiochip0` fallback 自动选择。
@@ -134,6 +140,22 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 - C++ 扩展（`#ifdef __cplusplus`）：`cp0_cpos_kv_set_any(key, any)` 可存入任意可拷贝的 C++ 类型，`cp0_cpos_kv_get_any(key, any&)` 取回 `any`，`cp0_cpos_kv_get_value<T>(key, out)` 按精确类型取回；这类 key 的 `cp0_cpos_kv_type()` 返回 `CP0_CPOS_KV_TYPE_OTHER`，标量 getter 会忽略它们，`set_any` 拒绝空 `any`。
 - 删：`cp0_cpos_kv_remove(key)` 返回 1/0，`cp0_cpos_kv_clear()` 清空。
 - 全部接口内部加锁，支持多线程并发调用；`get_*` 返回副本/写入调用方缓冲，不暴露内部指针。
+
+### 键盘输入
+
+`include/keyboard_input.h` 提供暂停、恢复和页面接管时共用的键盘队列接口：
+
+```c
+void cp0_keyboard_set_external_handover(bool active);
+void cp0_keyboard_resume_from_handover(void);
+bool cp0_keyboard_take_discarded_shift(void);
+void cp0_keyboard_discard_pending_events(void);
+```
+
+- `cp0_keyboard_set_external_handover(true)` 在页面交给外部程序时调用：复位 ESC 看门狗状态，并抑制接管期间及接管前已按住 ESC 的重复/松开事件继续更新它；调用 `false` 后如果 runner 还没恢复 `LVGL_RUN_FLAGE=1`，恢复瞬间窗口内的按键仍被抑制，恢复后新按下的 ESC 仍照常更新。显式启动外部应用时保持 `false`，自动化注入的 ESC 状态继续生效。
+- `cp0_keyboard_resume_from_handover()` 在 runner 恢复 `LVGL_RUN_FLAGE=1` 后调用，结束接管后的恢复抑制窗口，使恢复后即使先启动显式外部应用且没有新按键到达，自动化注入的 ESC 状态也能更新。若未调用，恢复窗口内下一次在 `LVGL_RUN_FLAGE=1` 时推入的按键也会结束该窗口。
+- `cp0_keyboard_take_discarded_shift()` 读取并清除“暂停或清队列时丢弃了 Shift 按下/松开”的标志；返回 `true` 时调用方应清除终端的粘滞 Shift 状态。
+- `cp0_keyboard_discard_pending_events()` 丢弃平台窗口层排队的键盘/文本/鼠标事件但保留窗口关闭/退出事件；设备端和 SDL 后端同时清除 LVGL 键盘和指针输入设备的按下/活动对象状态，并向被按下的对象发送 `LV_EVENT_INDEV_RESET`；SDL 后端还清除 SDL 鼠标驱动的按下状态，避免恢复后的第一次按键被当成持续按住或鼠标卡在按下状态。
 
 ### 网络和 Wi-Fi
 
@@ -167,6 +189,8 @@ int cp0_process_capture_argv(const char *const *argv, char *out, int out_size);
 ```
 
 `keep_root` 和 `background` 使用 0/1。`grace_ms` 最大 300000，`DelayMs` 信号参数也有同样上限。`cp0_process_run_sudo` 已 deprecated，必须改用异步 sudo 接口。外部应用执行前应使用 `cp0_desktop_exec_is_safe` 检查。
+
+`cp0_process_check_lock(path, holder_pid)`（以及进程信号 `CheckLock path`）用于探测锁文件是否被 POSIX 记录锁或 BSD `flock`（APPLaunch 页面 UI 锁协议）持有。返回/回调 code：`0` 未锁；`>0` 已锁——能发现持有者时 `holder_pid`/回调 data 为持有者 PID，否则 `holder_pid` 为 `0` 且 code 为 `1`（已知 PID 时仍按历史 `F_GETLK` 行为返回 PID 作为 code）；`-1` 错误（path 为 null/空、open/fstat/探测失败、非常规文件、探测不支持）；C 包装 `cp0_process_check_lock(path, NULL)` 允许只探测并丢弃 PID（返回 code 不变），只有 `cp0_lock_probe::probe_lock` / `cp0_process_lifecycle::check_lock` 对 null `holder_pid` 返回 `-1`。`cp0_process_lifecycle::check_lock` 委托 `cp0_lock_probe::probe_lock`：以 `O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW` 打开（EACCES/EROFS 时回退 `O_RDONLY`，并带 `O_NONBLOCK`；仅接受常规文件），先用 `F_GETLK` 检查 POSIX 记录锁，再短暂取放 `LOCK_EX` 探测 `flock`，持有者 PID 通过 `F_GETLK` 或 Linux `/proc/locks` 尽力获取（macOS 可探测 `flock`，但没有 `/proc/locks`，PID 报 `0`）。关闭探测 fd 可能释放调用者自己在该文件上的 POSIX 记录锁；`CheckLock` 只是诊断探测，不是所有权原语，`cp0_lvgl` 仍不实现 UI 锁。SDL 后端委托同一探测；原生 Windows SDL2 SCons 配置会编译 probe/lifecycle 并由 SDL HAL 委托，因此返回 `-1`；只有 CMake 模拟器的 Win32 HAL stub（`cp0_hal_stubs_win32.c`）和 Web HAL stub（`cp0_hal_stubs_web.c`）返回 `0`（未锁）。
 
 ### sudo
 
@@ -309,7 +333,7 @@ int cp0_time_ntp_set(int enable);
 
 ### 进程：`cp0_signal_process_api(args, cb)`
 
-命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。
+命令和参数：`ExecBlocking executable keep_root`、`Spawn executable keep_root`、`Stop pid`、`CheckLock path`、`Kill pid grace_ms`、`RunArgv background argv...`、`RunSudo password argv...`（旧接口，禁止新增使用）、`CaptureArgv argv...`、`AdbStatus`、`DesktopExecIsSafe executable`、`Shutdown`、`Reboot`、`DelayMs milliseconds`。`Spawn` data 为 PID；`CaptureArgv` data 为 stdout；`AdbStatus` data 为 `adbd=active|inactive` 和 `enabled=enabled|disabled` 两行。`CheckLock path` 的回调 code 为 `0` 未锁、`>0` 已锁（能发现时为持有者 PID，否则为 `1`）、`-1` 错误；data 为持有者 PID 的十进制文本（未知为 `0`）；它同时检测 POSIX 记录锁与 BSD `flock`。
 
 ### OS 信息和时间：`cp0_signal_osinfo_api` / `cp0_signal_timedate_api`
 

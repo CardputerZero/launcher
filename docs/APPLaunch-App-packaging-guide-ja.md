@@ -68,7 +68,7 @@ APPLaunch は XDG Desktop Entry に似た形式の `.desktop` ファイルで Ap
 - `Terminal=false`（デフォルト）：APPLaunch は `fork` + `execlp` で外部プログラムを直接起動します。
   プログラム実行中、ランチャーの更新は一時停止します。プログラム終了後は自動的にメイン画面へ戻ります。
   Home キーを 5 秒間長押しすると `SIGINT` を送信し、さらに 3 秒待っても終了しない場合は `SIGKILL` を送信します。
-  外部プログラムの実行中は APPLaunch が自分のページ UI ロックを解放し、終了後に取り戻します。`cp0_lvgl` を使うプログラムはこのロックに触れません。`cp0_lvgl` を通らず framebuffer に直接書き込む外部プログラムは、`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` の `flock(LOCK_EX)` を自分で保持する必要があります。
+  外部プログラムの実行中は APPLaunch が自分のページ UI ロックを解放し、終了後に取り戻します。`cp0_lvgl` を使うプログラムはこのロックに触れません。`cp0_lvgl` を通らず framebuffer に直接書き込む外部プログラムは、`ui_lock.py path` が返すロックファイルの `flock(LOCK_EX)` を自分で保持する必要があります。デバイスの既定パスは `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock` で、旧 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` は使いません。`python3 /usr/share/APPLaunch/bin/ui_lock.py run -- <コマンド>` の利用を推奨します。旧 `/tmp` パスを書き続ける外部プログラムはランチャーに引き継ぎを検出されず、両方が同時に画面へ描画してしまいます。`ui_lock.py path` または `--lock` でパスを合わせてください。
 - `Terminal=true`：APPLaunch は内蔵ターミナル画面（UISTPage）でコマンドを実行し、
   キーボード入力と出力表示に対応します。
 - `Sysplause=true`（デフォルト。`Terminal=true` の場合のみ有効）：コマンド終了後に

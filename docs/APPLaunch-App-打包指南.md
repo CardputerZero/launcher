@@ -68,7 +68,7 @@ APPLaunch 使用类 XDG Desktop Entry 格式的 `.desktop` 文件来描述一个
 - `Terminal=false`（默认）：APPLaunch 通过 `fork` + `execlp` 直接启动外部程序，
   程序运行期间启动器暂停刷新；程序退出后自动返回主界面。
   长按 Home 键 5 秒可发送 `SIGINT`，再等待 3 秒未退出则发送 `SIGKILL`。
-  外部程序运行期间 APPLaunch 会释放自己的页面 UI 锁，退出后再取回；使用 `cp0_lvgl` 的程序不使用也不接触这个锁。不经过 `cp0_lvgl`、直接写 framebuffer 的外部程序必须自己按 `flock` 协议持有 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`。
+  外部程序运行期间 APPLaunch 会释放自己的页面 UI 锁，退出后再取回；使用 `cp0_lvgl` 的程序不使用也不接触这个锁。不经过 `cp0_lvgl`、直接写 framebuffer 的外部程序必须自己按 `flock` 协议持有 `ui_lock.py path` 解析出的锁文件。设备空闲时默认路径是 `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock`，不再使用旧的 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`；推荐直接用 `python3 /usr/share/APPLaunch/bin/ui_lock.py run -- <命令>`。从旧版本迁移的外部程序仍写旧 `/tmp` 路径时，启动器检测不到接管，会和外部程序同时画屏，请改用 `ui_lock.py path` 或 `--lock` 指定路径。
 - `Terminal=true`：APPLaunch 在内置终端界面（UISTPage）中运行命令，
   支持键盘输入/输出显示。
 - `Sysplause=true`（默认，仅在 `Terminal=true` 时生效）：命令结束后显示

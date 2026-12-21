@@ -205,6 +205,7 @@ file(GLOB CP0_LVGL_SDL_SRCS CONFIGURE_DEPENDS
     ${CP0_LVGL_COMMON_SRCS}
     ${CP0_LVGL}/src/cp0/cp0_camera_viewport.cpp
     ${CP0_LVGL}/src/cp0/cp0_desktop_exec_policy.cpp
+    ${CP0_LVGL}/src/cp0/cp0_lock_probe.cpp
     ${CP0_LVGL}/src/cp0/cp0_process_commands.cpp
     ${CP0_LVGL}/src/cp0/cp0_process_lifecycle.cpp
     ${CP0_LVGL}/src/sdl/*.c

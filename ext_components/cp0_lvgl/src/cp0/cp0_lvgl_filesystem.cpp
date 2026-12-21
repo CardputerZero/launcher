@@ -13,6 +13,7 @@
 #include "../cp0_cpos_config.h"
 #include "../cp0_init_once.hpp"
 #include "../cp0_integer_codec.hpp"
+#include "cp0_keyboard_device.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -180,15 +181,11 @@ private:
             const char *home = std::getenv("HOME");
             return home && home[0] ? home : "/tmp";
         }
-        if (file == "keyboard_device") {
-            const char *configured = cp0_cpos_keyboard_device();
-            return configured ? std::string(configured) : std::string();
-        }
+        if (file == "keyboard_device") return cp0_keyboard_device_resolve_or_fallback();
         if (file == "keyboard_map") {
             const char *configured = cp0_cpos_keyboard_map();
             return configured ? std::string(configured) : std::string();
         }
-
         const cp0::filesystem::ResourceKind kind = cp0::filesystem::classify_resource(file);
         if (kind != cp0::filesystem::ResourceKind::none &&
             cp0::filesystem::has_parent_component(file))
@@ -318,8 +315,13 @@ std::string cp0_file_path(std::string file)
 extern "C" const char *cp0_file_path_c(const char *file)
 {
     return cp0::invoke_c_api_or("", [file] {
-        static thread_local std::unordered_map<std::string, std::string> paths;
         std::string key = file ? std::string(file) : std::string();
+        if (key == "keyboard_device") {
+            static thread_local std::string keyboard_device_path;
+            keyboard_device_path = cp0_file_path(key);
+            return keyboard_device_path.c_str();
+        }
+        static thread_local std::unordered_map<std::string, std::string> paths;
         auto it = paths.find(key);
         if (it == paths.end()) it = paths.emplace(key, cp0_file_path(key)).first;
         return it->second.c_str();

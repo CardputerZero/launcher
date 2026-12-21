@@ -68,6 +68,50 @@ int main()
             assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
     }
 
+    {
+        const char *old_app = std::getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
+        const std::string saved_app = old_app ? old_app : "";
+        const char *old_lv = std::getenv("LV_LINUX_KEYBOARD_DEVICE");
+        const std::string saved_lv = old_lv ? old_lv : "";
+        cp0_esc_state_reset();
+        g_hint_ns.store(0);
+        g_hint_count.store(0);
+        int lv_keys[2];
+        assert(pipe2(lv_keys, O_CLOEXEC) == 0);
+        const std::string lv_path = "/proc/self/fd/" + std::to_string(lv_keys[0]);
+        assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+        assert(setenv("LV_LINUX_KEYBOARD_DEVICE", lv_path.c_str(), 1) == 0);
+        assert(cp0_external_app_runner::run("exit 19", true) == 19);
+        int marker_lv[2];
+        assert(pipe(marker_lv) == 0);
+        const std::string short_lv = "printf R > /proc/self/fd/" +
+            std::to_string(marker_lv[1]) + "; exec sleep 2";
+        std::thread press_lv([&] {
+            char byte_lv;
+            assert(read(marker_lv[0], &byte_lv, 1) == 1);
+            input_event esc{};
+            esc.type = EV_KEY;
+            esc.code = KEY_ESC;
+            esc.value = 1;
+            assert(write(lv_keys[1], &esc, sizeof(esc)) == sizeof(esc));
+        });
+        assert(cp0_external_app_runner::run(short_lv.c_str(), true) == 0);
+        press_lv.join();
+        assert(g_hint_count.load() >= 1);
+        close(marker_lv[0]);
+        close(marker_lv[1]);
+        close(lv_keys[0]);
+        close(lv_keys[1]);
+        if (old_app)
+            assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", saved_app.c_str(), 1) == 0);
+        else
+            assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+        if (old_lv)
+            assert(setenv("LV_LINUX_KEYBOARD_DEVICE", saved_lv.c_str(), 1) == 0);
+        else
+            assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
+    }
+
     // No keyboard events: both a direct exit and a later orphan exit must wake the runner.
     alarm(25);
     int keys[2];

@@ -332,22 +332,21 @@ assert pick_candidate.index("candidate_exists(inputs, candidate)") < pick_candid
 )
 
 keyboard = block_body(CONFIG_IMPL, "std::string resolve_keyboard_device(")
-assert '"input.keyboard_device"' in keyboard
-assert "cp0::cpos::split_list(configured->second)" in keyboard
-assert "pick_existing_candidate(candidates, inputs)" in keyboard
-# Environment values are returned verbatim (no candidate probing) and take
-# precedence over cpos.conf.
-assert "return inputs.lv_keyboard_device;" in keyboard
 assert "return inputs.applaunch_keyboard_device;" in keyboard
-assert keyboard.index("inputs.lv_keyboard_device") < keyboard.index(
-    "inputs.applaunch_keyboard_device"
-) < keyboard.index('"input.keyboard_device"') < keyboard.index(
-    "CP0_CPOS_DEFAULT_KEYBOARD_DEVICES"
+assert "return inputs.lv_keyboard_device;" in keyboard
+# APPLAUNCH_LINUX_KEYBOARD_DEVICE is the launcher-specific override and wins
+# over LV_LINUX_KEYBOARD_DEVICE, matching the runtime keyboard resolver.
+assert keyboard.index("inputs.applaunch_keyboard_device") < keyboard.index(
+    "inputs.lv_keyboard_device"
+) < keyboard.index("resolve_keyboard_candidates(values)")
+keyboard_candidates = block_body(
+    CONFIG_IMPL, "std::vector<std::string> resolve_keyboard_candidates("
 )
-assert "cp0::cpos::split_lines(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES)" in keyboard
-assert "split_list(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES)" not in keyboard
-assert "return pick_existing_candidate(candidates, inputs);" in keyboard
-assert not re.search(r"\bCP0_CPOS_DEFAULT_KEYBOARD_DEVICE\b", keyboard)
+assert '"input.keyboard_device"' in keyboard_candidates
+assert "cp0::cpos::split_list(configured->second)" in keyboard_candidates
+assert "cp0::cpos::split_lines(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES)" in keyboard_candidates
+assert "split_list(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES)" not in keyboard_candidates
+assert not re.search(r"\bCP0_CPOS_DEFAULT_KEYBOARD_DEVICE\b", keyboard_candidates)
 
 framebuffer = block_body(CONFIG_IMPL, "std::string resolve_framebuffer_device(")
 assert '"framebuffer.device"' in framebuffer
@@ -471,6 +470,8 @@ assert "bool m5io_hub_present = false;" in CONFIG_HPP
 for signature in (
     "const char *cp0_cpos_keyboard_device(void);",
     "const char *cp0_cpos_keyboard_map(void);",
+    "size_t cp0_cpos_keyboard_device_candidate_count(void);",
+    "const char *cp0_cpos_keyboard_device_candidate_at(size_t index);",
     "const char *cp0_cpos_framebuffer_device(void);",
     "size_t cp0_cpos_backlight_device_count(void);",
     "const char *cp0_cpos_backlight_device_at(size_t index);",
@@ -494,6 +495,8 @@ assert "} cp0_cpos_power_gpio_t;" in CONFIG_HEADER
 for symbol in (
     "cp0_cpos_keyboard_device",
     "cp0_cpos_keyboard_map",
+    "cp0_cpos_keyboard_device_candidate_count",
+    "cp0_cpos_keyboard_device_candidate_at",
     "cp0_cpos_framebuffer_device",
     "cp0_cpos_backlight_device_count",
     "cp0_cpos_backlight_device_at",
@@ -550,6 +553,8 @@ assert not re.search(r"\breload\w*\s*\(", CONFIG_IMPL)
 for marker in (
     "const char *cp0_cpos_keyboard_device(",
     "const char *cp0_cpos_keyboard_map(",
+    "size_t cp0_cpos_keyboard_device_candidate_count(",
+    "const char *cp0_cpos_keyboard_device_candidate_at(",
     "const char *cp0_cpos_framebuffer_device(",
     "size_t cp0_cpos_backlight_device_count(",
     "const char *cp0_cpos_backlight_device_at(",
@@ -625,31 +630,46 @@ for source_name, source in (
     for removed in REMOVED_DEFAULT_MACROS:
         assert not re.search(rf"\b{removed}\b", source), f"{removed} used in {source_name}"
 
-# commount exports the resolved keyboard device/map for LVGL and children.
-assert '#include "cp0_cpos_config.h"' in COMMOUNT
-assert "cp0_cpos_keyboard_device()" in COMMOUNT
-assert "cp0_cpos_keyboard_map()" in COMMOUNT
+# commount exports only explicit keyboard overrides for LVGL and children;
+# auto-detected nodes (cpos.conf candidates or defaults) are resolved live by
+# cp0_keyboard_device / cp0_file_path. The keymap still goes through cpos.conf.
+assert '#include "cp0_cpos_config.h"' not in COMMOUNT
+assert "cp0_cpos_keyboard_device()" not in COMMOUNT
+assert 'cp0_file_path("keyboard_map")' in COMMOUNT
 assert 'setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE"' in COMMOUNT
 assert 'setenv("LV_LINUX_KEYBOARD_DEVICE"' in COMMOUNT
 assert 'setenv("APPLAUNCH_LINUX_KEYBOARD_MAP"' in COMMOUNT
-assert 'setenv("LV_LINUX_KEYBOARD_MAP"' in COMMOUNT
 
 # Keyboard and keymap.
-assert '#include "../cp0_cpos_config.h"' in KEYBOARD
+assert '#include "../cp0_cpos_config.h"' not in KEYBOARD
+assert '#include "cp0_keyboard_device.h"' in KEYBOARD
 assert '#include "../include/cp0_cpos_defaults.h"' not in KEYBOARD
-assert "cp0_cpos_keyboard_device()" in KEYBOARD
+assert "cp0_keyboard_device_resolve()" in KEYBOARD
+assert "cp0_keyboard_device_resolve_retry()" in KEYBOARD
+assert "cp0_cpos_keyboard_device()" not in KEYBOARD
 assert "CP0_CPOS_DEFAULT_KEYBOARD" not in KEYBOARD
 assert KEYBOARD_I2C not in KEYBOARD and KEYBOARD_SPI not in KEYBOARD
 assert 'cp0_file_path("keyboard_device")' not in KEYBOARD
 
-# External-app hand-off uses the exported env value when present, then falls
-# back to the cpos getter (no singular macro and no hardcoded board path).
+# External-app hand-off resolves the node through the runtime keyboard
+# resolver (explicit env override, else cpos.conf candidates, else defaults).
 EXTERNAL_RUNNER = (SRC / "cp0/cp0_external_app_runner.cpp").read_text()
-assert '#include "../cp0_cpos_config.h"' in EXTERNAL_RUNNER
-assert "APPLAUNCH_LINUX_KEYBOARD_DEVICE" in EXTERNAL_RUNNER
-assert "cp0_cpos_keyboard_device()" in EXTERNAL_RUNNER
+assert '#include "../cp0_cpos_config.h"' not in EXTERNAL_RUNNER
+assert '#include "cp0_keyboard_device.h"' in EXTERNAL_RUNNER
+assert "cp0_keyboard_device_resolve_or_fallback()" in EXTERNAL_RUNNER
+assert "cp0_cpos_keyboard_device()" not in EXTERNAL_RUNNER
 assert "CP0_CPOS_DEFAULT_KEYBOARD" not in EXTERNAL_RUNNER
 assert KEYBOARD_I2C not in EXTERNAL_RUNNER and KEYBOARD_SPI not in EXTERNAL_RUNNER
+
+# The runtime keyboard resolver consumes the cpos.conf candidate list and owns
+# late-probe retry and rejected-candidate fallback; the paths themselves still
+# live only in cp0_cpos_defaults.h (the resolver keeps a compiled fallback copy
+# mirroring the same two defaults for standalone tests).
+KEYBOARD_DEVICE = (SRC / "cp0/cp0_keyboard_device.c").read_text()
+assert '#include "../cp0_cpos_config.h"' in KEYBOARD_DEVICE
+assert "cp0_cpos_keyboard_device_candidate_count()" in KEYBOARD_DEVICE
+assert "cp0_cpos_keyboard_device_candidate_at(" in KEYBOARD_DEVICE
+assert "cp0_keyboard_device_reject_candidate" in KEYBOARD_DEVICE
 # The candidate paths live only in cp0_cpos_defaults.h; consumers use the
 # getters.
 assert KEYBOARD_I2C not in CONFIG_IMPL and KEYBOARD_SPI not in CONFIG_IMPL
@@ -678,7 +698,8 @@ assert "st7789" not in FREEBUFFER
 
 # cp0_file_path logical names share the same getters.
 assert '#include "../cp0_cpos_config.h"' in FILESYSTEM
-assert "cp0_cpos_keyboard_device()" in FILESYSTEM
+assert "cp0_keyboard_device_resolve_or_fallback()" in FILESYSTEM
+assert "cp0_cpos_keyboard_device()" not in FILESYSTEM
 assert "cp0_cpos_keyboard_map()" in FILESYSTEM
 assert '"/dev/input/by-path/platform-3f804000.i2c-event"' not in FILESYSTEM
 assert '"/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map"' not in FILESYSTEM

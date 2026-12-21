@@ -37,6 +37,15 @@ typedef struct cp0_cpos_power_gpio {
 const char *cp0_cpos_keyboard_device(void);
 const char *cp0_cpos_keyboard_map(void);
 
+/* Ordered keyboard evdev candidates from cpos.conf input.keyboard_device
+ * (comma separated) or the compiled default candidates when the key is unset.
+ * Environment overrides are NOT folded in here: the runtime keyboard resolver
+ * (cp0_keyboard_device) applies APPLAUNCH_LINUX_KEYBOARD_DEVICE >
+ * LV_LINUX_KEYBOARD_DEVICE precedence plus late-probe retry and
+ * rejected-candidate fallback. index out of range returns "". */
+size_t cp0_cpos_keyboard_device_candidate_count(void);
+const char *cp0_cpos_keyboard_device_candidate_at(size_t index);
+
 /* Resolved framebuffer device: environment override (verbatim), explicit
  * cpos.conf key, or the default auto-detection order: first candidate
  * (/dev/fb_lcd), then a /proc/fb entry carrying the panel token (/dev/fb<N>),

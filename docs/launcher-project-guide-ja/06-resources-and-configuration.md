@@ -88,7 +88,7 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 | Input | Output |
 | --- | --- |
 | `applications` | `/usr/share/APPLaunch/applications` |
-| `keyboard_device` | `/dev/input/by-path/platform-3f804000.i2c-event` |
+| `keyboard_device` | 空でない `APPLAUNCH_LINUX_KEYBOARD_DEVICE`、次に `LV_LINUX_KEYBOARD_DEVICE`。どちらも未設定なら、拒否されていない内蔵候補のうち存在する先頭（I2C `/dev/input/by-path/platform-3f804000.i2c-event`、次に SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`）。候補が存在しない場合は拒否されていない最初の候補（拒否された候補が無ければ従来の I2C パス） |
 | `keyboard_map` | `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map` |
 | `*.png` / `*.gif` / `*.jpg` / `*.jpeg` / `*.svg` | `share/images/<file>` |
 | `*.wav` / `*.mp3` / `*.ogg` | `/usr/share/APPLaunch/share/audio/<file>` |
@@ -97,9 +97,9 @@ constexpr const char *kAppRoot = "/usr/share/APPLaunch";
 
 現在のデバイス側画像ルールは `share/images/<file>` のような相対パスを返します。一方、音声とフォントは `/usr/share/APPLaunch/...` 配下の絶対パスを返します。ページコードでは既存の `img_path("xxx.png")` という慣例に従い、複数のルートディレクトリを混在させないでください。
 
-ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` では解決しません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）が定義します。`cp0_lvgl` は UI ロックを実装せず、`lock_file` 特殊パスも持ちません。
+ページ UI ロック（スクリーントークン）のパスは `cp0_file_path()` では解決しません。APPLaunch 自身の `projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}` が `launcher_ui_lock::default_lock_path()` で解決します（ベース名 `kDefaultLockFileName` = `M5CardputerZero-APPLaunch_fcntl.lock`）。解決順（C6）は `$XDG_RUNTIME_DIR/<name>`（絶対かつ書き込み可能なディレクトリ）→ `/run/user/<euid>/<name>`（書き込み可能時）→ 旧 `/tmp/<name>`（両方使えない場合のみ、一度だけ `[UI_LOCK]` 警告）。デバイスのユーザーサービスは `XDG_RUNTIME_DIR=/run/user/1000` で動くため、既定パスは `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock` です。`/tmp/...` は互換フォールバックにすぎません。`default_lock_path()` は呼び出しごとに環境を読み直し、`launcher_ui_lock::instance()` は初回のみ解決します。パスはユーザーごとに分かれるため、別ユーザーの書き込み側は `--lock /run/user/<uid>/<name>` を渡します。外部プログラム/スクリプトは `ui_lock.py`（チェックアウトでは `scripts/ui_lock.py`、デバイスの APPLaunch `.deb` では `/usr/share/APPLaunch/bin/ui_lock.py` に 0755；`path` で解決パスを表示、`status` で探査、`hold` で保持、`run -- <cmd>` で保持しながら実行し、SIGINT/SIGTERM/SIGHUP/SIGQUIT を子プロセスグループへ転送して最大 5 秒の猶予後に強制終了、子終了後にのみ解放して子ステータスまたは `128+signal` を返す）を使ってください。`ui_lock.py path`（デバイス: `python3 /usr/share/APPLaunch/bin/ui_lock.py path`）の出力はスクリプトでのロックファイル特定に使えます。`cp0_lvgl` は UI ロックを実装せず、`lock_file` 特殊パスも持ちません。
 
-`keyboard_device` は内蔵キーボードだけを指します。外付け USB / Bluetooth キーボードは既定で無効で、`external_keyboard`（Settings → Keyboard → External）を有効にした場合だけ udev で検出されます。
+`keyboard_device` は内蔵キーボードだけを指します。空でない `APPLAUNCH_LINUX_KEYBOARD_DEVICE` が `LV_LINUX_KEYBOARD_DEVICE` より優先され、どちらも未設定なら存在する候補の先頭（I2C 優先、SPI フォールバック）を選び、libinput がキーボードではないと判定した候補や追加できなかった候補はスキップします。候補がまだ無く拒否された候補も無い場合、`cp0_file_path("keyboard_device")` と外部アプリランナーは従来の I2C パスを返します。I2C が拒否された場合は拒否されていない最初の候補を返し、すべて拒否された場合は最初の候補を返します。外付け USB / Bluetooth キーボードは既定で無効で、`external_keyboard`（Settings → Keyboard → External）を有効にした場合だけ udev で検出されます。
 
 ### 3.2 SDL 実装 `sdl_lvgl_file.cpp`
 
@@ -109,7 +109,7 @@ SDL 実装は `ext_components/cp0_lvgl/src/sdl/sdl_lvgl_file.cpp` にありま�
 
 ```cpp
 if (file == "applications") return root_path + "/applications";
-if (file == "keyboard_device") return "/dev/input/by-path/platform-3f804000.i2c-event";
+if (file == "keyboard_device") return hal_path_keyboard_device() ? hal_path_keyboard_device() : "";
 if (file == "keyboard_map") return "/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map";
 ```
 
@@ -123,22 +123,29 @@ C インターフェースは `ext_components/cp0_lvgl/include/cp0_lvgl_app.h` �
 const char *cp0_file_path_c(const char *file);
 ```
 
-実装では `thread_local std::unordered_map<std::string, std::string>` キャッシュを使います。
+実装では通常のキーに `thread_local std::unordered_map<std::string, std::string>` キャッシュを使い、`keyboard_device` は呼び出しごとに再解決します。
 
 ```cpp
 extern "C" const char *cp0_file_path_c(const char *file)
 {
-    static thread_local std::unordered_map<std::string, std::string> paths;
-    std::string key = file ? std::string(file) : std::string();
-    auto it = paths.find(key);
-    if (it == paths.end()) {
-        it = paths.emplace(key, cp0_file_path(key)).first;
-    }
-    return it->second.c_str();
+    return cp0::invoke_c_api_or("", [file] {
+        std::string key = file ? std::string(file) : std::string();
+        if (key == "keyboard_device") {
+            static thread_local std::string keyboard_device_path;
+            keyboard_device_path = cp0_file_path(key);
+            return keyboard_device_path.c_str();
+        }
+        static thread_local std::unordered_map<std::string, std::string> paths;
+        auto it = paths.find(key);
+        if (it == paths.end()) {
+            it = paths.emplace(key, cp0_file_path(key)).first;
+        }
+        return it->second.c_str();
+    });
 }
 ```
 
-そのため、返される `const char *` は同じスレッド内では安定しており、LVGL の style API や image API に直接渡せます。スレッドをまたいでポインタを保存する場合は、代わりに `std::string` として保存してください。
+`keyboard_device` を除き、返される `const char *` は同じスレッド内では安定しており、LVGL の style API や image API に直接渡せます。`keyboard_device` は呼び出しごとにスレッドローカル文字列を最新の解決結果で書き換えるため、返却ポインタは同じスレッドで次に検索するまで有効です。保持する必要がある場合はすぐに `std::string` へコピーしてください。スレッドをまたいでポインタを保存する場合も `std::string` として保存してください。
 
 ## 4. 画像、音声、フォントの使用例
 

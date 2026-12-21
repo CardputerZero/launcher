@@ -12,6 +12,7 @@
 #include "input_keys.h"
 #include "keyboard_input.h"
 #include "lvgl/lvgl.h"
+#include "lvgl/src/indev/lv_indev_private.h"
 #include "../../../../SDK/components/utilities/include/sample_log.h"
 
 #include <stdio.h>
@@ -143,6 +144,48 @@ void cp0_keyboard_dispatch_pending(void)
     lv_indev_t *indev = keypad_lifecycle.handle;
     if (indev && cp0_keyboard_queue_has_data())
         lv_indev_read(indev);
+}
+
+void cp0_keyboard_reset_lvgl_input_state(void)
+{
+    lv_indev_t *indev = keypad_lifecycle.handle;
+    if (indev) {
+        lv_indev_reset(indev, NULL);
+        if (indev->group) {
+            lv_obj_t *focused = lv_group_get_focused(indev->group);
+            if (focused) lv_obj_send_event(focused, LV_EVENT_INDEV_RESET, indev);
+        }
+        indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
+        indev->keypad.last_key = 0;
+        indev->state = LV_INDEV_STATE_RELEASED;
+        indev->pr_timestamp = 0;
+        indev->long_pr_sent = 0;
+        indev->wait_until_release = 0;
+    }
+    for (lv_indev_t *it = lv_indev_get_next(NULL); it != NULL;
+         it = lv_indev_get_next(it)) {
+        if (lv_indev_get_type(it) != LV_INDEV_TYPE_POINTER) continue;
+        lv_indev_reset(it, NULL);
+        if (it->scroll_throw_anim) {
+            lv_anim_delete(it, NULL);
+            it->scroll_throw_anim = NULL;
+        }
+        it->state = LV_INDEV_STATE_RELEASED;
+        it->prev_state = LV_INDEV_STATE_RELEASED;
+        it->pr_timestamp = 0;
+        it->longpr_rep_timestamp = 0;
+        it->long_pr_sent = 0;
+        it->wait_until_release = 0;
+        it->pointer.pressed = 0;
+        it->pointer.press_moved = 0;
+        it->pointer.act_obj = NULL;
+        it->pointer.scroll_obj = NULL;
+    }
+}
+
+void cp0_keyboard_discard_pending_events(void)
+{
+    cp0_keyboard_reset_lvgl_input_state();
 }
 
 void cp0_keyboard_create_lvgl_input_devices(void)

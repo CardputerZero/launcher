@@ -27,6 +27,12 @@ struct PowerGpioConfig {
 
 struct ResolvedConfig {
     std::string keyboard_device;
+    /* Ordered keyboard evdev candidates: cpos.conf input.keyboard_device
+     * (comma separated) when set, otherwise the compiled default candidates
+     * (newline separated). Exposed for the runtime keyboard resolver, which
+     * applies environment overrides, late-probe retry and rejected-candidate
+     * fallback on top of this list. */
+    std::vector<std::string> keyboard_device_candidates;
     std::string keyboard_map;
     /* Resolved device: environment override, explicit key, or default
      * auto-detection (first candidate -> /proc/fb panel -> remaining). */

@@ -46,6 +46,15 @@ bool STKeyEncoder::should_forward_event(uint32_t evdev_key, int key_state)
     return true;
 }
 
+bool STKeyEncoder::next_shift_state(bool shift_down, bool shift_discarded,
+                                    uint32_t evdev_key, int key_state)
+{
+    if (shift_discarded) shift_down = false;
+    if (evdev_key == KEY_LEFTSHIFT || evdev_key == KEY_RIGHTSHIFT)
+        return key_state != KBD_KEY_RELEASED;
+    return shift_down;
+}
+
 int STKeyEncoder::scrollback_direction(uint32_t evdev_key, uint32_t modifiers,
                                        bool shift_down)
 {

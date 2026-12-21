@@ -18,13 +18,16 @@ init_plan_object="${TMPDIR:-/tmp}/cp0_lvgl_test_init_plan.$$"
 esc_state_object="${TMPDIR:-/tmp}/cp0_esc_state.$$.$$.o"
 keymap_object="${TMPDIR:-/tmp}/cp0_keyboard_keymap.$$.o"
 keymap_test_object="${TMPDIR:-/tmp}/cp0_keyboard_keymap_test.$$.o"
+keyboard_device_object="${TMPDIR:-/tmp}/cp0_keyboard_device.$$.$$.o"
 gc_sections_flag="-Wl,--gc-sections"
 if [ "$(uname -s)" = "Darwin" ]; then
     gc_sections_flag="-Wl,-dead_strip"
 fi
-trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keymap_object" "$keymap_test_object"' EXIT HUP INT TERM
+trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keymap_object" "$keymap_test_object" "$keyboard_device_object"' EXIT HUP INT TERM
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$root/include" \
     -c "$root/src/cp0_esc_state.c" -o "$esc_state_object"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$root/src/cp0" \
+    -c "$root/src/cp0/cp0_keyboard_device.c" -o "$keyboard_device_object"
 
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src" "$root/tests/test_c_api_boundary.cpp" -o "$binary"
@@ -203,6 +206,14 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keymap_object" "
     "$root/tests/test_process_api_contract.cpp" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -ffunction-sections -fdata-sections "$gc_sections_flag" \
+    -I"$root/include" -I"$root/src/cp0" \
+    "$root/src/cp0/cp0_lock_probe.cpp" \
+    "$root/src/cp0/cp0_process_lifecycle.cpp" \
+    "$root/tests/test_process_check_lock.cpp" -o "$binary"
+"$binary"
+
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src/cp0" \
     "$root/src/cp0/cp0_network_policy.cpp" \
@@ -262,7 +273,7 @@ fi
 
 if [ "$(uname -s)" = Linux ]; then
     "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
-        -I"$root/include" -I"$root/src" "$esc_state_object" \
+        -I"$root/include" -I"$root/src" "$esc_state_object" "$keyboard_device_object" \
         "$root/src/cp0_cpos_config.cpp" \
         "$root/src/cp0/cp0_external_app_runner.cpp" \
         "$root/tests/test_device_external_app_runner.cpp" -o "$binary"
@@ -512,6 +523,63 @@ if [ "$(uname -s)" = "Linux" ]; then
         -I"$root/include" -I"$root/src" -I"$root/src/cp0" \
         "$root/src/cp0_cpos_config.cpp" "$keymap_object" \
         "$keymap_test_object" -lxkbcommon -o "$binary"
+    "$binary"
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+        -Wno-dangling-else -Wno-sign-compare \
+        -I"$root/tests/stubs" -I"$root/include" -I"$root/src" -I"$root/src/cp0" \
+        "$root/tests/test_keyboard_worker_recovery.c" \
+        "$root/src/cp0_keyboard_text.c" \
+        "$root/src/cp0_esc_state.c" \
+        "$root/src/cp0_keyboard_queue.c" \
+        "$root/src/cp0/cp0_keyboard_keymap.c" \
+        -Wl,--wrap=stat -lxkbcommon -pthread -o "$binary"
+    for scenario in first_fail removed_reuse clear_rejected fallback_spi \
+        missing_probe missing_udev external_hotplug explicit_passive \
+        explicit_same_poll spi_marker explicit_replug_input \
+        explicit_missing_hijack explicit_missing_builtin \
+        explicit_missing_tracked probe_add_fail_fallback spi_udev_only \
+        spi_scan_only explicit_custom_replug custom_bypath_late \
+        custom_bypath_replug invalid_node_path not_keyboard_fallback \
+        init_input_env builtin_retry_log_once \
+        explicit_removed_missing explicit_missing_i2c retry_log_cycle \
+        retry_log_cycle_udev open_error_reason udev_fail_late \
+        rejected_rescan not_keyboard_spi_nolink non_evdev_char_path \
+        scan_fail_fallback monitor_reject_skip udev_not_keyboard_log \
+        udev_probe_fail_log_once scan_clear_identity monitor_clear_identity \
+        probe_clear_identity udev_only_retry_after_fail \
+        udev_only_not_keyboard_retry scan_not_keyboard_reject; do
+        "$binary" "$scenario" >/dev/null
+    done
+
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L \
+        -I"$root/tests/stubs" -I"$root/include" -I"$root/src" \
+        "$root/tests/test_keyboard_env.c" \
+        "$root/src/commount.c" -o "$binary"
+    "$binary"
+fi
+
+keyboard_access_wrap=""
+if [ "$(uname -s)" = "Linux" ]; then
+    keyboard_access_wrap="-Wl,--wrap=access"
+fi
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror \
+    -I"$root/src/cp0" $keyboard_access_wrap \
+    "$keyboard_device_object" \
+    "$root/tests/test_keyboard_device_defaults.c" -o "$binary"
+"$binary"
+
+if [ "$(uname -s)" = "Linux" ]; then
+    "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
+        -I"$root/include" -I"$root/src" \
+        -I"$root/../../SDK/github_source/eventpp/include" \
+        "$root/src/cp0/cp0_lvgl_filesystem.cpp" \
+        "$root/src/cp0_filesystem_api.cpp" \
+        "$root/src/cp0_posix_filesystem.cpp" \
+        "$root/src/cp0_resource_path_policy.cpp" \
+        "$keyboard_device_object" \
+        $keyboard_access_wrap \
+        "$root/tests/test_device_filesystem_keyboard_path.cpp" -o "$binary"
     "$binary"
 fi
 

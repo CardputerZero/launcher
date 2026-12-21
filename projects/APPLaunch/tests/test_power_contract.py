@@ -35,6 +35,7 @@ BACKLIGHT_SYSFS = (PLATFORM / "src/cp0/cp0_backlight_sysfs.hpp").read_text()
 CPOS_DEFAULTS = (PLATFORM / "include/cp0_cpos_defaults.h").read_text()
 APP_HEADER = (PLATFORM / "include/cp0_lvgl_app.h").read_text()
 PACKAGER = (ROOT / "../../scripts/debian_packager.py").read_text()
+CONTROLS = (ROOT / "main/ui/launcher_media_controls.cpp").read_text()
 
 # The pause flag crosses layers as a plain C symbol, same pattern as
 # LVGL_RUN_FLAGE: set from the launcher, read from the top bar and the
@@ -197,7 +198,7 @@ if "invoke_before_sleep(options.before_sleep);" in RUNNER:
     assert "invoke_before_sleep(options.before_sleep);" in idle_body
 else:
     assert "screen.release();" in idle_body
-assert "force_full_refresh = true;" in idle_body
+assert "pending_full_repaint = true;" in idle_body
 assert "continue;" in idle_body
 no_timer_body, no_timer_end = branch_body(RUNNER, "if (milliseconds == LV_NO_TIMER_READY)")
 assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", no_timer_body)
@@ -217,7 +218,11 @@ else:
         RUNNER, "if (options.wake_on_keyboard_input) {\n                        keyboard_pending.store(false,"
     )
 assert re.search(r"\bwait_for_lvgl\(\s*\)\s*;", paused_body)
-assert not re.search(r"\bwait_for_lvgl\([^)]", paused_body)
+assert re.search(
+    r"if\s*\(\s*retry_ms\s*>\s*0\s*\)\s*wait_for_lvgl\(\s*retry_ms\s*\)\s*;\s*"
+    r"else\s*wait_for_lvgl\(\s*\)\s*;",
+    paused_body,
+)
 paused_else = re.match(r"\s*else\s*\{", pause_scope[paused_end + 1 :])
 assert paused_else
 paused_else_open = paused_end + 1 + paused_else.end() - 1
@@ -237,3 +242,32 @@ assert "scaling_governor" in PACKAGER
 assert "0664 root gpio" in PACKAGER
 assert "systemd-tmpfiles --create" in PACKAGER
 assert "TMPFILES_PATH = PurePosixPath(\"usr/lib/tmpfiles.d\")" in PACKAGER
+
+# Re-suspending an already suspended status LED must still write the hardware
+# nodes off; hand-over recovery relies on this idempotent behavior.
+_suspend_start = SETTINGS_DEVICE.index('extern "C" int cp0_status_led_suspend(void)')
+_suspend_open = SETTINGS_DEVICE.index("{", _suspend_start)
+_suspend_body, _ = brace_body(SETTINGS_DEVICE, _suspend_open)
+_suspend_write_none = _suspend_body.index('write_text_node(trigger_path.c_str(), "none")')
+assert "return 0" not in _suspend_body[:_suspend_write_none]
+_suspend_was_suspended = _suspend_body.index(
+    "const bool was_suspended = g_status_led_suspended;"
+)
+assert _suspend_was_suspended < _suspend_body.index("if (!was_suspended)")
+assert _suspend_body.index("if (!was_suspended)") < _suspend_write_none
+assert _suspend_body.index('write_text_node(brightness_path.c_str(), "0")') > _suspend_write_none
+assert _suspend_body.index("g_status_led_suspended = true;") > _suspend_write_none
+
+# A failed raw backlight restore during hand-over recovery must remain visible
+# in the log instead of being silently ignored.
+_restore_start = CONTROLS.index("void restore_backlight_raw(int raw)")
+_restore_open = CONTROLS.index("{", _restore_start)
+_restore_body, _ = brace_body(CONTROLS, _restore_open)
+_restore_write = _restore_body.index("const int written = write_backlight_raw(raw);")
+_restore_fail = _restore_body.index("if (written < 0)")
+assert _restore_write < _restore_fail
+assert re.search(
+    r'if\s*\(\s*written\s*<\s*0\s*\)\s*'
+    r'SLOGW\(\s*"\[POWER\] failed to restore raw backlight %d"\s*,\s*raw\s*\)\s*;',
+    _restore_body,
+)

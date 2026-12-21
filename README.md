@@ -343,8 +343,9 @@ Run on the device (using Framebuffer):
 export LV_LINUX_FBDEV_DEVICE=/dev/fb0
 ./dist/M5CardputerZero-APPLaunch
 
-# Specify the built-in keyboard device; external USB/Bluetooth keyboards stay off until Settings -> Keyboard -> External is enabled
-export LV_LINUX_KEYBOARD_DEVICE=/dev/input/by-path/platform-3f804000.i2c-event
+# The built-in keyboard defaults to the first existing I2C then SPI node; set
+# APPLAUNCH_LINUX_KEYBOARD_DEVICE or LV_LINUX_KEYBOARD_DEVICE only to override it.
+# External USB/Bluetooth keyboards stay off until Settings -> Keyboard -> External is enabled.
 ./dist/M5CardputerZero-APPLaunch
 ```
 

@@ -79,21 +79,26 @@ std::string pick_existing_candidate(const std::vector<std::string> &candidates,
     return candidates.front();
 }
 
+std::vector<std::string> resolve_keyboard_candidates(const cp0::cpos::KeyValues &values)
+{
+    const auto configured = values.find("input.keyboard_device");
+    if (configured != values.end() && !configured->second.empty()) {
+        const std::vector<std::string> candidates = cp0::cpos::split_list(configured->second);
+        if (!candidates.empty()) return candidates;
+    }
+    return cp0::cpos::split_lines(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES);
+}
+
 std::string resolve_keyboard_device(const cp0::cpos::KeyValues &values,
                                     const cp0::cpos::ResolveInputs &inputs)
 {
     /* Environment overrides always win, even when cpos.conf names a device;
-     * they are used verbatim (no candidate probing). */
-    if (!inputs.lv_keyboard_device.empty()) return inputs.lv_keyboard_device;
+     * they are used verbatim (no candidate probing). APPLAUNCH_* is the
+     * launcher-specific override and wins over the generic LVGL variable,
+     * matching the runtime keyboard resolver (cp0_keyboard_device). */
     if (!inputs.applaunch_keyboard_device.empty()) return inputs.applaunch_keyboard_device;
-    const auto configured = values.find("input.keyboard_device");
-    if (configured != values.end() && !configured->second.empty()) {
-        const std::vector<std::string> candidates = cp0::cpos::split_list(configured->second);
-        if (!candidates.empty()) return pick_existing_candidate(candidates, inputs);
-    }
-    const std::vector<std::string> candidates =
-        cp0::cpos::split_lines(CP0_CPOS_DEFAULT_KEYBOARD_DEVICES);
-    return pick_existing_candidate(candidates, inputs);
+    if (!inputs.lv_keyboard_device.empty()) return inputs.lv_keyboard_device;
+    return pick_existing_candidate(resolve_keyboard_candidates(values), inputs);
 }
 
 std::string resolve_framebuffer_device(const cp0::cpos::KeyValues &values,
@@ -307,6 +312,7 @@ std::string find_proc_fb_panel_device()
 ResolvedConfig resolve_config(const KeyValues &values, const ResolveInputs &inputs)
 {
     ResolvedConfig resolved;
+    resolved.keyboard_device_candidates = resolve_keyboard_candidates(values);
     resolved.keyboard_device = resolve_keyboard_device(values, inputs);
     resolved.keyboard_map = pick_value(values, "input.keyboard_map",
                                        inputs.lv_keyboard_map,
@@ -396,6 +402,17 @@ extern "C" const char *cp0_cpos_keyboard_device(void)
 extern "C" const char *cp0_cpos_keyboard_map(void)
 {
     return effective_config().keyboard_map.c_str();
+}
+
+extern "C" size_t cp0_cpos_keyboard_device_candidate_count(void)
+{
+    return effective_config().keyboard_device_candidates.size();
+}
+
+extern "C" const char *cp0_cpos_keyboard_device_candidate_at(size_t index)
+{
+    const auto &candidates = effective_config().keyboard_device_candidates;
+    return index < candidates.size() ? candidates[index].c_str() : "";
 }
 
 extern "C" const char *cp0_cpos_framebuffer_device(void)
