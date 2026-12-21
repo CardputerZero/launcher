@@ -379,7 +379,7 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 | Scope | Command | Size (driven by that runner) | CI |
 | --- | --- | --- | --- |
 | APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 42 `.cpp` + 17 Python contract tests | ❌ not run |
-| APPLaunch (LVGL UI) | `sh projects/APPLaunch/tests/low_battery_ui/run_tests.sh` | 1 `.cpp` (needs an LVGL build) | ❌ |
+| APPLaunch (LVGL UI) | `bash projects/APPLaunch/tests/low_battery_ui/run_tests.sh` | 1 `.cpp` (device + SDL keyboard backend runs; needs an LVGL build; CI passes `LVGL_ROOT`) | ✅ run |
 | cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 81 `.cpp` | ✅ run |
 | cp0_lvgl (Bluetooth, on-device) | `run_bluetooth_reset_test.sh`, `build_bluetooth_backend_smoke.sh` | 2 `.cpp` (need real hardware) | ❌ |
 | ZClaw | `sh projects/ZClaw/tests/run_tests.sh` | 37 | ❌ |
