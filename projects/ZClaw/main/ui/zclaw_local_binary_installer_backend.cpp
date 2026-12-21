@@ -31,6 +31,11 @@ constexpr const char *kZeroClawArchiveSha256 =
 
 }  // namespace
 
+ZeroClawReleaseInfo zero_claw_release_info()
+{
+    return {kZeroClawVersion, kZeroClawReleaseUrl, kZeroClawArchiveSha256};
+}
+
 LocalBinaryInstallerBackend::LocalBinaryInstallerBackend(
     std::shared_ptr<HttpCancellationRegistry> cancellation,
     std::shared_ptr<ProcessExecutor> processes,

@@ -39,6 +39,14 @@ void write_file(const std::filesystem::path &path, const std::string &content)
 
 int main()
 {
+    const zclaw::ZeroClawReleaseInfo release = zclaw::zero_claw_release_info();
+    assert(release.version == "0.9.1");
+    assert(release.archive_url ==
+           "https://github.com/zeroclaw-labs/zeroclaw/releases/download/v0.9.1/"
+           "zeroclaw-aarch64-unknown-linux-gnu.tar.gz");
+    assert(release.archive_sha256 ==
+           "fa5803aacaf0ff65ff68fe1a1940ffaedd5e9065fae0a38b99e90a2ab46a0e26");
+
     char home_template[] = "/tmp/zclaw-binary-ready-XXXXXX";
     const char *created_home = ::mkdtemp(home_template);
     assert(created_home);

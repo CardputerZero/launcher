@@ -18,9 +18,10 @@ integration, timeouts, and persistence details.
 - Downloads the pinned ZeroClaw `v0.9.1` AArch64 release when the local binary
   is missing or is an older or unrecognized version; an existing `0.9.1`
   binary is reused, and a newer installed version is refused without being
-  replaced. Quickstart runs `zeroclaw config migrate` before writing settings,
-  stops any running service, installs/starts it, creates the selected agent,
-  and configures the local gateway on `127.0.0.1:42617`.
+  replaced. Quickstart stops any running service, runs `zeroclaw config
+  migrate` before writing settings, writes the gateway, provider, and agent
+  configuration, and installs/starts the service (refreshing an older unit) on
+  `127.0.0.1:42617`.
 - Generates and submits a pairing code automatically during Quickstart using
   `gateway get-paircode --new --json`, with a manual pairing-code flow
   available under Authorization settings. ZClaw configures six-digit numeric

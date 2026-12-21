@@ -59,6 +59,10 @@ int main()
            CliVersionStatus::Newer);
     assert(cli_version_status("zeroclaw 0.10.0-dev", "0.9.1") ==
            CliVersionStatus::Newer);
+    assert(cli_version_status("warning: something\nzeroclaw 0.9.10 (abc)\n",
+                              "0.9.1") == CliVersionStatus::Newer);
+    assert(cli_version_status("noise line\nzeroclaw 0.8.2\n", "0.9.1") ==
+           CliVersionStatus::Older);
     assert(cli_version_status("zeroclaw 1.0.0", "0.9.1") ==
            CliVersionStatus::Newer);
     assert(cli_version_status("", "0.9.1") == CliVersionStatus::Unknown);

@@ -86,6 +86,26 @@ int main()
     assert(localized_secret_output.ok());
     assert(localized_secret_output.output.find("accepted") != std::string::npos);
 
+    const std::string delayed_echo_script =
+        "printf 'Enter value for test.api_key\\n'; "
+        "sleep 0.25; "
+        "stty -echo; "
+        "IFS= read -r value; "
+        "test -n \"$value\" && printf accepted";
+    const zclaw::CommandResult delayed_secret_output =
+        executor.run_with_secret_input({"/bin/bash", "-c", delayed_echo_script},
+                                       secret, 3000);
+    assert(delayed_secret_output.ok());
+    assert(delayed_secret_output.output.find("accepted") != std::string::npos);
+    assert(delayed_secret_output.output.find(secret) == std::string::npos);
+
+    const zclaw::CommandResult marker_error_output =
+        executor.run_with_secret_input(
+            {"/bin/sh", "-c", "printf 'Failed for test.api_key\\n'; exit 1"},
+            secret, 1000);
+    assert(!marker_error_output.ok());
+    assert(marker_error_output.output == "secure input prompt not received");
+
     zclaw::ProcessExecutor deadline_executor;
     const auto deadline_started = std::chrono::steady_clock::now();
     const zclaw::CommandResult timed_out = deadline_executor.run_with_secret_input(

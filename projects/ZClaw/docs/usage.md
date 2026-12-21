@@ -20,7 +20,7 @@ Quickstart configures a local ZeroClaw gateway and pairs the UI with it.
 1. Choose a model provider.
 2. Enter the required credentials or endpoint fields.
 3. Select **Confirm / Quickstart**.
-4. Wait while ZClaw checks the managed ZeroClaw binary, downloads or replaces it when missing, older than `v0.9.1`, or unrecognized, upgrades `config.toml` with `zeroclaw config migrate`, stops any running service, writes its configuration, installs and starts the service, creates a pairing code, and pairs automatically.
+4. Wait while ZClaw checks the managed ZeroClaw binary, downloads or replaces it when missing, older than `v0.9.1`, or unrecognized, stops any running service, upgrades `config.toml` with `zeroclaw config migrate`, writes its configuration, installs and starts the service, creates a pairing code, and pairs automatically.
 
 Opening the application with an existing installation does not force an
 upgrade: an old binary and its configuration keep working until Quickstart is

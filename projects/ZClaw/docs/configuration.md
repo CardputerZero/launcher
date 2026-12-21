@@ -68,8 +68,8 @@ The SDL build initializes resource paths relative to the executable directory. D
 ZClaw is a local UI client and service bootstrapper, not an embedded ZeroClaw implementation. Quickstart performs these operations through the managed CLI at `~/.zeroclaw/bin/zeroclaw`:
 
 1. Download the AArch64 GNU/Linux ZeroClaw `v0.9.1` gnu archive (SHA-256 verified) when the managed executable is absent, older than `0.9.1`, or its `--version` output is unrecognized. An existing executable reporting `0.9.1` is reused; a newer reported version is refused without replacing it or touching the service/configuration.
-2. Run `zeroclaw config migrate` to upgrade a schema V3 `config.toml` to schema V4. The command is idempotent; the first upgrade leaves owner-only `config.toml.backup` and `config.toml.v3.backup` copies that may still contain removed configuration or secrets.
-3. Stop any running ZeroClaw user service with `zeroclaw service stop` before writing configuration, so the CLI does not coordinate with an older daemon or race a live daemon reload.
+2. Stop any running ZeroClaw user service with `zeroclaw service stop` before touching configuration, so the CLI does not coordinate with an older daemon or race a live daemon reload.
+3. Run `zeroclaw config migrate` to upgrade a schema V3 `config.toml` to schema V4. The command is idempotent; the first upgrade leaves owner-only `config.toml.backup` and `config.toml.v3.backup` copies that may still contain removed configuration or secrets.
 4. Set the local gateway host, port, pairing requirement, timeouts, six-digit numeric pairing-code policy, and the selected model provider and API credentials.
 5. Ensure the selected agent exists and references that provider.
 6. Run `zeroclaw service install` and `zeroclaw service start`; this also refreshes an older systemd user unit with the current template.

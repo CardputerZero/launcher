@@ -121,6 +121,18 @@ int main()
     sleeps.clear();
     assert(make_service(&legacy_pairing, &sleeps).generate_pairing_code() == "123456");
 
+    FakeCommands spaced_pairing;
+    spaced_pairing.results.assign(12, {0, "12 3456"});
+    sleeps.clear();
+    assert(make_service(&spaced_pairing, &sleeps).generate_pairing_code().empty());
+    assert(spaced_pairing.commands.size() == 12);
+
+    FakeCommands long_digit_pairing;
+    long_digit_pairing.results = {{0, "old 1234567"}};
+    sleeps.clear();
+    assert(make_service(&long_digit_pairing, &sleeps).generate_pairing_code() ==
+           "123456");
+
     FakeCommands noisy_pairing;
     noisy_pairing.results = {{0, "warning line\n{\"message\":\"ignore\"}\n"
                                   "{\"pairing_code\":\"abc-123\"}\ntrailing"}};

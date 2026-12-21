@@ -109,10 +109,10 @@ CliVersionStatus cli_version_status(const std::string &output,
         std::string program;
         std::string version;
         if (!(fields >> program >> version) || program != "zeroclaw")
-            return CliVersionStatus::Unknown;
+            continue;
         std::vector<unsigned int> installed_parts;
         if (!parse_version(version, &installed_parts))
-            return CliVersionStatus::Unknown;
+            continue;
         const int comparison = compare_versions(installed_parts, expected_parts);
         if (comparison < 0)
             return CliVersionStatus::Older;

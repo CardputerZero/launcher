@@ -335,7 +335,7 @@ CommandResult ProcessExecutor::run_with_secret_input(
         else if (timed_out)
             result = {-1, prompt_received ? "command timed out"
                                            : "secure input prompt timed out"};
-        else if (!prompt_received)
+        else if (!prompt_received || !input_ready)
             result = {-1, "secure input prompt not received"};
         else if (input_failed || input_incomplete)
             result = {-1, "failed to provide secure input"};
