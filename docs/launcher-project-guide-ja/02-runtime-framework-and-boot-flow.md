@@ -78,7 +78,7 @@ int main(void)
 1. runner が `lv_init()` と `cp0_lvgl_init()` を実行します。
 2. default display が存在することを確認した後、APPLaunch の setup callback を呼びます。
 3. setup は `launcher_ui::init()` とロック画面用の `ui_screensaver_init()` を実行します。`LV_EVENT_KEYBOARD` の登録はデバイス/SDL キーボード初期化側で行います。
-4. runner が最初の invalidate/refresh（唯一の同期 `lv_refr_now()`）を行い、`lv_timer_handler()` を駆動します。timer がない場合は semaphore、ある場合は期限付き wait を使います。pause 復帰・idle・`LV_NO_TIMER_READY` 後の全画面再描画は `request_full_repaint()` で `lv_timer_handler()` 内に遅延されます。
+4. runner が最初の invalidate/refresh を行い、`lv_timer_handler()` を駆動します。timer がない場合は semaphore、ある場合は期限付き wait を使います。
 5. 終了時は teardown 後に sudo/RPC/camera/audio/PTY/input/WiFi/battery/LVGL を順序どおり停止します。
 
 ### 3.2 First-Frame Refresh

@@ -470,7 +470,8 @@ wiring), `tests/test_external_framebuffer_ownership.py` (C1 ordering),
 `tests/test_lockscreen_contract.py` (C3 handover/wiring, explicit launch still
 uses `set_foreground`), `tests/test_lockscreen_state_model.cpp`,
 `tests/test_screensaver_model.cpp`, `tests/test_launcher_media_controls.cpp`, and
-the LVGL `tests/low_battery_ui/test_low_battery_ui.cpp` C3 cases. `CheckLock`
+the LVGL `tests/low_battery_ui/test_ui_lock_handover.cpp` C3 cases (same runner
+as `test_low_battery_ui.cpp`). `CheckLock`
 probe/parser/lifecycle coverage lives in
 `ext_components/cp0_lvgl/tests/test_process_check_lock.cpp`.
 
