@@ -88,7 +88,7 @@ assert "std::thread" not in exec_body
 
 ui_lock_body = function_body(ui_source, "void set_external_ui_lock(bool locked)")
 release_branch = ui_lock_body[ui_lock_body.index("} else {") :]
-assert release_branch.index("ui_screensaver_set_foreground(1)") < release_branch.index("refresh_volume_cache()")
+assert release_branch.index("ui_screensaver_external_handover_end()") < release_branch.index("refresh_volume_cache()")
 
 assert "void refresh_volume_cache() noexcept" in media_normalized
 media_catches = catch_blocks(media_source)

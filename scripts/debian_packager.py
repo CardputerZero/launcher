@@ -46,6 +46,7 @@ OPTIONAL_BINARIES = (
     "appstore.py",
     "M5CardputerZero-Calculator",
     "ZClaw",
+    "ui_lock.py",
 )
 APPSTORE_BIN_NAME = "M5CardputerZero-AppStore"
 APPSTORE_SERVICE_NAME = "appstore.service"
@@ -194,12 +195,19 @@ def _copy_tree(src: Path, dst: Path) -> None:
 
 def _copy_optional_binaries(src_dir: Path, package_root: Path, config: PackageConfig) -> list[str]:
     copied: list[str] = []
+    repo_scripts = Path(__file__).resolve().parents[1] / "scripts"
     for name in OPTIONAL_BINARIES:
-        candidates = (src_dir / "bin" / name, src_dir / name)
+        if name == "ui_lock.py" and config.app_name != APP_NAME:
+            continue
+        candidates = [src_dir / "bin" / name, src_dir / name]
+        if name == "ui_lock.py":
+            candidates.append(repo_scripts / name)
         source = next((path for path in candidates if path.is_file()), None)
         if source is None:
+            if name == "ui_lock.py":
+                raise PackError(f"ui_lock.py not found in {src_dir / 'bin'}, {src_dir}, or {repo_scripts}")
             continue
-        mode = 0o644 if name.endswith(".py") else 0o755
+        mode = 0o644 if name.endswith(".py") and name != "ui_lock.py" else 0o755
         _copy_file(source, package_root / Path(*config.bin_path.parts) / name, mode=mode)
         copied.append(name)
     return copied

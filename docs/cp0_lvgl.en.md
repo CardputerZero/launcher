@@ -38,6 +38,8 @@ struct Cp0LvglRunOptions {
     std::function<void()> teardown;
     std::function<bool()> update_gate;
     std::function<void()> before_sleep;
+    bool wake_on_keyboard_input = false;
+    std::function<std::uint32_t()> pause_retry_ms;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -45,7 +47,9 @@ void cp0_lvgl_wake();
 
 The runner supports one successful run per process. Its order is `lv_init`, `after_lvgl_init`, `cp0_lvgl_init`, `after_resource_init`, `setup`, the LVGL timer loop, `teardown`, and service cleanup. A false `setup`, an exception, or a missing display returns 1. `should_quit` ends the loop; `cp0_lvgl_wake()` wakes a loop waiting for the next LVGL timer.
 
-Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own. `update_gate` is a neutral, generic per-update gate called on the LVGL thread at the top of each loop iteration: when it returns false the runner sets `LVGL_RUN_FLAGE = 0`, clears pending input and sleeps until the next wake (on the device with `wake_on_keyboard_input` it sleeps until a keyboard wake or `cp0_lvgl_wake()`, otherwise it retries after 200 ms; the SDL backend retries after 100 ms). When the gate reopens the runner sets `LVGL_RUN_FLAGE = 1` and requests a full repaint. The runner re-checks the gate after input dispatch and before `lv_timer_handler()`, because an input callback may block and change the gate state. `before_sleep` is called on the LVGL thread right before the runner blocks waiting for the next event (after each update and before idle/paused waits), so a gate owner can release its drawing resource. Consumers that do not need these hooks leave them empty; only APPLaunch uses them to implement its own page UI lock, and other programs built on `cp0_lvgl` must not use them to lock the screen. Exceptions thrown by either hook are caught and logged (`update_gate` is treated as true).
+Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own. `update_gate` is a neutral, generic per-update gate called on the LVGL thread at the top of each loop iteration: when it returns false the runner sets `LVGL_RUN_FLAGE = 0`, clears pending input and sleeps until the next wake. On the device with `wake_on_keyboard_input` enabled it blocks until a keyboard wake or `cp0_lvgl_wake()`; if `pause_retry_ms` returns a positive value (for example 1000 ms when a waiter thread cannot start or the lock file keeps failing to open), it waits that many milliseconds and retries instead. When `wake_on_keyboard_input` is false, the device backend always retries after 200 ms and does not use `pause_retry_ms`; the SDL backend always retries after 100 ms. When the gate reopens the runner sets `LVGL_RUN_FLAGE = 1` and marks a full repaint as pending. The runner re-checks the gate after input dispatch and before `lv_timer_handler()`, because an input callback may block and change the gate state. `before_sleep` is called on the LVGL thread right before the runner blocks waiting for the next event (after each update and before idle/paused waits), so a gate owner can release its drawing resource. Consumers that do not need these hooks leave them empty; only APPLaunch uses them to implement its own page UI lock (including its C2 blocking-flock wake waiter, which calls `cp0_lvgl_wake()` through the callback wired in APPLaunch's `main.cpp`; `cp0_lvgl_wake()` only posts the runner semaphore), and other programs built on `cp0_lvgl` must not use them to lock the screen. Exceptions thrown by either hook are caught and logged (`update_gate` is treated as true).
+
+Runner refresh (C4): the first frame is the only synchronous `lv_refr_now()` the runner performs, and only when the runner is not idle. A pause/resume, an idle wait and `LV_NO_TIMER_READY` only set `pending_full_repaint`; on the next active iteration `request_full_repaint()` calls `lv_obj_invalidate(lv_screen_active())` and `lv_timer_ready(lv_display_get_refr_timer())`, so the whole-screen repaint runs inside `lv_timer_handler()` with LVGL timers enabled. Do not render synchronously from the runner loop while idle or while timers are disabled. Pinned by `projects/APPLaunch/tests/test_runner_refresh_contract.py`.
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
 
@@ -70,6 +74,22 @@ int cp0_file_read_first_line(const char *path, char *out, int out_size);
 
 `cp0_external_keyboard_config_enabled` reads the `external_keyboard` configuration key and returns `1` only for the exact value `"1"`; a missing key, invalid value, or configuration read failure returns `0` (off). When the configuration service is initialized, it returns the configured value. When no configuration service is initialized, a device build falls back to the desktop user's `~/.config/cardputerzero/config.json` and refreshes that cached file value about once per second, while an SDL build returns the default off value. The SDL keyboard backend does not consume this switch, so host keyboard input is unaffected.
 
+### Keyboard input
+
+`include/keyboard_input.h` provides the queue hooks shared by pause, resume and page takeovers:
+
+```c
+void cp0_keyboard_set_external_handover(bool active);
+void cp0_keyboard_resume_from_handover(void);
+bool cp0_keyboard_take_discarded_shift(void);
+void cp0_keyboard_discard_pending_events(void);
+```
+
+- `cp0_keyboard_set_external_handover(true)` is called when an external program takes the page: it resets the ESC watchdog state and suppresses ESC updates from repeats/release of a key held across the takeover; after `false`, if the runner has not yet restored `LVGL_RUN_FLAGE=1`, keys in that restore window remain suppressed, and once resumed a fresh ESC press updates it normally again. An explicit external-app launch leaves it `false` so automation-injected ESC state still works.
+- `cp0_keyboard_resume_from_handover()` is called after the runner restores `LVGL_RUN_FLAGE=1` and ends the post-takeover suppression window, so automation-injected ESC state still updates if an explicit external app starts first after resume without any fresh key arriving. If it is not called, the next key pushed while `LVGL_RUN_FLAGE=1` also ends that window.
+- `cp0_keyboard_take_discarded_shift()` returns and clears the note that a Shift press/release was discarded while paused or cleared; when it returns `true` the caller should clear its sticky Shift state.
+- `cp0_keyboard_discard_pending_events()` drops queued window-layer keyboard/text/mouse events while keeping window/quit events; the device and SDL backends both reset LVGL keyboard and pointer input state and send `LV_EVENT_INDEV_RESET` to pressed objects so the first fresh key or click after resume works normally; the SDL backend also resets the SDL mouse driver's pressed state so the pointer does not stay stuck down or trigger a long press after a dropped release.
+
 ### Network and Wi-Fi
 
 ```c
@@ -90,6 +110,8 @@ int cp0_wifi_radio_set_enabled(int enabled);
 ### Process and system
 
 `cp0_process_exec_blocking`, `cp0_process_spawn`, `cp0_process_stop`, `cp0_process_check_lock`, `cp0_process_kill`, `cp0_system_shutdown`, `cp0_system_reboot`, `cp0_process_run_argv`, and `cp0_process_capture_argv` are declared in `cp0_lvgl_app.h`. `keep_root` and `background` are 0/1. `grace_ms` is limited to 300000. `cp0_process_run_sudo` is deprecated; use asynchronous sudo. Check an executable with `cp0_desktop_exec_is_safe` before launching it.
+
+`cp0_process_check_lock(path, holder_pid)` (and process signal `CheckLock path`) probes whether a lock file is held by a POSIX record lock or a BSD `flock` (the APPLaunch page UI lock protocol). Return/callback code: `0` unlocked; `>0` locked — `holder_pid`/callback data carries the owner PID when discoverable, otherwise `holder_pid` is `0` and the code is `1` (a known PID is returned as the code too, preserving the historical `F_GETLK` contract); `-1` error (null/empty path, open/fstat/probe failure, non-regular file, unsupported probe). `holder_pid` may be `NULL` in the C wrapper `cp0_process_check_lock(path, NULL)` to probe while discarding the PID (the return code is unchanged); only `cp0_lock_probe::probe_lock` / `cp0_process_lifecycle::check_lock` return `-1` for a null `holder_pid`. `cp0_process_lifecycle::check_lock` delegates to `cp0_lock_probe::probe_lock`: it opens the path with `O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW` (read-only fallback on EACCES/EROFS, plus `O_NONBLOCK`; regular files only), checks POSIX record locks with `F_GETLK`, then briefly takes and releases `LOCK_EX` to detect `flock`, and recovers holder PIDs best-effort from `F_GETLK` or Linux `/proc/locks` (macOS detects `flock` but reports PID `0` because it has no `/proc/locks`). Closing the probe fd can drop POSIX record locks that the calling process itself holds on the file; `CheckLock` is a diagnostic probe, not an ownership primitive, and `cp0_lvgl` still implements no UI lock. The SDL backend delegates to the same probe, and the native Windows SDL2 SCons profile compiles the probe/lifecycle and delegates to it, so it returns `-1` there; only the CMake emulator's Win32 HAL stub (`cp0_hal_stubs_win32.c`) and the web HAL stub (`cp0_hal_stubs_web.c`) return `0` (unlocked).
 
 ### Sudo C API
 
@@ -145,7 +167,7 @@ Session commands are `BtSessionInit` (returns an id), `BtSessionDeinit id`, `BtS
 
 ### Process, OS information, and time
 
-`cp0_signal_process_api` commands are `ExecBlocking executable keep_root`, `Spawn executable keep_root`, `Stop pid`, `CheckLock path`, `Kill pid grace_ms`, `RunArgv background argv...`, `RunSudo password argv...` (legacy only), `CaptureArgv argv...`, `AdbStatus`, `DesktopExecIsSafe executable`, `Shutdown`, `Reboot`, and `DelayMs milliseconds`. `Spawn` returns a PID; `CaptureArgv` returns stdout; `AdbStatus` returns two status lines.
+`cp0_signal_process_api` commands are `ExecBlocking executable keep_root`, `Spawn executable keep_root`, `Stop pid`, `CheckLock path`, `Kill pid grace_ms`, `RunArgv background argv...`, `RunSudo password argv...` (legacy only), `CaptureArgv argv...`, `AdbStatus`, `DesktopExecIsSafe executable`, `Shutdown`, `Reboot`, and `DelayMs milliseconds`. `Spawn` returns a PID; `CaptureArgv` returns stdout; `AdbStatus` returns two status lines. `CheckLock path` returns `0` unlocked, `>0` locked (holder PID when discoverable, otherwise `1`), or `-1` error in the callback code, with the holder PID as decimal text in `data` (`0` when unknown); it detects both POSIX record locks and BSD `flock`.
 
 `cp0_signal_osinfo_api` and `cp0_signal_timedate_api` share one service. Commands are `NetworkDefaultInfoRead`, `EthInfoRead` (three lines: IPv4, gateway, MAC), `NetworkList` (tab-separated interface records), `AccountInfoRead` (user and hostname), `TimeSet timestamp`, `LocalTime` (`year,month,day,hour,minute,second`), `RandomU32`, `NtpGet`, `NtpSet 0|1`, `AptUpdateBackground`, and `UpdateLauncherBackground`.
 

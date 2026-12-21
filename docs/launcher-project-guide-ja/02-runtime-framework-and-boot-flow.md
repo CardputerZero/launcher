@@ -27,7 +27,7 @@ APPLaunch process
 - LVGL 初期化とプラットフォーム適応初期化は共有 runner で一度だけ実行されます。
 - ホーム UI は `LauncherUiRuntime` の制御下で作成され、実際のオブジェクトは `UILaunchPage::create_screen()` で作られます。
 - `Launch` / `Launch` は、アプリケーションリスト、起動方式、ステータスバー更新、動的アプリケーションディレクトリの監視を担当します。
-- `ui_init()` の直後に `lv_obj_invalidate()` + `lv_refr_now(NULL)` で最初のホームフレームを強制更新し、起動後の自然な更新を待つ間に黒画面が出ることを避けます。
+- 最初のフレームは共有 runner が `setup()` 後に 1 回だけ同期的に `lv_obj_invalidate()` + `lv_refr_now()` で更新します（C4）。それ以降の画面全体の再描画は `lv_timer_handler()` 内に遅延されます。
 
 ## 2. Entry Files and Key Source Paths
 
@@ -61,13 +61,17 @@ int main(void)
     };
     launcher_ui_lock::instance().set_callback(
         [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+    launcher_ui_lock::instance().set_wake_callback([] { cp0_lvgl_wake(); });
     options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
     options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
+    options.pause_retry_ms = []() -> std::uint32_t {
+        return launcher_ui_lock::instance().waiter_retry_required() ? 1000u : 0u;
+    };
     return cp0_lvgl_run(std::move(options));
 }
 ```
 
-ページ UI ロック（スクリーントークン）は APPLaunch 専用で、`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（namespace `launcher_ui_lock`、デフォルトパス `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）に実装されます。`cp0_lvgl` は UI ロックも `lock_file` パスも実装せず、runner は中性的な `update_gate` / `before_sleep` フックだけを提供します。`cp0_lvgl` 上の他プログラム（AppStore、ZClaw、HelloWorld、LaunchWizard）はこれらを設定せず、UI ロックに触れません。
+ページ UI ロック（スクリーントークン）は APPLaunch 専用で、`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`（namespace `launcher_ui_lock`）に実装されます。デフォルトパスは `launcher_ui_lock::default_lock_path()` が解決し（ベース名 `kDefaultLockFileName` = `M5CardputerZero-APPLaunch_fcntl.lock`、`kDefaultLockPath` 定数は存在しません）、`$XDG_RUNTIME_DIR/<name>`（絶対かつ書き込み可能なディレクトリ）→ `/run/user/<euid>/<name>`（書き込み可能時）→ 旧 `/tmp/<name>`（両方使えない場合のみ、一度だけ `[UI_LOCK]` 警告）の順です。デバイスのユーザーサービスは `XDG_RUNTIME_DIR=/run/user/1000` で動くため、既定パスは `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock` です。`default_lock_path()` は呼び出しごとに環境を読み直し、`launcher_ui_lock::instance()` は初回のみ解決します。ランタイムパスはユーザーごとに分かれるため、別ユーザーで動く書き込み側は `--lock /run/user/<uid>/<name>` を明示します。外部プログラム/スクリプトは生の `exec 9>>...; flock 9` ではなく `ui_lock.py`（チェックアウトでは `scripts/ui_lock.py`、デバイスの APPLaunch `.deb` では `/usr/share/APPLaunch/bin/ui_lock.py` に 0755 でインストール、例: `python3 /usr/share/APPLaunch/bin/ui_lock.py status`；`path`/`status`/`hold`/`run`、`O_CLOEXEC`・通常ファイル検査・取得後 `fstat`/`stat` inode 検証と再オープン再試行）を使ってください。`cp0_lvgl` は UI ロックも `lock_file` パスも実装せず、runner は中性的な `update_gate` / `before_sleep` フックだけを提供します。C2 のブロッキング `flock` 待機スレッドも APPLaunch の `PageUiLock` 内にあり、`main.cpp` がコールバックを `cp0_lvgl_wake()` に接続します。`cp0_lvgl` 上の他プログラム（AppStore、ZClaw、HelloWorld、LaunchWizard）はこれらを設定せず、UI ロックに触れません。
 
 ### 3.1 Initialization Phase
 
@@ -85,14 +89,7 @@ int main(void)
 
 削除されたのは画像が跳ね回るスクリーンセーバーだけで、ロック画面は残っています。`ui_screensaver_*` は既存の呼び出し元との互換性のために維持している名前です。Screen -> DarkTime は自動ロックまでの待機時間を設定し、TAB の 3 秒長押しでもロックできます。Never は自動ロックだけを無効にします。`launcher_ui::deinit()` は `ui_screensaver_deinit()` も呼び出します。
 
-`ui_init()` が戻った後、コードはすぐに次を実行します。
-
-```cpp
-lv_obj_invalidate(lv_scr_act());
-lv_refr_now(NULL);
-```
-
-このステップの目的は通常の更新ではなく、現在のアクティブ画面の内容を framebuffer/SDL window へ強制的に flush することです。ホームオブジェクトが作成された直後に、後続の `lv_timer_handler()` だけに頼ると一瞬黒画面が見える場合があります。最初のフレームを強制することで、起動時の挙動をより決定的にします。
+現在の実装では、最初のフレームは共有 runner が `setup()` の完了後に実行します（非 idle のときのみ `lv_obj_invalidate(lv_screen_active())` + `lv_refr_now(nullptr)`）。これは runner が行う唯一の同期再描画です（C4）。pause 復帰・idle 待機・`LV_NO_TIMER_READY` の後は、`pending_full_repaint` を立て、次のアクティブな反復で `request_full_repaint()`（`lv_obj_invalidate(lv_screen_active())` と `lv_timer_ready(lv_display_get_refr_timer())`）を呼び、全画面再描画を LVGL タイマー有効のまま `lv_timer_handler()` 内で実行します。idle 中やタイマー無効中に同期的に描画してはいけません。
 
 ### 3.3 Shared Runner Loop
 
@@ -107,6 +104,7 @@ Each loop iteration
 
 - `lv_timer_handler()` は LVGL タイマー、アニメーション、入力イベント、再描画を駆動します。
 - `cp0_lvgl_wake()` は resume callback から semaphore を post し、新しい timer や作業をすぐに処理します。
+- 画面全体の再描画は `request_full_repaint()` により `lv_timer_handler()` 内で行われます（C4）。同期 `lv_refr_now()` は初回フレームのみです。
 
 ## 4. From `ui_init()` to Home Object Creation
 
@@ -306,11 +304,22 @@ main()
 
 `Launch::launch_Exec()` は外部プロセスの実行前に `ui_screensaver_set_foreground(0)` でロック画面を解除・停止し、入力 group を解除し、LVGL timer を停止してから、`launcher_ui_lock::instance().yield_for_external_app()` で APPLaunch のページ UI ロック（スクリーントークン）を手放します。外部アプリはページ UI ロックを使用しません。その後 `cp0_signal_process_api({"ExecBlocking", ...})` を呼び、終了後に timer、ホーム入力 group、ホーム screen を復元し、`reclaim_after_external_app()` でトークンを取り戻してから `lv_refr_now()` で再描画し、`ui_screensaver_set_foreground(1)` で自動ロックの待機時間を再計測します。トークンを取り戻せない場合は同期再描画をスキップし、runner の `update_gate` が次のイテレーションでループを一時停止します。
 
-ページ UI ロックは APPLaunch 専用の実装（`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`、namespace `launcher_ui_lock`、デフォルトパス `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）で、`cp0_lvgl` は UI ロックを実装しません。トークンを他プログラムが保持している間、`update_gate`（`PageUiLock::begin_frame()`）が false を返し、runner は保留入力を破棄して `LVGL_RUN_FLAGE=0` で次の wake まで眠ります。トークン解放は sleeping runner を起こさないため、次の wake まで一時停止が続く場合があります（C2 の注意点）。プロトコルの詳細はルート `AGENTS.md` の §6.1 を参照してください。
+ページ UI ロックは APPLaunch 専用の実装（`projects/APPLaunch/main/ui/launcher_ui_lock.{hpp,cpp}`、namespace `launcher_ui_lock`、既定パスは `default_lock_path()` が解決：`$XDG_RUNTIME_DIR/<name>` → `/run/user/<euid>/<name>` → 旧 `/tmp/<name>` フォールバック、デバイスでは `/run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock`）で、`cp0_lvgl` は UI ロックを実装しません。トークンを他プログラムが保持している間、`update_gate`（`PageUiLock::begin_frame()`）が false を返し、runner は保留入力を破棄して `LVGL_RUN_FLAGE=0` で次の wake まで眠ります。`begin_frame()` が busy を観測すると `PageUiLock` は別 OFD でブロックする `flock(LOCK_EX)` 待機スレッドを起動し、解放後に unlock/close してから `main.cpp` で注入した `cp0_lvgl_wake()` を呼ぶため、観測済みの busy は C2 で自動復帰します（ポーリングなし）。idle/深睡中の runner は入力 semaphore で待機してゲートを確認しないため、そこで取られた隠れた保持者や、ゲート確認の合間に開始・終了する保持は観測されず、解放だけでは wake しません（その場合はキー入力または `cp0_lvgl_wake()` が必要）。`yield_for_external_app()` の `ExecBlocking` 中は待機スレッドを disarm します。
+
+ページ UI ロック経由の引き継ぎ（C3）は `ui_screensaver_external_handover_begin/end` を使い、ロック画面・深睡・バックライト・ロック/アイドル/黒画面のカウントダウン状態をスナップショットして凍結し、解放時に元の状態へ復元します（ロック/アイドル/黒画面のタイムスタンプは引き継ぎ時間だけずらす。低バッテリーのシャットダウンカウントダウンはずらさず、解放後にタイマーが再開すると期限切れになります（深睡ロック画面では次のキー入力で起きるまでタイマーは動作しません）。引き継ぎ開始時に保留中の TAB 長押しは、一時停止中にキー解放が失われる可能性があるためキャンセルします）。ロック画面からの引き継ぎはロック画面へ、深睡からの引き継ぎは深睡へ戻り、ロック解除やデスクトップ復帰は行いません（引き継ぎ開始時にロック解除の終了アニメーションが進行中だった場合を除き、その場合は解放後に完了します）。引き継ぎ中のキーは破棄され、一時停止/キュー消去時に押下が捨てられたキーの解放も同様に破棄されるため、引き継ぎ中のキーが復帰後にページを操作することはありません。深睡中の引き継ぎで押したキーはパネルを起こさず、解放後も次のキー入力まで深睡のままです。`Launch::launch_Exec()` の明示的な外部アプリ起動だけは従来どおり `ui_screensaver_set_foreground(0/1)` でロック画面をクリアし idle を再計測します。
+
+runner の再描画（C4）: 初回フレームだけが同期 `lv_refr_now()` で、pause 復帰・idle 待機・`LV_NO_TIMER_READY` は `pending_full_repaint` を立て、次のアクティブ反復で `request_full_repaint()`（`lv_obj_invalidate` + `lv_timer_ready(lv_display_get_refr_timer())`）を呼んで `lv_timer_handler()` 内で全画面再描画します。idle 中やタイマー無効中に同期描画しません。プロトコルの詳細はルート `AGENTS.md` の §6.1 を参照してください。
+
+C9 ログ: busy 時 `[UI_LOCK] page UI lock held by another program (<path>, holder pid=<pid|unknown>), UI paused`、解放時 `[UI_LOCK] page UI lock released, UI resumed after <N> ms`、`unavailable` からの回復時 `[UI_LOCK] page UI lock available again (<path>)`。保持者 PID は Linux のみ `/proc/locks` からベストエフォートで取得し、**最初の busy 遷移**時にのみ記録して pause 中は固定されます（idle 間隔なしで切り替わる連鎖保持者/C2 chain はトークン解放までログや `status()` の PID を更新しません）。ポーリングや生存判定には依存しません。`PageUiLock::status()`/`Status` は owns/paused/unavailable/holder_pid/paused_ms を公開します。`ui_lock.py status`（デバイス: `/usr/share/APPLaunch/bin/ui_lock.py status`）は APPLaunch が毎フレーム一瞬トークンを持つため一時的に APPLaunch 自身を保持者として返すことがあります（外部引き継ぎではない）；深睡/idle 中は unlocked です。
+
+C4 P2（スレッド外 LVGL 呼び出しの監査）: 起動サウンドの `SystemSoundPlay` 完了コールバックは system-sound player worker 上で動きますが、APPLaunch コールバックは原子的な状態を `StartupSoundAsyncState` に書くだけで、LVGL スレッドの `startup_sound_timer_cb` が消費します。このコールバック自身は何も確保せず、ページアクセスや LVGL 呼び出しも行いません（音声サービスは従来どおり状態文字列を構築/コピーします；`test_startup_sound_handoff_contract.py`）。SSH `navigate_home` の `lv_async_call` は LVGL スレッド専用と確認済みで、他の APPLaunch worker/audio/sudo/config/process/camera コールバックにスレッド外 LVGL 呼び出しは見つかりませんでした。この経路を変更したときは実機で深睡→復帰を確認してください（深睡中は `/usr/share/APPLaunch/bin/ui_lock.py status` が unlocked、復帰後にバックライト/パネルが復元）。残存: LVGL 9.5 の SW draw/dispatch 内部は未証明、物理キー復帰は未個別検証、他プロジェクト/コンポーネント（`cp0_lvgl` の camera frame callback は worker スレッド）は未監査。
+
+C5 制約: トークンは `lv_timer_handler()` 呼び出し全体（`begin_frame()` で取得し `before_sleep()` で解放）の間保持されるため、LVGL コールバック内のあらゆるブロッキングがトークンを保持し続けます。設計制約としてコールバックを短く保ってください（C1 `ExecBlocking` は先にトークンを譲る）。既知のブロッキング箇所（網羅的ではなく保証でもありません）: `cp0_sudo` の入れ子 `lv_timer_handler()` は `init_sudo_signals()`（runner ループ/トークン前）と `deinit_sudo()`（APPLaunch teardown 後にロック shutdown 済み）のみ、`finish_system_sound_prepare()` はロック画面終了時に音声準備 future を待ってトークン保持中の LVGL スレッドを一時的にブロックし得る（有界な残存）、`settings_page.cpp` の `execute_ethernet_operation` にある同期 Ethernet プロセス待ち（`cp0_signal_process_api` 経由の `CaptureArgv`）は LVGL スレッドで実行されトークン保持中にブロックし得る。決してブロックしないと主張しない。現在の「トークンが描画を覆う」前提は fbdev PARTIAL+mmap かつ同期 `flush_cb` の構成にのみ当てはまり、DRM/ダブルバッファ非同期 flush バックエンドには別の所有権/ロック設計が必要です。マルチ runner は非対応（前景仲裁がなく、フレーム単位のトークン受け渡しでちらつき得る）。プロトコルは 1 runner + 外部保持者（または C3 takeover）です。
 
 ## 9. Notes
 
-- `ui_init()` は内部ですでにホーム画面を作成し、読み込む場合があります。`main()` の後続の `lv_refr_now(NULL)` は最初のフレームの安全策であり、安易に削除しないでください。
+- 初回フレームの同期 `lv_refr_now()` は runner 内の 1 箇所だけです。それ以外の全画面再描画を runner ループから同期的に呼び出さないでください（C4）。
+- トークン保持中の LVGL コールバックにブロッキング処理を追加しないでください（C5）。マルチ runner や DRM 非同期 flush バックエンドは現行トークン設計の対象外です。既定ロックパスは `ui_lock.py path`（チェックアウト: `scripts/ui_lock.py path`、デバイス: `/usr/share/APPLaunch/bin/ui_lock.py path`）で解決し、旧 `/tmp` パスをデバイスの正規パスとして扱わないでください（C6/C7）。`run` は SIGINT/SIGTERM/SIGHUP/SIGQUIT を子プロセスグループへ転送し、最大 5 秒の猶予後に強制終了、子の終了後にのみトークンを解放して子のステータスまたは `128+signal` を返します。`CheckLock` は汎用診断プローブで UI ロック所有権のプリミティブではありません（C8）。
 - `cp0_lvgl_init()` は `ui_init()` より前に実行する必要があります。そうしないと `lv_disp_get_default()`、入力デバイス、パス、システムインターフェースが準備できていない可能性があります。
 - SDL プラットフォームでは、起動 GIF はデフォルトでスキップされます。`logo_output.gif` を確認して再生するのはデバイス側だけです。
 - ホーム入力は `UILaunchPage::bind_home_input_group()` を通して再バインドする必要があります。組み込みページや端末ページからホーム画面へ戻る場合も、このグループを復元する必要があります。

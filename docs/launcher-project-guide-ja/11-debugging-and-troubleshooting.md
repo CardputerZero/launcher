@@ -162,7 +162,7 @@ journalctl --user -u APPLaunch.service -b --no-pager | grep -Ei 'segfault|assert
 | No `[BOOT] lv_init()` | プログラムが実行されていない、または非常に早期にクラッシュ | systemd、バイナリパス、動的ライブラリ、権限 |
 | Stops at `cp0_lvgl_init() starting` | 表示/入力/音声/ハードウェア初期化で停止 | framebuffer、evdev、音声デバイス、hardware HAL |
 | `ui_init done` appears but screen is black | first-frame flush 失敗、バックライト 0、アセットによりオブジェクト不可視 | framebuffer、バックライト、アセットパス |
-| Black after entering main loop | ページ描画問題、または外部プログラムがページ UI ロック（スクリーントークン）を保持 | ログの `[UI_LOCK] page UI lock held by another program`、`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` の保持者（`lsof`/`fuser`）、外部プロセス |
+| Black after entering main loop | ページ描画問題、外部プログラムがページ UI ロック（スクリーントークン）を保持、または C3 で保存されたロック/深睡状態 | ログの `[UI_LOCK] page UI lock held by another program (<path>, holder pid=<pid|unknown>), UI paused` / `[UI_LOCK] page UI lock released, UI resumed after <N> ms` / `external process owns the screen; launcher state preserved`、デバイスでは `python3 /usr/share/APPLaunch/bin/ui_lock.py path`（チェックアウトでは `python3 scripts/ui_lock.py path`）と `python3 /usr/share/APPLaunch/bin/ui_lock.py status`（またはそのランタイムパスに対する `lsof`/`fuser`）で保持者・外部プロセスを確認。観測済み busy は C2 で自動復帰するが、idle/深睡中に取られた隠れた保持者はキー入力または `cp0_lvgl_wake()` が必要 |
 
 ### 3.3 Framebuffer とバックライトを確認
 
@@ -321,10 +321,10 @@ APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/eventX sudo /usr/share/APPLaunch/bin/
 
 1. Loading を表示します。
 2. `LVGL_RUN_FLAGE = 0` を設定します。
-3. LVGL 入力グループを解除します。
-4. `lv_timer_enable(false)` で LVGL タイマーを一時停止し、続けて `launcher_ui_lock::instance().yield_for_external_app()` でページ UI ロックを手放します（外部アプリはこのロックを使用しません）。
+3. `ui_screensaver_set_foreground(0)` でロック画面をクリア・一時停止し、LVGL 入力グループを解除します。
+4. `lv_timer_enable(false)` で LVGL タイマーを一時停止し、続けて `launcher_ui_lock::instance().yield_for_external_app()` でページ UI ロックを手放します（外部アプリはこのロックを使用しません。`ExecBlocking` 中は C2 待機スレッドを disarm）。
 5. `cp0_signal_process_api({"ExecBlocking", exec, keep_root})` を呼びます。ESC 状態は原子的な `cp0_esc_state_*` API で受け渡します。
-6. 子プロセス終了後、タイマーを再有効化し、ホーム入力グループをバインドし、`launch_page_->show_home_screen()` でホーム画面を復元し、Loading を非表示にします。続けて `reclaim_after_external_app()` でページ UI ロックを取り戻し、成功した場合のみ `lv_refr_now()` で再描画します。
+6. 子プロセス終了後、タイマーを再有効化し、ホーム入力グループをバインドし、`launch_page_->show_home_screen()` でホーム画面を復元し、Loading を非表示にします。続けて `reclaim_after_external_app()` でページ UI ロックを取り戻し、成功した場合のみ `lv_refr_now()` で再描画します。最後に `ui_screensaver_set_foreground(1)` で自動ロックの待機時間を再計測します。
 
 ### 6.2 まず子プロセスがまだ実行中か確認
 
@@ -371,6 +371,31 @@ App ... exited with code ...
 - 外部アプリが framebuffer 状態または terminal mode を変更した可能性があります。
 - APPLaunch はホーム切替後に `lv_obj_invalidate()` と `lv_refr_now()` で強制更新を試みています。それでも表示されない場合は framebuffer/backlight を確認します。
 - 外部アプリがロックやバックグラウンドプロセスを残し、表示を占有し続けていないか確認します。
+- ページ UI ロック経由の引き継ぎ（C3）はロック解除やデスクトップ復帰を行いません（引き継ぎ開始時にロック解除の終了アニメーションが進行中だった場合を除き、その場合は解放後に完了します）。ログに `[UI_LOCK] external process owns the screen; launcher state preserved` と `[UI_LOCK] screen returned to launcher; prior state restored` が出ます。ロック画面/深睡からの引き継ぎでは解放後に元のロック/深睡状態（パネル消灯を含む）へ戻るのが正常です。保留中の TAB 長押しは引き継ぎ開始時にキャンセルされます。明示的な `launch_Exec()` は代わりに `[UI_LOCK] page UI lock yielded for external app` を出します。
+- 保持者の解放後に画面が自動復帰しない場合は、runner が busy を観測したか（C2 待機スレッド）を確認します。idle/深睡中はゲートを確認しないため、隠れた保持者では待機スレッドが起動しません。キーを押すか `cp0_lvgl_wake()` を呼んでください。`[UI_LOCK] wake waiter cannot watch the page UI lock file` や `wake helper limit reached` はロックファイルの権限/置換を確認してください。
+- C4 P2: 起動サウンドの worker コールバック（APPLaunch コールバック）は `lv_async_call` を呼ばず、原子的な状態を `StartupSoundAsyncState` に書くだけで、LVGL スレッドの `startup_sound_timer_cb` が消費します。このコールバック自身は何も確保せず、ページアクセスや LVGL 呼び出しも行いません（音声サービスは従来どおり状態文字列を構築/コピーします；`tests/test_startup_sound_handoff_contract.py`）。SSH `navigate_home` の `lv_async_call` は LVGL スレッド専用です。深睡復帰が依然として LVGL 描画ディスパッチでハングする場合（LVGL 9.5 SW draw/dispatch 内部は未証明）、`gdb -p <pid> -batch -ex 'thread apply all bt'` で全スレッドスタックを採取し、`APPLaunch.service` を再起動して復旧してください。
+- C5 注意: トークンは `lv_timer_handler()` 呼び出し全体の間保持されるため、LVGL コールバック内のあらゆるブロッキングがトークンを保持し続けます。コールバックは短く保ってください。既知のブロッキング箇所（網羅的ではない）: `finish_system_sound_prepare()` はロック終了時に音声準備 future を待ってトークン保持中の LVGL スレッドを一時的にブロックし得ます。`cp0_sudo` の入れ子 `lv_timer_handler()` ループは runner ループ前/teardown 後に限定されます。`settings_page.cpp` の `execute_ethernet_operation` にある同期 Ethernet プロセス待ち（`cp0_signal_process_api` 経由の `CaptureArgv`）は LVGL スレッドで実行されます。トークン設計を「決してブロックしない」と解釈せず、マルチ runner や DRM 非同期 flush バックエンドは現行設計の対象外です。
+
+### 6.5 ロックファイル/保持者の診断（C6/C7/C8/C9）
+
+旧 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock` を固定で使わず、ランタイムパスを解決して探査します:
+
+デバイスにインストールされたラッパーは `/usr/share/APPLaunch/bin/ui_lock.py`（0755、APPLaunch `.deb` のみ；チェックアウトでは `scripts/ui_lock.py`）です:
+
+```bash
+export XDG_RUNTIME_DIR=/run/user/1000
+python3 /usr/share/APPLaunch/bin/ui_lock.py path
+# デバイス既定: /run/user/1000/M5CardputerZero-APPLaunch_fcntl.lock
+python3 /usr/share/APPLaunch/bin/ui_lock.py status
+# exit 0: unlocked <path>
+# exit 1: locked <path> holder pid=<pid|unknown>
+# exit 2: 探査エラー（パス使用不可/権限/通常ファイルでない）
+lsof "$(python3 /usr/share/APPLaunch/bin/ui_lock.py path)"   # または fuser -v
+```
+
+チェックアウトでは `python3 scripts/ui_lock.py ...` に読み替えてください。`run` は親プロセスでトークンを保持し、SIGINT/SIGTERM/SIGHUP/SIGQUIT を子プロセスグループへ転送、最大 5 秒の猶予後に強制終了し、子が終了してからトークンを解放して子の終了ステータスまたは `128+signal` を返します。
+
+APPLaunch は毎フレーム一瞬トークンを持つため、`status` が `locked` かつ保持者 PID が APPLaunch 自身になることがありますが、これは launcher 自身で外部引き継ぎではありません。busy ログ/`status()` の保持者 PID は最初の busy 遷移時に記録され pause 中は固定です（idle 間隔なしの連鎖保持者は解放まで更新しません）。深睡/idle 中は unlocked である想定です（この経路を変更したときは実機で確認してください）。`status` の探査は一瞬ロックを取るため、ランチャーの毎フレーム探査と重なると pause/resume が 1 回起きてログが残ることがあります。短い間隔で連続実行しないでください。任意のファイル（POSIX レコードロックまたは `flock`）を調べる汎用診断には `CheckLock`（`cp0_lock_probe`、0 未ロック / >0 ロック済み（可能なら保持者 PID）/ -1 エラー）がありますが、UI ロック所有権のプリミティブではありません。C ラッパーは `holder_pid == NULL` を許可し、ネイティブ Windows SDL2 は -1、CMake エミュレーターの Win32/Web HAL stub のみ 0 を返します。`status` がエラーなら、ランタイムディレクトリ（`XDG_RUNTIME_DIR`、`/run/user/<uid>`）の存在・書き込み権限と、別ユーザー実行時に `--lock /run/user/<uid>/<name>` を渡したかを確認してください。
 
 ## 7. ビルド失敗のトラブルシューティング
 

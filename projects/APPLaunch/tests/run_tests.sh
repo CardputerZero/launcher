@@ -8,6 +8,8 @@ settings_ui_root=$(CDPATH= cd -- "$test_root/../main/ui/settings" && pwd)
 python3 "$test_root/test_carousel_border_contract.py"
 python3 "$test_root/test_external_framebuffer_ownership.py"
 python3 "$test_root/test_ui_lock_ownership.py"
+python3 "$test_root/test_runner_refresh_contract.py"
+python3 "$test_root/test_startup_sound_handoff_contract.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
 python3 "$test_root/test_settings_persistence_contract.py"
@@ -29,6 +31,7 @@ python3 "$test_root/test_lodepng_override_contract.py"
 python3 "$test_root/test_external_keyboard_copy_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
+python3 "$test_root/test_ui_lock_wrapper.py"
 build_dir="${TMPDIR:-/tmp}/applaunch-tests"
 mkdir -p "$build_dir"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
@@ -305,21 +308,42 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
 
-# Page UI lock: ScreenToken (moved from cp0_lvgl) and PageUiLock/C1 hand-off.
+# Page UI lock: ScreenToken (moved from cp0_lvgl), PageUiLock/C1 hand-off and
+# the C2 blocking-flock wake waiter (Windows/Emscripten stay thread-free, but
+# the shared launcher_ui_lock.cpp links pthread symbols, so compile with -pthread).
+# C6/C9 path-resolution and diagnostics coverage is in test_launcher_ui_lock_path.cpp.
 ui_lock_wrap_flags=""
+ui_lock_open_wrap_flags=""
+ui_lock_access_wrap_flags=""
 if [ "$(uname -s)" = Linux ]; then
     ui_lock_wrap_flags="-DLOCK_TEST_WRAP_FLOCK=1 -Wl,--wrap=flock"
+    ui_lock_open_wrap_flags="-Wl,--wrap=open"
+    ui_lock_access_wrap_flags="-Wl,--wrap=access"
 fi
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror $ui_lock_wrap_flags \
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread $ui_lock_wrap_flags \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     "$test_root/test_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_ui_lock"
 "$build_dir/test_ui_lock"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     "$test_root/test_launcher_ui_lock.cpp" \
     "$test_root/../main/ui/launcher_ui_lock.cpp" \
     -o "$build_dir/test_launcher_ui_lock"
 "$build_dir/test_launcher_ui_lock"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread $ui_lock_open_wrap_flags \
+    -I"$test_root/../../../SDK/components/utilities/include" \
+    "$test_root/test_launcher_ui_lock_waiter.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_launcher_ui_lock_waiter"
+"$build_dir/test_launcher_ui_lock_waiter"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread $ui_lock_access_wrap_flags \
+    -I"$test_root/../../../SDK/components/utilities/include" \
+    "$test_root/test_launcher_ui_lock_path.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_launcher_ui_lock_path"
+"$build_dir/test_launcher_ui_lock_path"
 
 # Exercise font fallback and the Bluetooth page with real LVGL on the host.
 repo_root=$(CDPATH= cd -- "$test_root/../../.." && pwd)
@@ -329,6 +353,11 @@ mkdir -p "$bluetooth_build_dir"
 sdl_cflags=$(pkg-config --cflags sdl2 freetype2)
 sdl_cflags="$sdl_cflags -DLV_USE_FREETYPE=1 -DLV_FONT_MONTSERRAT_12=1"
 sdl_libs=$(pkg-config --libs sdl2 freetype2)
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$repo_root/ext_components/cp0_lvgl/src/sdl" \
+    $sdl_cflags "$test_root/test_sdl_keyboard_discard.cpp" $sdl_libs \
+    -o "$build_dir/test_sdl_keyboard_discard"
+"$build_dir/test_sdl_keyboard_discard"
 find "$lvgl_root/src" -type f -name '*.c' -print > "$bluetooth_build_dir/lvgl_sources"
 printf '%s\n' "$repo_root"/ext_components/cp0_lvgl/src/cp0_montserrat_medium_latin_*.c \
     "$test_root/../main/ui/launcher_montserrat_bold_latin_16.c" \
