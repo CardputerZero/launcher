@@ -258,6 +258,7 @@ PackError: binary M5CardputerZero-APPLaunch not found in <project>/dist or <proj
 projects/APPLaunch/dist/bin/M5CardputerZero-AppStore
 projects/APPLaunch/dist/bin/appstore.py
 projects/APPLaunch/dist/bin/M5CardputerZero-Calculator
+scripts/ui_lock.py（仓库副本兜底；仅 APPLaunch 包）
 ```
 
 如果存在则复制到：
@@ -266,7 +267,7 @@ projects/APPLaunch/dist/bin/M5CardputerZero-Calculator
 /usr/share/APPLaunch/bin/
 ```
 
-其中非 `.py` 文件会设置为 `0755`。
+其中非 `.py` 文件会设置为 `0755`。`ui_lock.py` 只装进 APPLaunch 的 `.deb`，路径 `/usr/share/APPLaunch/bin/ui_lock.py`，权限 `0755`；`dist` 中没有时打包脚本从仓库的 `scripts/ui_lock.py` 取。
 
 ### 6.3 资源树复制
 

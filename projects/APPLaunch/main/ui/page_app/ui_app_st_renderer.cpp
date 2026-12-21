@@ -7,6 +7,7 @@
 #define APP_PAGE_IMPLEMENTATION_UNIT
 #include "ui_app_st.hpp"
 #include "../model/st_key_encoder.hpp"
+#include "keyboard_input.h"
 
 void UISTPage::create_ui()
 {
@@ -309,10 +310,11 @@ void UISTPage::event_cb(lv_event_t *event)
         }
         return;
     }
-    if (key->key_code == KEY_LEFTSHIFT || key->key_code == KEY_RIGHTSHIFT) {
-        shift_down_ = key->key_state != KBD_KEY_RELEASED;
-        return;
-    }
+    const bool shift_key = key->key_code == KEY_LEFTSHIFT ||
+                           key->key_code == KEY_RIGHTSHIFT;
+    shift_down_ = STKeyEncoder::next_shift_state(
+        shift_down_, cp0_keyboard_take_discarded_shift(), key->key_code, key->key_state);
+    if (shift_key) return;
     const bool help_key = key->key_code == KEY_HELP ||
                           key->key_code == KEY_F1 ||
                           (key->key_code == KEY_H && (key->mods & KBD_MOD_FN) != 0);

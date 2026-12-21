@@ -8,12 +8,14 @@
 #include "keyboard_input.h"
 #include "commount.h"
 #include "lvgl/lvgl.h"
+#include "lvgl/src/indev/lv_indev_private.h"
 #include "sdl_lvgl.h"
 #include "../cp0_keyboard_key_contract.h"
 #include "cp0_keyboard_navigation_contract.h"
 #include "../cp0_keyboard_input_lifecycle.h"
 #include "../cp0_keyboard_queue.h"
 #include "../cp0_keyboard_text.h"
+#include "cp0_sdl_keyboard_events.h"
 
 
 #include "lvgl/src/drivers/sdl/lv_sdl_mouse.h"
@@ -40,6 +42,8 @@ static void cp0_sdl_keyboard_delete_cb(lv_event_t *event);
 static cp0_keyboard_input_lifecycle_t keyboard_lifecycle;
 static pthread_mutex_t keyboard_init_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int mouse_initialized;
+static lv_indev_t *sdl_mouse_indev;
+static SDL_Window *sdl_mouse_window;
 
 #if defined(EMU_HOST_SDL_KEYBOARD) && defined(__linux__)
 #include <dlfcn.h>
@@ -396,6 +400,61 @@ volatile uint32_t LV_EVENT_KEYBOARD;
 
 void keyboard_pause(void) {}
 void keyboard_resume(void) {}
+static void cp0_sdl_reset_keyboard_indev_state(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
+         indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_read_cb(indev) != cp0_sdl_keyboard_read) continue;
+        lv_indev_reset(indev, NULL);
+        if (indev->group) {
+            lv_obj_t *focused = lv_group_get_focused(indev->group);
+            if (focused) lv_obj_send_event(focused, LV_EVENT_INDEV_RESET, indev);
+        }
+        indev->keypad.last_state = LV_INDEV_STATE_RELEASED;
+        indev->keypad.last_key = 0;
+        indev->state = LV_INDEV_STATE_RELEASED;
+        indev->pr_timestamp = 0;
+        indev->long_pr_sent = 0;
+        indev->wait_until_release = 0;
+    }
+}
+
+static void cp0_sdl_reset_pointer_indev_state(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
+         indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) continue;
+        lv_indev_reset(indev, NULL);
+        if (indev->scroll_throw_anim) {
+            lv_anim_delete(indev, NULL);
+            indev->scroll_throw_anim = NULL;
+        }
+        indev->state = LV_INDEV_STATE_RELEASED;
+        indev->prev_state = LV_INDEV_STATE_RELEASED;
+        indev->pr_timestamp = 0;
+        indev->longpr_rep_timestamp = 0;
+        indev->long_pr_sent = 0;
+        indev->wait_until_release = 0;
+        indev->pointer.pressed = 0;
+        indev->pointer.press_moved = 0;
+        indev->pointer.act_obj = NULL;
+        indev->pointer.scroll_obj = NULL;
+    }
+    if (sdl_mouse_indev == NULL || sdl_mouse_window == NULL) return;
+    SDL_Event event;
+    SDL_zero(event);
+    event.type = SDL_WINDOWEVENT;
+    event.window.windowID = SDL_GetWindowID(sdl_mouse_window);
+    event.window.event = SDL_WINDOWEVENT_LEAVE;
+    lv_sdl_mouse_handler(&event);
+}
+
+void cp0_keyboard_discard_pending_events(void)
+{
+    cp0_sdl_discard_pending_keyboard_events();
+    cp0_sdl_reset_keyboard_indev_state();
+    cp0_sdl_reset_pointer_indev_state();
+}
 void *keyboard_read_thread(void *argv)
 {
     (void)argv;
@@ -606,6 +665,8 @@ static void cp0_sdl_keyboard_delete_cb(lv_event_t *event)
 void lv_sdl_keyboard_handler(SDL_Event *event)
 {
     if (event == NULL) return;
+    if (cp0_sdl_keyboard_event_discarded(&cp0_sdl_keyboard_discard_state, event))
+        return;
     uint32_t win_id = UINT32_MAX;
     switch (event->type) {
     case SDL_KEYDOWN:
@@ -689,7 +750,10 @@ void init_sdl_input(void)
         LV_EVENT_KEYBOARD = lv_event_register_id();
 
     if (!mouse_initialized) {
-        lv_sdl_mouse_create();
+        lv_display_t *display = lv_display_get_default();
+        if (display != NULL && lv_display_get_driver_data(display) != NULL)
+            sdl_mouse_window = lv_sdl_window_get_window(display);
+        sdl_mouse_indev = lv_sdl_mouse_create();
         mouse_initialized = 1;
     }
     lv_indev_t *indev = cp0_sdl_keyboard_create();

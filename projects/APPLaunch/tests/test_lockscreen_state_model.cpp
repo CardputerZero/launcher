@@ -145,4 +145,31 @@ int main()
     press(model, KEY_ESC, UINT32_MAX - 5);
     assert(!model.poll(4).sleep);
     assert(model.poll(9994).sleep);
+
+    // Page UI lock hand-over time must not count toward the 10 s visible-state
+    // timeout: the remaining time is measured from the shifted press tick.
+    model.reset(300000);
+    press(model, KEY_ESC, 300000);
+    assert(model.state() == LockscreenState::PendingUnlock);
+    model.shift_timestamps(45000);
+    assert(!model.poll(354999).sleep);
+    assert(model.state() == LockscreenState::PendingUnlock);
+    assert(model.poll(355000).sleep);
+    assert(model.state() == LockscreenState::Locked);
+
+    // A zero shift leaves the countdown untouched, and a shift across the tick
+    // wrap keeps the timeout measured from the shifted tick.
+    model.reset(400000);
+    press(model, KEY_ESC, 400000);
+    model.shift_timestamps(0);
+    assert(!model.poll(409999).sleep);
+    assert(model.poll(410000).sleep);
+
+    model.reset(UINT32_MAX - 10);
+    press(model, KEY_ESC, UINT32_MAX - 10);
+    assert(model.state() == LockscreenState::PendingUnlock);
+    model.shift_timestamps(20);
+    assert(!model.poll(10008).sleep);
+    assert(model.poll(10009).sleep);
+    assert(model.state() == LockscreenState::Locked);
 }

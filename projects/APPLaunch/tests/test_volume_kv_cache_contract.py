@@ -112,8 +112,14 @@ def test_output_regained_hooks_refresh_kv():
 
     lock_body = function_body(UI_CPP, "void set_external_ui_lock(bool locked)")
     assert lock_body.count("refresh_volume_cache()") == 1
-    assert lock_body.index("ui_screensaver_set_foreground(1)") < lock_body.index("refresh_volume_cache()")
-    assert 'SLOGI("[UI_LOCK] screen returned to launcher")' in lock_body
+    # UI-lock handover (C3): the release path restores the snapshotted screen
+    # state through ui_screensaver_external_handover_end() before re-reading
+    # the mixer; the old set_foreground(1) call is gone.
+    assert "ui_screensaver_set_foreground" not in lock_body
+    assert lock_body.index("ui_screensaver_external_handover_end()") < lock_body.index(
+        "refresh_volume_cache()"
+    )
+    assert 'SLOGI("[UI_LOCK] screen returned to launcher; prior state restored")' in lock_body
 
 
 if __name__ == "__main__":

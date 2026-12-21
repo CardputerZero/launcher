@@ -75,18 +75,24 @@ void set_external_ui_lock(bool locked)
     external_ui_locked = locked;
     lv_indev_t *indev = lv_indev_get_next(nullptr);
     if (locked) {
-        // Same hand-off as Launch::launch_Exec: no lock screen and no key focus
-        // while the external process draws.
-        ui_screensaver_set_foreground(0);
+        // C3: unlike Launch::launch_Exec, a page UI lock takeover does not tear
+        // down the lock screen or deep sleep. Snapshot the launcher's screen
+        // state and freeze its countdowns while the external process draws;
+        // the keypad input group is detached for the same window.
+        ui_screensaver_external_handover_begin();
         external_ui_saved_group = indev ? lv_indev_get_group(indev) : nullptr;
         if (indev) lv_indev_set_group(indev, nullptr);
-        SLOGI("[UI_LOCK] external process owns the screen");
+        SLOGI("[UI_LOCK] external process owns the screen; launcher state preserved");
     } else {
         if (indev) lv_indev_set_group(indev, external_ui_saved_group);
         external_ui_saved_group = nullptr;
-        ui_screensaver_set_foreground(1);
+        // Restore the snapshotted lock/deep-sleep/backlight state and resume
+        // the frozen countdowns with their remaining time.
+        ui_screensaver_external_handover_end();
+        // The external holder may have changed the system mixer volume; refresh
+        // the KV-backed cache after the screen state is restored.
         launcher_media_controls::refresh_volume_cache();
-        SLOGI("[UI_LOCK] screen returned to launcher");
+        SLOGI("[UI_LOCK] screen returned to launcher; prior state restored");
     }
 }
 

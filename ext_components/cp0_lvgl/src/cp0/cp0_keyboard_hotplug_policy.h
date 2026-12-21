@@ -151,6 +151,14 @@ static inline cp0_keyboard_device_slot_action_t cp0_keyboard_device_slot_action(
     return CP0_KEYBOARD_DEVICE_SLOT_APPEND;
 }
 
+static inline void cp0_keyboard_builtin_sysname_after_add(
+    char *builtin_sysname, size_t builtin_sysname_size,
+    bool builtin, bool add_ok)
+{
+    if (!builtin_sysname || builtin_sysname_size == 0) return;
+    if (builtin && !add_ok) builtin_sysname[0] = '\0';
+}
+
 static inline bool cp0_keyboard_udev_is_builtin(
     const char *sysname, const char *syspath,
     const char *builtin_sysname, const char *builtin_syspath_marker)

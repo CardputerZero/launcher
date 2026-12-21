@@ -53,6 +53,19 @@ void ScreensaverModel::note_activity(uint32_t now)
     last_activity_tick_ = now;
 }
 
+void ScreensaverModel::shift_timestamps(uint32_t elapsed)
+{
+    if (elapsed == 0) return;
+    last_activity_tick_ += elapsed;
+}
+
+bool ScreensaverModel::cancel_pending_hold()
+{
+    const bool hint_visible = hold_hint_shown_;
+    clear_hold();
+    return hint_visible;
+}
+
 ScreensaverHoldDecision ScreensaverModel::observe_hold_key(uint32_t key_code, bool released,
                                                            uint32_t now)
 {

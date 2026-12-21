@@ -145,20 +145,24 @@ void test_precedence()
 
     /* Environment variables always win, even when cpos.conf sets the keys. */
     cp0::cpos::ResolvedConfig resolved = cp0::cpos::resolve_config_text(text, inputs);
-    assert(resolved.keyboard_device == "/env/lv-keyboard");
+    /* Keyboard: APPLAUNCH_LINUX_KEYBOARD_DEVICE is the launcher-specific
+     * override and wins over LV_LINUX_KEYBOARD_DEVICE (runtime resolver order). */
+    assert(resolved.keyboard_device == "/env/applaunch-keyboard");
     assert(resolved.keyboard_map == "/env/lv-map");
     assert(resolved.framebuffer_device == "/env/lv-fb");
 
-    inputs.lv_keyboard_device.clear();
+    /* Without APPLAUNCH_LINUX_KEYBOARD_DEVICE, LV_LINUX_KEYBOARD_DEVICE wins;
+     * map/framebuffer keep LV first, then APPLAUNCH. */
+    inputs.applaunch_keyboard_device.clear();
     inputs.lv_keyboard_map.clear();
     inputs.lv_framebuffer_device.clear();
     resolved = cp0::cpos::resolve_config_text(text, inputs);
-    assert(resolved.keyboard_device == "/env/applaunch-keyboard");
+    assert(resolved.keyboard_device == "/env/lv-keyboard");
     assert(resolved.keyboard_map == "/env/applaunch-map");
     assert(resolved.framebuffer_device == "/env/applaunch-fb");
 
     /* With no environment override, explicit cpos.conf keys win. */
-    inputs.applaunch_keyboard_device.clear();
+    inputs.lv_keyboard_device.clear();
     inputs.applaunch_keyboard_map.clear();
     inputs.applaunch_framebuffer_device.clear();
     resolved = cp0::cpos::resolve_config_text(text, inputs);

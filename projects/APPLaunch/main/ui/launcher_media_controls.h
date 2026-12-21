@@ -55,4 +55,16 @@ bool restore_startup_backlight();
 int suspend_backlight();
 void restore_backlight(int raw);
 
+/* Page UI lock hand-over: read only the hardware backlight. Returns false and
+ * leaves *raw untouched when the hardware read fails. */
+bool try_capture_backlight_raw(int *raw);
+/* Page UI lock hand-over: the launcher's own working raw backlight derived from
+ * the persisted brightness setting, independent of changes an external program
+ * made to the hardware before the takeover was observed. */
+int working_backlight_raw();
+/* Page UI lock hand-over: write a captured raw backlight value back.  Zero is
+ * a valid target so a screen-off state can be re-asserted; negative values are
+ * ignored.  Nothing is persisted and the cached brightness model is untouched. */
+void restore_backlight_raw(int raw);
+
 } // namespace launcher_media_controls

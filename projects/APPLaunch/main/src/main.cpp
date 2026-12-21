@@ -11,6 +11,7 @@
 #include "ui/ui.h"
 #include "ui/ui_screensaver.h"
 
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <utility>
@@ -59,7 +60,14 @@ int main(void)
     // programs built on cp0_lvgl never set them and never touch the UI lock.
     launcher_ui_lock::instance().set_callback(
         [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+    // C2: flock releases produce no event, so a waiter owned by PageUiLock
+    // observes an external holder and calls cp0_lvgl_wake() after the lock is
+    // released. cp0_lvgl itself still has no UI lock; it only offers the wake.
+    launcher_ui_lock::instance().set_wake_callback([] { cp0_lvgl_wake(); });
     options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
     options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
+    options.pause_retry_ms = []() -> std::uint32_t {
+        return launcher_ui_lock::instance().waiter_retry_required() ? 1000u : 0u;
+    };
     return cp0_lvgl_run(std::move(options));
 }

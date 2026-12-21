@@ -190,6 +190,7 @@ void Launch::launch_Exec(const std::string &exec, bool keep_root)
         lv_refr_now(disp);
     }
     LVGL_RUN_FLAGE = 1;
+    cp0_keyboard_resume_from_handover();
     ui_screensaver_set_foreground(1);
     launcher_media_controls::refresh_volume_cache();
 }
