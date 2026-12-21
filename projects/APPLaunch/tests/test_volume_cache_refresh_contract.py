@@ -41,6 +41,29 @@ def after_catch_block(text: str, anchor: str) -> str:
     raise AssertionError(f"unterminated catch block after: {anchor}")
 
 
+def catch_blocks(text: str) -> list[str]:
+    blocks = []
+    marker = "} catch (...) {"
+    index = 0
+    while True:
+        catch_index = text.find(marker, index)
+        if catch_index < 0:
+            return blocks
+        brace_index = text.index("{", catch_index)
+        depth = 0
+        for position in range(brace_index, len(text)):
+            if text[position] == "{":
+                depth += 1
+            elif text[position] == "}":
+                depth -= 1
+                if depth == 0:
+                    blocks.append(re.sub(r"\s+", " ", text[brace_index + 1 : position]).strip())
+                    index = position + 1
+                    break
+        else:
+            raise AssertionError("unterminated catch block")
+
+
 assert "refresh_volume_cache" in header
 
 start = source.index("void Launch::lv_go_back_home(")
@@ -68,11 +91,18 @@ release_branch = ui_lock_body[ui_lock_body.index("} else {") :]
 assert release_branch.index("ui_screensaver_set_foreground(1)") < release_branch.index("refresh_volume_cache()")
 
 assert "void refresh_volume_cache() noexcept" in media_normalized
-assert 'SLOGE("volume cache refresh failed");' in media_normalized
-assert 'running_ = false; refresh_pending_ = false; SLOGE("volume cache worker failed to start");' in media_normalized
-assert (
-    "running_ = false; refresh_pending_ = false; "
-    'SLOGE("volume cache refresh worker failed to start");' in media_normalized
+media_catches = catch_blocks(media_source)
+assert any('SLOGE("volume cache refresh failed");' in block for block in media_catches)
+assert any(
+    'running_ = false; refresh_pending_ = false; SLOGE("volume cache worker failed to start");' in block
+    for block in media_catches
 )
-assert 'running_ = false; refresh_pending_ = false; SLOGE("volume cache worker failed");' in media_normalized
+assert any(
+    'running_ = false; refresh_pending_ = false; SLOGE("volume cache refresh worker failed to start");' in block
+    for block in media_catches
+)
+assert any(
+    'running_ = false; refresh_pending_ = false; SLOGE("volume cache worker failed");' in block
+    for block in media_catches
+)
 assert 'SLOGW("volume cache read failed after %d attempts", kStartupVolumeReadAttempts);' in media_normalized
