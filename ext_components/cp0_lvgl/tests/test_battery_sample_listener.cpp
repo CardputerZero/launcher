@@ -28,15 +28,25 @@ int main()
     cp0::battery::notify_sample_listener(info);
     assert(calls == 1 && seen_soc == 3);
 
+    cp0_battery_info_t invalid{};
+    invalid.valid = 0;
+    int seen_valid = -1;
+    cp0::battery::set_sample_listener([&](const cp0_battery_info_t &sample) {
+        ++calls;
+        seen_valid = sample.valid;
+    });
+    cp0::battery::notify_sample_listener(invalid);
+    assert(calls == 2 && seen_valid == 0);
+
     cp0::battery::set_sample_listener([](const cp0_battery_info_t &) { throw 1; });
     cp0::battery::notify_sample_listener(info);
     cp0::battery::clear_sample_listener();
     cp0::battery::set_sample_listener([&](const cp0_battery_info_t &) { ++calls; });
     cp0::battery::notify_sample_listener(info);
-    assert(calls == 2);
+    assert(calls == 3);
     cp0::battery::clear_sample_listener();
     cp0::battery::notify_sample_listener(info);
-    assert(calls == 2);
+    assert(calls == 3);
 
     std::mutex mutex;
     std::condition_variable cv;
