@@ -125,8 +125,12 @@ void on_key(const struct key_item *elm) noexcept
                                   ? launcher_media_controls::VOLUME_STEP_PERCENT
                                   : -launcher_media_controls::VOLUME_STEP_PERCENT;
             const int pct = launcher_media_controls::adjust_volume(delta);
+            /* Render from the shared KV cache so the OSD agrees with Settings. */
+            const int shown = launcher_media_controls::has_cached_volume()
+                                  ? launcher_media_controls::cached_volume()
+                                  : pct;
             launcher_media_osd().show_level(
-                "Volume", pct == 0 ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX, pct);
+                "Volume", shown == 0 ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX, shown);
             return;
         }
         case GlobalHintAction::TOGGLE_MUTE:

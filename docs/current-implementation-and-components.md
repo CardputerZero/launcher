@@ -47,6 +47,12 @@ yields APPLaunch's page UI lock after `lv_timer_enable(false)` and before
 external apps do not use the page UI lock. UI teardown calls
 `ui_screensaver_deinit()`.
 
+APPLaunch caches the system output volume in the cp0_lvgl runtime KV database
+under `audio.volume`. The launcher startup read, external-app/terminal return,
+and page UI lock release refresh it through `launcher_media_controls`; the
+volume shortcut OSD and Settings -> Speaker render from that KV entry, and the
+Speaker page also subscribes to its KV change events.
+
 `projects/APPLaunch/main/SConstruct` compiles `main/src`, `main/ui`, and
 `main/ui/settings`, generates `build/generated/include/generated/page_app.h`,
 and injects the launcher version, channel, build date, and Git commit into the

@@ -85,6 +85,7 @@ void set_external_ui_lock(bool locked)
         if (indev) lv_indev_set_group(indev, external_ui_saved_group);
         external_ui_saved_group = nullptr;
         ui_screensaver_set_foreground(1);
+        launcher_media_controls::refresh_volume_cache();
         SLOGI("[UI_LOCK] screen returned to launcher");
     }
 }

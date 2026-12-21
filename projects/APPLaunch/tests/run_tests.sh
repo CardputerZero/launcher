@@ -16,6 +16,7 @@ python3 "$test_root/test_settings_wifi_signal_contract.py"
 python3 "$test_root/test_settings_ethernet_layout_contract.py"
 python3 "$test_root/test_settings_rtc_layout_contract.py"
 python3 "$test_root/test_settings_volume_initial_selection.py"
+python3 "$test_root/test_volume_kv_cache_contract.py"
 python3 "$test_root/test_preinstalled_app_packaging.py"
 python3 "$test_root/test_settings_storage_build_contract.py"
 python3 "$test_root/test_settings_software_page_contract.py"
@@ -275,10 +276,13 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$(dirname "$0")/../../../ext_components/cp0_lvgl/include" \
     -I"$(dirname "$0")/../../../SDK/github_source/eventpp/include" \
+    -I"$(dirname "$0")/../../../SDK/components/anyany/include" \
     "$(dirname "$0")/test_launcher_media_controls.cpp" \
     "$(dirname "$0")/../main/ui/launcher_media_controls.cpp" \
     "$(dirname "$0")/../main/ui/model/launcher_media_model.cpp" \
     "$(dirname "$0")/../main/ui/model/setup_value_policy.cpp" \
+    "$(dirname "$0")/../../../ext_components/cp0_lvgl/src/cp0_cpos_kv.cpp" \
+    "$(dirname "$0")/../../../SDK/components/anyany/src/any.cpp" \
     -o "$build_dir/test_launcher_media_controls"
 "$build_dir/test_launcher_media_controls"
 

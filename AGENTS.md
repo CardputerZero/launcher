@@ -57,7 +57,7 @@ launcher/
 │   │   ├── *_config_defaults.mk  # 7 build profiles (see §4.1)
 │   │   ├── main/              #   main/{src,ui,ui/{animation,model,page_app,settings},include}/ + main/SConstruct
 │   │   ├── APPLaunch/         #   runtime resource tree (copied wholesale into dist/): bin share lib applications adb
-│   │   ├── tests/             #   42 .cpp unit tests + 17 Python source-contract tests + run_tests.sh (+ low_battery_ui/ runner)
+│   │   ├── tests/             #   42 .cpp unit tests + 18 Python source-contract tests + run_tests.sh (+ low_battery_ui/ runner)
 │   │   └── dist/ build/       #   artifacts (git-ignored, wholly replaced on every build)
 │   ├── ZClaw/                 # ZeroClaw chat/config frontend (SCons, 37 tests)
 │   ├── LaunchWizard/          # OOBE first-boot wizard (SCons for the GUI + CMake for pure-logic tests)
@@ -96,7 +96,7 @@ scons distclean && scons -j$(nproc)
 file dist/M5CardputerZero-APPLaunch            # expect ARM aarch64
 
 # 3. Run tests after changing code (run both; CI only runs the second)
-sh projects/APPLaunch/tests/run_tests.sh          # 42 C++ + 17 Python contracts
+sh projects/APPLaunch/tests/run_tests.sh          # 42 C++ + 18 Python contracts
 sh ext_components/cp0_lvgl/tests/run_tests.sh     # 81 C++
 
 # 4. Build the .deb (**does not compile anything** — packages the existing dist/)
@@ -378,7 +378,7 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 
 | Scope | Command | Size (driven by that runner) | CI |
 | --- | --- | --- | --- |
-| APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 42 `.cpp` + 17 Python contract tests | ❌ not run |
+| APPLaunch | `sh projects/APPLaunch/tests/run_tests.sh` | 42 `.cpp` + 18 Python contract tests | ❌ not run |
 | APPLaunch (LVGL UI) | `sh projects/APPLaunch/tests/low_battery_ui/run_tests.sh` | 1 `.cpp` (needs an LVGL build) | ❌ |
 | cp0_lvgl | `sh ext_components/cp0_lvgl/tests/run_tests.sh` | 81 `.cpp` | ✅ run |
 | cp0_lvgl (Bluetooth, on-device) | `run_bluetooth_reset_test.sh`, `build_bluetooth_backend_smoke.sh` | 2 `.cpp` (need real hardware) | ❌ |
@@ -389,7 +389,7 @@ To make it toggleable under Settings→Launcher: the filename must be listed in 
 
 On-disk file counts are 42 (APPLaunch) and 83 (cp0_lvgl); the hardware/LVGL-dependent tests have their own dedicated runners above.
 
-**Key insight**: `projects/APPLaunch/tests/` contains **17 Python "source contract" tests** that `read_text()` the `.cpp`/`.h` sources directly and assert on **textual structure, call ordering, and specific strings**. Therefore:
+**Key insight**: `projects/APPLaunch/tests/` contains **18 Python "source contract" tests** that `read_text()` the `.cpp`/`.h` sources directly and assert on **textual structure, call ordering, and specific strings**. Therefore:
 
 - changing UI source code can break a test **without a single compile error**;
 - before refactoring, `grep projects/APPLaunch/tests/` for assertions covering the code you are about to touch;

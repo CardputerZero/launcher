@@ -60,6 +60,7 @@ common_flags=(
     "-DTEST_CUSTOM_WALLPAPER=\"$project/APPLaunch/share/images/setting_100.png\""
     "-I$test_dir" "-I$lvgl/.." "-I$lvgl" "-I$component/include"
     "-I$project/main/include" "-I$root/SDK/github_source/eventpp/include"
+    "-I$root/SDK/components/anyany/include"
     "-I$root/SDK/components/utilities/include"
 )
 
@@ -91,6 +92,11 @@ for name in cp0_keyboard_queue cp0_keyboard_text cp0_esc_state; do
     object="$build_dir/cp0/$name.o"
     objects+=("$object")
     compile "$component/src/$name.c" "$object"
+done
+for source in "$component/src/cp0_cpos_kv.cpp" "$root/SDK/components/anyany/src/any.cpp"; do
+    object="$build_dir/cp0/$(basename -- "$source").o"
+    objects+=("$object")
+    compile "$source" "$object"
 done
 for name in model/screensaver_model.cpp \
             model/lockscreen_wallpaper.cpp \

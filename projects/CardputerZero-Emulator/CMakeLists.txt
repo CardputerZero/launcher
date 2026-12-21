@@ -555,6 +555,8 @@ if(EMSCRIPTEN)
         src/cp0_web_runtime.cpp
         src/emu_service_stubs.cpp
         ${CP0_LVGL_APP_COMMON_SRCS}
+        ${CP0_LVGL}/src/cp0_cpos_kv.cpp
+        ${ANYANY_DIR}/src/any.cpp
         ${CP0_LVGL}/src/web/cp0_hal_stubs_web.c
     )
 
