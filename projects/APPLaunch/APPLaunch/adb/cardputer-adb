@@ -41,16 +41,58 @@ CONFIG_TXT=/boot/firmware/config.txt
 TRYBOOT_TXT=/boot/firmware/tryboot.txt
 [ -f "$TRYBOOT_TXT" ] || TRYBOOT_TXT=/boot/tryboot.txt
 
+cleanup_config_tmp() {
+    [ -n "${config_tmp_dir:-}" ] || return 0
+    rm -f "${config_tmp_dir}"/orig.* "${config_tmp_dir}"/new.* 2>/dev/null || true
+    rmdir "${config_tmp_dir}" 2>/dev/null || true
+    config_tmp_dir=
+}
+
+restore_config_files() {
+    restore_index=0
+    for restore_cfg in "$CONFIG_TXT" "$TRYBOOT_TXT"; do
+        [ -f "$restore_cfg" ] || continue
+        if [ -f "${config_tmp_dir}/orig.${restore_index}" ]; then
+            cat "${config_tmp_dir}/orig.${restore_index}" > "$restore_cfg" 2>/dev/null || true
+        fi
+        restore_index=$((restore_index + 1))
+    done
+}
+
 write_config_files() {
     # Run the same edit on config.txt and, on boot-guard images, tryboot.txt
     # (the Linux boot configuration selected by the one-shot tryboot flag).
-    rc=0
     for cfg in "$CONFIG_TXT" "$TRYBOOT_TXT"; do
         [ -f "$cfg" ] || continue
         [ -w "$cfg" ] || die "cannot write $cfg"
-        "$@" "$cfg" || rc=1
+        [ -w "$(dirname -- "$cfg")" ] || die "cannot write directory for $cfg"
     done
-    return "$rc"
+    config_tmp_dir=$(mktemp -d /tmp/cardputer-adb.XXXXXX) || die "cannot create temp directory"
+    index=0
+    for cfg in "$CONFIG_TXT" "$TRYBOOT_TXT"; do
+        [ -f "$cfg" ] || continue
+        target=$cfg
+        cat "$target" > "${config_tmp_dir}/orig.${index}" || { cleanup_config_tmp; die "cannot back up $target"; }
+        cat "$target" > "${config_tmp_dir}/new.${index}" || { cleanup_config_tmp; die "cannot copy $target"; }
+        if ! "$@" "${config_tmp_dir}/new.${index}"; then
+            cleanup_config_tmp
+            die "failed to edit $target"
+        fi
+        index=$((index + 1))
+    done
+    index=0
+    for cfg in "$CONFIG_TXT" "$TRYBOOT_TXT"; do
+        [ -f "$cfg" ] || continue
+        target=$cfg
+        if ! cat "${config_tmp_dir}/new.${index}" > "$target"; then
+            restore_config_files
+            cleanup_config_tmp
+            die "failed to write $target"
+        fi
+        index=$((index + 1))
+    done
+    cleanup_config_tmp
+    return 0
 }
 
 log() { echo "[cardputer-adb] $*"; }
@@ -219,14 +261,15 @@ EOF
 peripheral_config_edit() {
     cfg=$1
     if grep -qE '^[[:space:]]*otg_mode=1' "$cfg"; then
-        sed -i 's/^[[:space:]]*otg_mode=1.*/# otg_mode=1  # disabled by cardputer-adb/' "$cfg"
+        sed -i 's/^[[:space:]]*otg_mode=1.*/# otg_mode=1  # disabled by cardputer-adb/' "$cfg" || return 1
     fi
     if grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=host' "$cfg"; then
-        sed -i 's/^[[:space:]]*dtoverlay=dwc2,dr_mode=host/# &/' "$cfg"
+        sed -i 's/^[[:space:]]*dtoverlay=dwc2,dr_mode=host/# &/' "$cfg" || return 1
     fi
     if ! grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral' "$cfg"; then
-        printf '\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n' >> "$cfg"
+        printf '\n[all]\ndtoverlay=dwc2,dr_mode=peripheral\n' >> "$cfg" || return 1
     fi
+    return 0
 }
 
 ensure_peripheral() {
@@ -246,15 +289,16 @@ host_config_edit() {
     cfg=$1
     # Drop the peripheral overlay we appended on enable.
     if grep -qE '^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral' "$cfg"; then
-        sed -i '/^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral/d' "$cfg"
+        sed -i '/^[[:space:]]*dtoverlay=dwc2,dr_mode=peripheral/d' "$cfg" || return 1
     fi
     # Restore otg_mode / host overlay that enable may have commented out.
     if grep -qE '^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb' "$cfg"; then
-        sed -i 's/^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb.*/otg_mode=1/' "$cfg"
+        sed -i 's/^[[:space:]]*#[[:space:]]*otg_mode=1.*disabled by cardputer-adb.*/otg_mode=1/' "$cfg" || return 1
     fi
     if grep -qE '^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host' "$cfg"; then
-        sed -i 's/^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2,dr_mode=host/' "$cfg"
+        sed -i 's/^[[:space:]]*#[[:space:]]*dtoverlay=dwc2,dr_mode=host/dtoverlay=dwc2,dr_mode=host/' "$cfg" || return 1
     fi
+    return 0
 }
 
 ensure_host() {
