@@ -51,6 +51,9 @@ static int mock_pthread_create(pthread_t *thread, const pthread_attr_t *attr,
 #define realpath mock_realpath
 #define pthread_create mock_pthread_create
 #include "../src/cp0/cp0_lvgl_keyboard.c"
+/* Newer glibc defines _XOPEN_SOURCE=800 under _GNU_SOURCE; included C files must not override it. */
+#undef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 800
 #include "../src/cp0/cp0_keyboard_device.c"
 #undef clock_gettime
 #undef poll

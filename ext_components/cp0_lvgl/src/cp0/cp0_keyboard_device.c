@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
+#endif
 
 #include "cp0_keyboard_device.h"
 
