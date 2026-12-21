@@ -161,10 +161,14 @@ def test_system_replaces_about_with_requested_entries():
         r'append_child\(\s*system,\s*SettingEntry\{"([^"]+)"',
         system,
     )
-    assert system_entries == ["Software", "Storage", "Licenses"]
+    assert system_entries == ["Software", "Board", "Storage", "Licenses"]
     assert "settings_update_page_factory" in system
+    assert "settings_board_page_factory" in system
     assert "settings_storage_page_factory" in system
     assert "settings_credit_page_factory" in system
+    assert system.index('SettingEntry{"Software"') < system.index(
+        'SettingEntry{"Board"'
+    ) < system.index('SettingEntry{"Storage"')
     assert "boot_actions::Action::Reboot" in system
     assert "boot_actions::Action::Shutdown" in system
     assert system.index("boot_actions::Action::Reboot") < system.index(

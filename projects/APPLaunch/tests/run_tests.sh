@@ -12,6 +12,7 @@ python3 "$test_root/test_runner_refresh_contract.py"
 python3 "$test_root/test_startup_sound_handoff_contract.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
+python3 "$test_root/test_settings_board_contract.py"
 python3 "$test_root/test_settings_persistence_contract.py"
 python3 "$test_root/test_settings_wifi_enable_copy_contract.py"
 python3 "$test_root/test_settings_wifi_signal_contract.py"
@@ -188,6 +189,17 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$settings_ui_root/settings_storage_model.cpp" \
     -o "$build_dir/test_settings_storage_model"
 "$build_dir/test_settings_storage_model"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/components/anyany/include" \
+    -I"$test_root/../../../SDK/components/utilities/include" \
+    -I"$test_root/../../../SDK/github_source/eventpp/include" \
+    "$test_root/test_settings_board_model.cpp" \
+    "$settings_ui_root/../model/board_info_model.cpp" \
+    "$test_root/../../../ext_components/cp0_lvgl/src/cp0_cpos_kv.cpp" \
+    "$test_root/../../../SDK/components/anyany/src/any.cpp" \
+    -o "$build_dir/test_settings_board_model"
+"$build_dir/test_settings_board_model"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$settings_ui_root" \
     "$test_root/test_settings_battery_info_model.cpp" \

@@ -815,6 +815,8 @@ void UISettingTreePage::create_page_detail()
         mode_tree.append_child(system,
                                SettingEntry{"Software", settings_update_page_factory, PageType::FullCustom});
         mode_tree.append_child(system,
+                               SettingEntry{"Board", settings_board_page_factory, PageType::FullCustom});
+        mode_tree.append_child(system,
                                SettingEntry{"Storage", settings_storage_page_factory, PageType::FullCustom});
         mode_tree.append_child(system,
                                SettingEntry{"Licenses", settings_credit_page_factory, PageType::FullCustom});
