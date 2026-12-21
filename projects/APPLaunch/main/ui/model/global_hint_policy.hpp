@@ -29,6 +29,7 @@ struct GlobalHintKeyInput {
     bool control = false;
     bool alt = false;
     bool shift = false;
+    bool builtin = false;
 };
 
 class GlobalHintPolicy

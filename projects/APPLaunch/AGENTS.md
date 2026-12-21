@@ -133,7 +133,7 @@ if (keyboard_root && LV_EVENT_KEYBOARD != 0) {
 
 Include `keyboard_input.h` when using this path. The useful fields are
 `key_code`, `semantic_key`, `key_state`, `utf8`, `codepoint`, `mods`, `keysym`,
-`sym_name`, and `input_context`. Use `key_code` for the physical Linux `KEY_*`
+`sym_name`, `input_context`, and `builtin`. Use `key_code` for the physical Linux `KEY_*`
 identity, `semantic_key` for context-normalized navigation, `utf8` for text,
 `KBD_KEY_PRESSED`/`KBD_KEY_RELEASED`/`KBD_KEY_REPEATED` for state, and
 `KBD_MOD_*` for modifiers. APPLaunch callbacks may use the helpers in
@@ -143,10 +143,18 @@ identity, `semantic_key` for context-normalized navigation, `utf8` for text,
 The Cardputer uses a shared keyboard layout. In the default navigation
 context, the physical keys map as `KEY_F` → up, `KEY_X` → down, `KEY_Z` → left,
 and `KEY_C` → right. Custom `LV_EVENT_KEYBOARD` handlers that process
-physical repeat events should match the raw `key_code` when they need these
-keyboard-specific controls. The native `LV_EVENT_KEY` path receives the
-context-normalized LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/
-`LV_KEY_LEFT`/`LV_KEY_RIGHT`.
+physical repeat events should match `semantic_key` (falling back to `key_code`)
+so the built-in keypad keeps these controls and external keyboards keep the
+letters. Custom `LV_EVENT_KEYBOARD` handlers that confirm on Enter must match
+both `KEY_ENTER` and `KEY_KPENTER`; the native `LV_EVENT_KEY` path receives
+`LV_KEY_ENTER` for both. `launcher_ui::text_input::key_text()` returns empty
+for Ctrl/Alt combinations, bytes below 0x20 and DEL (0x7f); other text paths
+that read `utf8` directly must reject control characters themselves and may
+still accept Alt+letter. Use
+`key_item::builtin` when a shortcut must apply only to the
+built-in keypad. The native `LV_EVENT_KEY` path receives the context-normalized
+LVGL key and can continue using `LV_KEY_UP`/`LV_KEY_DOWN`/`LV_KEY_LEFT`/
+`LV_KEY_RIGHT`.
 
 Do not parse `LV_EVENT_KEY` with `keyboard_item()` or cast its parameter to
 `key_item`; native LVGL key events have different parameter semantics and must
@@ -193,7 +201,9 @@ intercept state during teardown.
 
 The implementation sources of truth are
 `ext_components/cp0_lvgl/src/cp0/cp0_keyboard_lvgl_input.c` for device builds,
-`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` for SDL builds, and
+`ext_components/cp0_lvgl/src/sdl/sdl_lvgl_keyboard.c` for SDL builds,
+`projects/CardputerZero-Emulator/src/cp0_web_runtime.cpp` for the Windows/Web
+emulator (set `semantic_key` and `builtin` there too), and
 `ext_components/cp0_lvgl/include/keyboard_input.h` for the custom event
 contract.
 
@@ -210,12 +220,55 @@ Initialize the lock screen after `launcher_ui::init()` and deinitialize it in
 `ui_screensaver_set_foreground(0)` before handing off input/timers to an external
 process and `ui_screensaver_set_foreground(1)` after restoring home. This clears
 the lock and restarts the idle interval; it does not resume a previous lock state.
-`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`, wired to
-`Cp0LvglRunOptions::on_ui_lock` in `main/src/main.cpp`) makes the same calls when an
-outside process takes and releases the screen through the screen token
-`/tmp/M5CardputerZero-APPLaunch_fcntl.lock`; it also detaches and restores the
-keypad input group. The token is the exclusive `flock(LOCK_EX)` held by whoever
-owns the screen (see §6.1 of the root `AGENTS.md`).
+External apps do not use APPLaunch's page UI lock: `launch_Exec()` calls
+`launcher_ui_lock::instance().yield_for_external_app()` after `lv_timer_enable(false)`
+and before `ExecBlocking`, so the launcher does not hold the token while the child
+runs, then `reclaim_after_external_app()` before the post-child repaint (the
+synchronous `lv_refr_now()` only runs when the token was reclaimed).
+`reclaim_after_external_app()` only re-takes a token that
+`yield_for_external_app()` actually yielded (or that was paused for another
+holder); when the runner hooks are not wired (for example the desktop
+emulator's own loop), launching an external app does not start owning the lock.
+
+`launcher_ui::set_external_ui_lock()` (`main/ui/ui.cpp`) makes the same lock-screen
+calls when another program takes and releases the screen through the page UI lock;
+it also detaches and restores the keypad input group. It is called from the
+callback wired in `main/src/main.cpp`.
+
+### Page UI lock (`main/ui/launcher_ui_lock.{hpp,cpp}`)
+
+The page UI lock (`ScreenToken` + `PageUiLock` + process-wide `instance()`) is
+implemented and owned by APPLaunch alone, in namespace `launcher_ui_lock`
+(`main/ui/launcher_ui_lock.{hpp,cpp}`). Its default path is
+`launcher_ui_lock::kDefaultLockPath` = `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`.
+The shared `cp0_lvgl` component has no UI lock, no `ScreenToken` and no `lock_file`
+path; its runner only offers the neutral `Cp0LvglRunOptions::update_gate` and
+`before_sleep` hooks. Programs built on `cp0_lvgl` (AppStore, ZClaw, HelloWorld,
+LaunchWizard) must not and need not touch the UI lock.
+
+`main/src/main.cpp` wires the runner hooks to the lock:
+
+```cpp
+launcher_ui_lock::instance().set_callback(
+    [](bool locked) { launcher_ui::set_external_ui_lock(locked); });
+options.update_gate = []() { return launcher_ui_lock::instance().begin_frame(); };
+options.before_sleep = []() { launcher_ui_lock::instance().end_frame(); };
+```
+
+`teardown` calls `launcher_ui_lock::instance().shutdown()` before
+`launcher_ui::deinit()`. `Cp0LvglRunOptions::on_ui_lock` no longer exists.
+`begin_frame()` tries the token before each update; `end_frame()` releases it
+before sleeping; while another process holds it the runner clears pending input,
+sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake, and on release it sets
+`LVGL_RUN_FLAGE = 1` and repaints the whole screen. The token is the exclusive
+`flock(LOCK_EX)` held by whoever owns the screen; releasing it does not wake a
+sleeping runner (C2 wake-latency caveat). See §6.1 of the root `AGENTS.md` for the
+protocol, the C2/C4 caveats and the `9>&-` fd-inheritance note.
+
+Unit tests: `tests/test_ui_lock.cpp` (`ScreenToken`) and
+`tests/test_launcher_ui_lock.cpp` (`PageUiLock` transitions); the external-app
+ordering, including C1 yield/reclaim, is asserted by
+`tests/test_external_framebuffer_ownership.py`.
 
 `settings/settings_screen_timeout_page.*` implements Screen -> DarkTime.
 It reads and saves `dark_time` through `GetInt`, `SetInt`, and `Save`, with

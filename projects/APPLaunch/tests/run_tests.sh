@@ -8,6 +8,7 @@ settings_ui_root=$(CDPATH= cd -- "$test_root/../main/ui/settings" && pwd)
 python3 "$test_root/test_carousel_border_contract.py"
 python3 "$test_root/test_adb_boot_config.py"
 python3 "$test_root/test_external_framebuffer_ownership.py"
+python3 "$test_root/test_ui_lock_ownership.py"
 python3 "$test_root/test_settings_input_font_contract.py"
 python3 "$test_root/test_settings_menu_order.py"
 python3 "$test_root/test_settings_persistence_contract.py"
@@ -23,7 +24,9 @@ python3 "$test_root/test_static_resource_staging.py"
 python3 "$test_root/test_lockscreen_contract.py"
 python3 "$test_root/test_power_contract.py"
 python3 "$test_root/test_home_icon_fallback_contract.py"
+python3 "$test_root/test_ip_panel_hostname_contract.py"
 python3 "$test_root/test_lodepng_override_contract.py"
+python3 "$test_root/test_external_keyboard_copy_contract.py"
 PYTHONPATH="$test_root/..${PYTHONPATH:+:$PYTHONPATH}" \
     python3 "$test_root/test_config_default_file.py"
 build_dir="${TMPDIR:-/tmp}/applaunch-tests"
@@ -98,6 +101,10 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -o "$build_dir/test_ip_panel_model"
 "$build_dir/test_ip_panel_model"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_ip_panel_hostname_scroll.cpp" \
+    -o "$build_dir/test_ip_panel_hostname_scroll"
+"$build_dir/test_ip_panel_hostname_scroll"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
     "$test_root/test_ip_panel_shortcut_action.cpp" \
     -o "$build_dir/test_ip_panel_shortcut_action"
@@ -154,6 +161,14 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     "$settings_ui_root/settings_extport.cpp" \
     -o "$build_dir/test_settings_extport"
 "$build_dir/test_settings_extport"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$settings_ui_root" \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/github_source/eventpp/include" \
+    "$test_root/test_settings_external_keyboard.cpp" \
+    "$settings_ui_root/settings_external_keyboard.cpp" \
+    -o "$build_dir/test_settings_external_keyboard"
+"$build_dir/test_settings_external_keyboard"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_settings_wifi_signal.cpp" \
     -o "$build_dir/test_settings_wifi_signal"
@@ -289,6 +304,22 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
 
+# Page UI lock: ScreenToken (moved from cp0_lvgl) and PageUiLock/C1 hand-off.
+ui_lock_wrap_flags=""
+if [ "$(uname -s)" = Linux ]; then
+    ui_lock_wrap_flags="-DLOCK_TEST_WRAP_FLOCK=1 -Wl,--wrap=flock"
+fi
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror $ui_lock_wrap_flags \
+    "$test_root/test_ui_lock.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_ui_lock"
+"$build_dir/test_ui_lock"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_launcher_ui_lock.cpp" \
+    "$test_root/../main/ui/launcher_ui_lock.cpp" \
+    -o "$build_dir/test_launcher_ui_lock"
+"$build_dir/test_launcher_ui_lock"
+
 # Exercise font fallback and the Bluetooth page with real LVGL on the host.
 repo_root=$(CDPATH= cd -- "$test_root/../../.." && pwd)
 lvgl_root="${LVGL_ROOT:-$repo_root/SDK/github_source/lvgl/lvgl_9_5/lvgl}"
@@ -317,7 +348,7 @@ gc_sections_flag="-Wl,--gc-sections"
 if [ "$(uname -s)" = "Darwin" ]; then
     gc_sections_flag="-Wl,-dead_strip"
 fi
-${CXX:-g++} -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
+${CXX:-g++} -fno-sanitize=vptr -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
     -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
     -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
     -I"$repo_root/ext_components/cp0_lvgl/include" \
@@ -345,6 +376,34 @@ ${CXX:-g++} -std=c++17 -fno-access-control -pthread \
     "$test_root/bluetooth_ui/test_bluetooth_ui.cpp" \
     "$@" -lm $sdl_libs -o "$bluetooth_build_dir/test_bluetooth_ui"
 "$bluetooth_build_dir/test_bluetooth_ui"
+
+wifi_build_dir="$build_dir/wifi_ui"
+mkdir -p "$wifi_build_dir"
+${CXX:-g++} -std=c++17 -fno-access-control -pthread -ffunction-sections "$gc_sections_flag" \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$repo_root/ext_components/cp0_lvgl/include" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    -I"$repo_root/SDK/github_source/eventpp/include" \
+    -I"$repo_root/SDK/components/utilities/include" \
+    $sdl_cflags \
+    "$repo_root/ext_components/cp0_lvgl/src/cp0_font_service.cpp" \
+    "$settings_ui_root/settings_wifi_page.cpp" \
+    "$test_root/wifi_ui/test_wifi_ui.cpp" \
+    "$@" -lm $sdl_libs -o "$wifi_build_dir/test_wifi_ui"
+"$wifi_build_dir/test_wifi_ui"
+
+help_layout_dir="$build_dir/terminal_help_ui"
+mkdir -p "$help_layout_dir"
+${CXX:-g++} -std=c++17 -pthread -ffunction-sections "$gc_sections_flag" \
+    -DLV_CONF_INCLUDE_SIMPLE -DLV_KCONFIG_IGNORE \
+    -I"$test_root/low_battery_ui" -I"$lvgl_root/.." -I"$lvgl_root" \
+    -I"$test_root/../main/include" -I"$test_root/../main/ui" \
+    $sdl_cflags \
+    "$test_root/../main/ui/python_terminal_help.cpp" \
+    "$test_root/terminal_help_ui/test_terminal_help_layout.cpp" \
+    "$@" -lm $sdl_libs -o "$help_layout_dir/test_terminal_help_layout"
+"$help_layout_dir/test_terminal_help_layout"
 
 # Carousel titles must not rewrite label->text in place (LVGL dots mode).
 title_clip_dir="$build_dir/title_clip_ui"

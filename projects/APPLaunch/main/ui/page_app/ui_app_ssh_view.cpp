@@ -58,7 +58,7 @@ void UISSHPage::create_ui()
         rollback();
         return;
     }
-    lv_label_set_text(hint, "KEY_HELP:Help");
+    lv_label_set_text(hint, "Fn+H/F1:Help");
     lv_obj_set_align(hint, LV_ALIGN_RIGHT_MID);
     lv_obj_set_x(hint, -4);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x7EA8D8), LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -104,7 +104,7 @@ bool UISSHPage::build_help_view()
     if (!add_label("Help", 6, 0x58A6FF, &lv_font_montserrat_16) ||
         !add_label("Connect to other devices via SSH (Secure Shell).", 31,
                    0xE6EDF3, &lv_font_montserrat_12, true) ||
-        !add_label("fn + F / X: move input field", 65, 0xE6EDF3, &lv_font_montserrat_12) ||
+        !add_label("Arrows or fn + F / X: move field", 65, 0xE6EDF3, &lv_font_montserrat_12) ||
         !add_label("OK: connect", 84, 0xE6EDF3, &lv_font_montserrat_12) ||
         !add_label("TAB: save", 103, 0xE6EDF3, &lv_font_montserrat_12) ||
         !add_label("ESC: back", 132, 0x46DC87, &lv_font_montserrat_10)) {

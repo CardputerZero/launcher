@@ -23,6 +23,7 @@ EXPECTED_ROOT_ORDER = [
     "Wi-Fi",
     "Ethernet",
     "Bluetooth",
+    "Keyboard",
     "ExtPort",
     "Battery",
     "Launcher",
@@ -126,6 +127,20 @@ def test_ext_port_order_and_hardware_mappings():
     assert 'SettingEntry{"Grove 5V", std::bind(&ext_port_com, "GROVE5V"' in SETTINGS_PAGE
 
 
+def test_keyboard_menu_exposes_external_keyboard_toggle():
+    builder = settings_tree_builder()
+    keyboard_entries = re.findall(
+        r'append_child\(\s*keyboard,\s*SettingEntry\{"([^"]+)"',
+        builder,
+    )
+    assert keyboard_entries == ["External"]
+    assert 'SettingEntry{"External", external_keyboard_api, true}' in SETTINGS_PAGE
+    assert (
+        "external_keyboard->status_read_policy = SettingStatusReadPolicy::Direct;"
+        in SETTINGS_PAGE
+    )
+
+
 def test_launcher_settings_use_builtin_and_release_preinstalled_apps():
     assert SETTINGS_ADAPTER.count("launcher_app_registry_entries(&count)") == 2
     assert "launcher_builtin_app_registry_entries(&count)" not in SETTINGS_ADAPTER
@@ -169,5 +184,6 @@ if __name__ == "__main__":
     test_wifi_menu_uses_product_labels_without_changing_actions()
     test_ethernet_is_a_submenu_with_enable_and_existing_info_page()
     test_ext_port_order_and_hardware_mappings()
+    test_keyboard_menu_exposes_external_keyboard_toggle()
     test_launcher_settings_use_builtin_and_release_preinstalled_apps()
     test_system_replaces_about_with_requested_entries()

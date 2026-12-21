@@ -216,6 +216,16 @@ public:
     template <typename Function>
     bool start(Function &&function)
     {
+#if defined(__EMSCRIPTEN__)
+        try {
+            auto stop_token = std::make_shared<std::atomic_bool>(false);
+            auto work = std::forward<Function>(function);
+            invoke_work(work, stop_token);
+        } catch (...) {
+            return false;
+        }
+        return true;
+#else
         using Work = typename std::decay<Function>::type;
 
         StopToken stop_token;
@@ -246,6 +256,7 @@ public:
             return false;
         }
         return true;
+#endif
     }
 
     void cancel() noexcept

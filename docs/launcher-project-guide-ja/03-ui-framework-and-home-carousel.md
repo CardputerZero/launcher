@@ -433,21 +433,27 @@ lv_obj_add_event_cb(screen(), on_home_key,
 `on_home_key()` は所有元の `UILaunchPage` インスタンス上で `handle_home_key()` を呼びます。ロジックは次のとおりです。
 
 ```text
-Press LEFT/Z
+Press LEFT (or built-in Z)
   -> audio_play_switch()
   -> switch_right()
 
-Press RIGHT/C
+Press RIGHT (or built-in C)
   -> audio_play_switch()
   -> switch_left()
 
-Release ENTER
+Release ENTER (or keypad ENTER)
   -> audio_play_enter()
   -> launch_selected_app()
 
 ```
 
-コードはまず `fzxc_to_arrow()` によって `F/X/Z/C` を矢印キーへマップします。
+コードはまず正規化された `semantic_key` を読み、空の場合だけ `fzxc_to_arrow()` にフォールバックします：
+
+```cpp
+uint32_t code = elm->semantic_key ? elm->semantic_key : fzxc_to_arrow(elm->key_code);
+```
+
+内蔵 `F/X/Z/C` は `semantic_key` を通じて `KEY_UP/DOWN/LEFT/RIGHT` として届き、外付けキーボードでは `F/X/Z/C` は文字のままです。`fzxc_to_arrow()` は `semantic_key` のないイベント用のフォールバックです：
 
 ```cpp
 KEY_F -> KEY_UP

@@ -472,6 +472,22 @@ polkit.addRule(function(action, subject) {
 """
 
 
+def _network_polkit_text() -> str:
+    return """// Permit administrators to manage NetworkManager connections without a
+// graphical login session. APPLaunch runs as a systemd user service and
+// cannot answer polkit authentication prompts.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.NetworkManager.network-control" ||
+         action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
+         action.id == "org.freedesktop.NetworkManager.wifi.scan" ||
+         action.id == "org.freedesktop.NetworkManager.enable-disable-wifi") &&
+        subject.isInGroup("sudo")) {
+        return polkit.Result.YES;
+    }
+});
+"""
+
+
 def _updater_script_text() -> str:
     return r"""#!/bin/sh
 set -eu
@@ -1039,6 +1055,10 @@ def prepare_package_tree(
         _write_text(
             paths.package_root / Path(*POLKIT_RULES_PATH.parts) / "60-applaunch-updater.rules",
             _updater_polkit_text(),
+        )
+        _write_text(
+            paths.package_root / Path(*POLKIT_RULES_PATH.parts) / "60-applaunch-network.rules",
+            _network_polkit_text(),
         )
         _write_text(
             paths.package_root / Path(*LIBEXEC_PATH.parts) / "applaunch-updater",

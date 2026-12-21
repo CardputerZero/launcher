@@ -16,6 +16,7 @@
 #include "settings_brightness_page.hpp"
 #include "settings_confirmation_page.hpp"
 #include "settings_ethernet_controller.hpp"
+#include "settings_external_keyboard.hpp"
 #include "settings_menu_roller.hpp"
 #include "settings_rtc_page.hpp"
 #include "settings_screen_timeout_page.hpp"
@@ -720,6 +721,13 @@ void UISettingTreePage::create_page_detail()
         mode_tree.append_child(bluetooth,
                                SettingEntry{"Paired Devices", bluetooth_connected_page_factory, PageType::FullCustom});
         mode_tree.append_child(bluetooth, SettingEntry{"Scan", bluetooth_scan_page_factory, PageType::FullCustom});
+    }
+
+    {
+        NodeIter keyboard = mode_tree.append_child(root, SettingEntry{"Keyboard", roller_page_factory});
+        NodeIter external_keyboard =
+            mode_tree.append_child(keyboard, SettingEntry{"External", external_keyboard_api, true});
+        external_keyboard->status_read_policy = SettingStatusReadPolicy::Direct;
     }
 
     {

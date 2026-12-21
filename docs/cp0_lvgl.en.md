@@ -37,7 +37,8 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
-    std::function<void(bool locked)> on_ui_lock;
+    std::function<bool()> update_gate;
+    std::function<void()> before_sleep;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -45,7 +46,7 @@ void cp0_lvgl_wake();
 
 The runner supports one successful run per process. Its order is `lv_init`, `after_lvgl_init`, `cp0_lvgl_init`, `after_resource_init`, `setup`, the LVGL timer loop, `teardown`, and service cleanup. A false `setup`, an exception, or a missing display returns 1. `should_quit` ends the loop; `cp0_lvgl_wake()` wakes a loop waiting for the next LVGL timer.
 
-Screen token: another program takes the screen through `cp0_file_path("lock_file")` (`/tmp/M5CardputerZero-APPLaunch_fcntl.lock` on the device and SDL). The protocol is one rule: whoever writes the framebuffer holds `flock(LOCK_EX)` on that file for as long as it owns the screen, for example `exec 9>>"$lock"; flock 9` (blocking) or `flock -n 9`. The kernel drops the lock when the holder dies - normal exit, crash, `SIGKILL`, OOM - so writers need no cleanup protocol and the runner reads neither `/proc` nor pids. Before each update the runner tries `flock(LOCK_EX | LOCK_NB)`: only the holder of the token runs `lv_timer_handler()` and flushes, then releases it immediately, so an external program can take the screen between updates. While another program holds it, the runner skips LVGL timers, stops dispatching input, sets `LVGL_RUN_FLAGE = 0` and sleeps until the next wake (keyboard or `cp0_lvgl_wake()`) - the device backend does not poll. When the token comes back the runner sets `LVGL_RUN_FLAGE = 1` and repaints the whole screen, because the framebuffer may have been painted while it slept; the same full repaint follows any unbounded sleep. `on_ui_lock(true/false)` runs on the LVGL thread on each transition. The file content is ignored (an empty file is fine), and the token is bound to the inode, so do not delete or recreate the lock file while programs use it. If the file cannot be opened, or on Windows/Web backends, the runner draws without the token instead of freezing the UI.
+Frame hooks: `cp0_lvgl` implements no screen ownership and no UI lock of its own. `update_gate` is a neutral, generic per-update gate called on the LVGL thread at the top of each loop iteration: when it returns false the runner sets `LVGL_RUN_FLAGE = 0`, clears pending input and sleeps until the next wake (on the device with `wake_on_keyboard_input` it sleeps until a keyboard wake or `cp0_lvgl_wake()`, otherwise it retries after 200 ms; the SDL backend retries after 100 ms). When the gate reopens the runner sets `LVGL_RUN_FLAGE = 1` and requests a full repaint. The runner re-checks the gate after input dispatch and before `lv_timer_handler()`, because an input callback may block and change the gate state. `before_sleep` is called on the LVGL thread right before the runner blocks waiting for the next event (after each update and before idle/paused waits), so a gate owner can release its drawing resource. Consumers that do not need these hooks leave them empty; only APPLaunch uses them to implement its own page UI lock, and other programs built on `cp0_lvgl` must not use them to lock the screen. Exceptions thrown by either hook are caught and logged (`update_gate` is treated as true).
 
 `AppPageRoot` owns an LVGL screen and input group. `AppPage` adds the standard content container `ui_APP_Container` and top bar. `AppPageWithBottomBarLayout` adds `ui_BOTTOM_Container`. Use `cp0_lvgl_start_app_page(AppPageRoot&)` for an existing page or `cp0_lvgl_start_app<PageT>(args...)` to construct and load one. Create and destroy page objects on the LVGL thread. The standard top bar is 20 px high.
 
@@ -60,6 +61,7 @@ Declarations are in `include/cp0_lvgl_app.h` and `include/hal_lvgl_bsp.h`. Unles
 ```c
 void cp0_lvgl_init(void);
 const char *cp0_file_path_c(const char *file);
+int cp0_external_keyboard_config_enabled(void);
 int cp0_dir_list(const char *path, cp0_dirent_t *entries, int max_entries, int *out_count);
 cp0_watcher_t cp0_dir_watch_start(const char *path);
 int cp0_dir_watch_poll(cp0_watcher_t watcher);
@@ -67,7 +69,9 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` resolves logical names such as `applications`, `appstore_exec`, `calculator_exec`, `adb_helper`, `launcher_settings`, `oobe_marker`, `home_dir`, `lock_file`, `keyboard_device`, `keyboard_map`, and `share/images/`, `share/audio/`, or font resources. The returned C string belongs to a thread-local cache; copy it if it must outlive the call. Watch handles are nonzero module-owned values and may only be passed to the matching start/poll/stop functions.
+`cp0_file_path_c` resolves logical names such as `applications`, `appstore_exec`, `calculator_exec`, `adb_helper`, `launcher_settings`, `oobe_marker`, `home_dir`, `keyboard_device`, `keyboard_map`, and `share/images/`, `share/audio/`, or font resources. The returned C string belongs to a thread-local cache; copy it if it must outlive the call. Watch handles are nonzero module-owned values and may only be passed to the matching start/poll/stop functions.
+
+`cp0_external_keyboard_config_enabled` reads the `external_keyboard` configuration key and returns `1` only for the exact value `"1"`; a missing key, invalid value, or configuration read failure returns `0` (off). When the configuration service is initialized, it returns the configured value. When no configuration service is initialized, a device build falls back to the desktop user's `~/.config/cardputerzero/config.json` and refreshes that cached file value about once per second, while an SDL build returns the default off value. The SDL keyboard backend does not consume this switch, so host keyboard input is unaffected.
 
 ### Network and Wi-Fi
 

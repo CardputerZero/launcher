@@ -30,6 +30,8 @@ int main()
     assert(game_input_action(&item) == GameInputAction::FIRE);
     item.key_code = KEY_ENTER;
     assert(game_input_action(&item) == GameInputAction::CONFIRM);
+    item.key_code = KEY_KPENTER;
+    assert(game_input_action(&item) == GameInputAction::CONFIRM);
     item.key_code = KEY_ESC;
     assert(game_input_action(&item) == GameInputAction::CANCEL);
     assert(game_input_action(nullptr) == GameInputAction::NONE);

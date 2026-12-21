@@ -433,21 +433,27 @@ lv_obj_add_event_cb(screen(), on_home_key,
 `on_home_key()` calls `handle_home_key()` on the owning `UILaunchPage` instance. Its logic is:
 
 ```text
-Press LEFT/Z
+Press LEFT (or built-in Z)
   -> audio_play_switch()
   -> switch_right()
 
-Press RIGHT/C
+Press RIGHT (or built-in C)
   -> audio_play_switch()
   -> switch_left()
 
-Release ENTER
+Release ENTER (or keypad ENTER)
   -> audio_play_enter()
   -> launch_selected_app()
 
 ```
 
-The code first maps `F/X/Z/C` to arrow keys through `fzxc_to_arrow()`:
+The code reads the normalized `semantic_key` first and falls back to `fzxc_to_arrow()` only when it is empty:
+
+```cpp
+uint32_t code = elm->semantic_key ? elm->semantic_key : fzxc_to_arrow(elm->key_code);
+```
+
+Built-in `F/X/Z/C` arrive as `KEY_UP/DOWN/LEFT/RIGHT` through `semantic_key`; external keyboards keep `F/X/Z/C` as letters. `fzxc_to_arrow()` is only the fallback for events without `semantic_key`:
 
 ```cpp
 KEY_F -> KEY_UP

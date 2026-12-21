@@ -26,7 +26,7 @@ static unsigned wake_count;
 static void wake_for_keyboard(void)
 {
     /* The runner must be woken even when LVGL_RUN_FLAGE made the queue drop
-     * the key: the paused runner re-checks the screen token on every wake. */
+     * the key: the paused runner re-checks its update gate on every wake. */
     ++wake_count;
 }
 
@@ -111,6 +111,34 @@ int main(void)
     LVGL_RUN_FLAGE = 1;
     assert(cp0_keyboard_queue_push(NULL) == -1);
     cp0_keyboard_queue_clear();
+
+    struct key_item builtin_item = source;
+    builtin_item.builtin = true;
+    struct key_item external_item = source;
+    external_item.builtin = false;
+    assert(cp0_keyboard_queue_push(&external_item) == 0);
+    assert(cp0_keyboard_queue_push(&builtin_item) == 0);
+    cp0_keyboard_queue_discard_external();
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->builtin);
+    free(item);
+    assert(!cp0_keyboard_queue_has_data());
+
+    assert(cp0_keyboard_queue_push(&external_item) == 0);
+    cp0_keyboard_queue_discard_external();
+    assert(!cp0_keyboard_queue_has_data());
+    assert(cp0_keyboard_queue_push(&builtin_item) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->builtin);
+    free(item);
+    assert(!cp0_keyboard_queue_has_data());
+
+    cp0_keyboard_queue_discard_external();
+    assert(cp0_keyboard_queue_push(&builtin_item) == 0);
+    item = cp0_keyboard_queue_pop();
+    assert(item && item->builtin);
+    free(item);
+    assert(!cp0_keyboard_queue_has_data());
 
     cp0_keyboard_queue_set_wake_callback(wake_for_keyboard);
     assert(cp0_keyboard_queue_push(&source) == 0);

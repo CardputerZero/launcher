@@ -57,6 +57,10 @@ with tempfile.TemporaryDirectory() as temp_dir:
     assert (package_root / "usr/lib/systemd/system/applaunch-updater.service").is_file()
     assert (package_root / "usr/lib/systemd/system/applaunch-apt-update.service").is_file()
     assert (package_root / "usr/share/polkit-1/rules.d/60-applaunch-updater.rules").is_file()
+    assert (package_root / "usr/share/polkit-1/rules.d/60-applaunch-network.rules").is_file()
+    network_rule = package_root / "usr/share/polkit-1/rules.d/60-applaunch-network.rules"
+    assert network_rule.read_text(encoding="utf-8") == packager._network_polkit_text()
+    assert (network_rule.stat().st_mode & 0o777) == 0o644
 
     doc_dir = package_root / "usr/share/doc/applaunch"
     for relative in (
@@ -67,3 +71,23 @@ with tempfile.TemporaryDirectory() as temp_dir:
     ):
         source = repo / relative
         assert (doc_dir / source.name).read_bytes() == source.read_bytes()
+
+with tempfile.TemporaryDirectory() as temp_dir:
+    root = Path(temp_dir)
+    src_dir = root / "dist"
+    (src_dir / "OtherApp").mkdir(parents=True)
+    (src_dir / "OtherBin").write_bytes(b"binary")
+    config = packager.PackageConfig(app_name="OtherApp", package_name="other", bin_name="OtherBin")
+    package_root = root / "staging" / "debian-OtherApp"
+    paths = packager.Paths(
+        repo_root=repo,
+        tool_dir=root / "scripts",
+        project_dir=root,
+        src_dir=src_dir,
+        output_dir=root / "out",
+        work_dir=root / "staging",
+        package_root=package_root,
+        package_file=root / "out" / config.file_name,
+    )
+    packager.prepare_package_tree(config, paths)
+    assert not (package_root / "usr/share/polkit-1/rules.d").exists()

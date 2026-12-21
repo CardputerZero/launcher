@@ -41,7 +41,8 @@ struct Cp0LvglRunOptions {
     std::function<bool()> setup;
     std::function<bool()> should_quit;
     std::function<void()> teardown;
-    std::function<void(bool locked)> on_ui_lock;
+    std::function<bool()> update_gate;
+    std::function<void()> before_sleep;
 };
 int cp0_lvgl_run(Cp0LvglRunOptions options = {});
 void cp0_lvgl_wake();
@@ -49,18 +50,9 @@ void cp0_lvgl_wake();
 
 runner 在一个进程中只允许成功运行一次。流程为：`lv_init` -> `after_lvgl_init` -> `cp0_lvgl_init` -> `after_resource_init` -> `setup` -> LVGL timer loop -> `teardown` -> 服务释放。`setup` 返回 false 会触发清理并返回 1；回调抛异常也返回 1。`should_quit` 返回 true 时退出主循环。后台线程或外部事件需要唤醒等待中的 LVGL loop 时调用 `cp0_lvgl_wake()`。
 
-#### 外部屏幕令牌（UI lock）
+#### 帧钩子（update_gate / before_sleep）
 
-其他程序可以通过锁文件 `cp0_file_path("lock_file")`（设备和 SDL 上为 `/tmp/M5CardputerZero-APPLaunch_fcntl.lock`）接管屏幕。协议只有一条：**谁写 framebuffer，谁就对该文件持有 `flock(LOCK_EX)`，并在整个占屏期间保持**。例如：
-
-```sh
-exec 9>>/tmp/M5CardputerZero-APPLaunch_fcntl.lock
-flock 9          # 阻塞直到 APPLaunch 让出屏幕；也可以用 flock -n 9 非阻塞
-# … 接管屏幕、绘制 …
-# 进程以任何方式退出（正常退出 / 崩溃 / kill -9 / OOM）时，内核自动关闭 fd 并释放锁
-```
-
-runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿到才调用 `lv_timer_handler()` 并刷屏，刷完立即释放，因此外部程序可以在两次更新之间随时接管；拿不到就停止 LVGL timer、停止派发按键、置 `LVGL_RUN_FLAGE = 0`，并睡到下一次唤醒（键盘或 `cp0_lvgl_wake()`）再试——**设备后端不做任何轮询**，也不读取 `/proc` 或记录 pid。释放由内核在持有进程死亡时完成，所以崩溃 / `kill -9` 不需要清理协议。令牌回到 runner 后置 `LVGL_RUN_FLAGE = 1` 并整屏重绘（外部程序可能已经画过 framebuffer）；从任意无界睡眠醒来后也同样整屏重绘。进入和退出占屏时在 LVGL 线程调用 `on_ui_lock(true/false)`。锁文件内容不参与判定（可以为空）；令牌绑定 inode，使用期间不要删除或重建锁文件。锁文件打不开或 Windows/Web 后端上，runner 不持有令牌而继续绘制，不会冻结 UI。
+`cp0_lvgl` 本身不实现任何屏幕所有权或 UI 锁。`update_gate` 是中性的通用逐帧门控，在 LVGL 线程上、每次循环开头调用：返回 false 时 runner 置 `LVGL_RUN_FLAGE = 0`、清空待处理按键并睡到下一次唤醒（设备端在 `wake_on_keyboard_input` 下阻塞等待键盘或 `cp0_lvgl_wake()`，否则 200 ms 后重试；SDL 端 100 ms 后重试）。门控重新打开时，runner 置 `LVGL_RUN_FLAGE = 1` 并请求整屏重绘。runner 还会在按键派发之后、调用 `lv_timer_handler()` 之前再次检查门控，因为输入回调可能阻塞并改变门控状态。`before_sleep` 在 runner 阻塞等待下一个事件之前于 LVGL 线程调用（每次更新之后以及空闲/暂停等待之前），供门控所有者释放其绘制资源。不需要这些钩子的使用方保持为空即可；只有 APPLaunch 用它们实现自己的页面 UI 锁，其他基于 `cp0_lvgl` 的程序不得用它们来锁屏。钩子抛出的异常会被捕获并记录日志（`update_gate` 抛异常按 true 处理）。
 
 ### 页面
 
@@ -83,6 +75,7 @@ runner 在每次更新前用 `flock(LOCK_EX | LOCK_NB)` 尝试获取令牌：拿
 ```c
 void cp0_lvgl_init(void);
 const char *cp0_file_path_c(const char *file);
+int cp0_external_keyboard_config_enabled(void);
 int cp0_dir_list(const char *path, cp0_dirent_t *entries, int max_entries, int *out_count);
 cp0_watcher_t cp0_dir_watch_start(const char *path);
 int cp0_dir_watch_poll(cp0_watcher_t watcher);
@@ -90,7 +83,9 @@ void cp0_dir_watch_stop(cp0_watcher_t watcher);
 int cp0_file_read_first_line(const char *path, char *out, int out_size);
 ```
 
-`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`lock_file`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
+`cp0_file_path_c` 将逻辑资源名解析为平台路径；常用键包括 `applications`、`appstore_exec`、`calculator_exec`、`adb_helper`、`launcher_settings`、`oobe_marker`、`home_dir`、`keyboard_device`、`keyboard_map`，以及 `share/images/`、`share/audio/`、字体资源。C++ 可用 `std::string cp0_file_path(std::string)`。
+
+`cp0_external_keyboard_config_enabled` 读取配置 key `external_keyboard`，只有精确值为 `"1"` 时返回 `1`；配置缺失、取值非法或读取失败时返回 `0`（关闭）。配置服务已初始化时返回其中的实际配置值；未初始化时，设备构建会回落到桌面用户的 `~/.config/cardputerzero/config.json`，并约每秒刷新一次该缓存值，SDL 构建返回默认关闭。SDL 键盘后端不使用这个开关，主机键盘输入不受影响。
 
 返回的 C 字符串属于当前线程的缓存，不要释放；需要长期保存时立即复制到自己的缓冲区或 `std::string`。
 
