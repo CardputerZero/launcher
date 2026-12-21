@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+/* Standalone builds need the X/Open declarations (realpath, strdup, ...).
+ * Test translation units include this file after defining _GNU_SOURCE and
+ * pulling in libc headers; newer glibc already defines _XOPEN_SOURCE (800)
+ * there, so only request 700 when neither macro is present. */
+#if !defined(_XOPEN_SOURCE) && !defined(_GNU_SOURCE)
 #define _XOPEN_SOURCE 700
+#endif
 
 #include "cp0_keyboard_device.h"
 #include "../cp0_cpos_config.h"
