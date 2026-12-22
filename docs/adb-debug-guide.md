@@ -16,7 +16,7 @@ ports — no Wi‑Fi required.
 | Transport | USB FunctionFS (`ffs.adb`, bulk endpoints) via the dwc2 USB controller |
 | Daemon | Debian's official `adbd` package (the AOSP source) |
 | Host tool | The standard `adb` (Android platform‑tools) |
-| Gate | **Settings → Developer → ADB** toggle (the equivalent of Android's "USB debugging") |
+| Gate | **Settings → Developer → ADB** toggle (the equivalent of Android's "USB debugging"; CardputerQ hides the Developer entry) |
 
 What works: `adb shell`, `adb push`, `adb pull`, `adb forward`, `adb reverse`.
 What does **not** work (this is Debian, not Android): `adb install`, `pm`, `am`,
@@ -32,7 +32,7 @@ serial bridge).
 1. On first use, authorize at least one host public key through an existing SSH
    connection or a local device terminal, as described in section 4.
 2. Open **Settings** (the gear app).
-3. Scroll to **Developer**, then press **OK/→** to enter.
+3. Scroll to **Developer** (CardputerZero only; CardputerQ does not expose this entry), then press **OK/→** to enter.
 4. Toggle **ADB** to **O** (on).
 
 > The host-key pairing views are currently hidden in Settings. Enabling ADB with
