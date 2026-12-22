@@ -18,6 +18,7 @@ EXT_PORT = (ROOT / "main/ui/settings/settings_extport.cpp").read_text()
 BUILTIN_REGISTRY = (ROOT / "main/ui/builtin_app_registry.cpp").read_text()
 PREINSTALLED_MANIFEST = (ROOT / "APPLaunch/preinstalled-desktop-apps.tsv").read_text()
 
+# Root order for non-CardputerQ boards; CardputerQ omits Developer.
 EXPECTED_ROOT_ORDER = [
     "Screen",
     "Speaker",
@@ -40,6 +41,20 @@ def settings_tree_builder() -> str:
     end = SETTINGS_PAGE.index("void UISettingTreePage::back_home", start)
     body = SETTINGS_PAGE[start:end]
     return re.sub(r"//.*", "", body)
+
+
+def block_after(source: str, marker: str) -> str:
+    start = source.index(marker)
+    opening = source.index("{", start)
+    depth = 0
+    for index in range(opening, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[opening + 1 : index]
+    raise AssertionError(f"unterminated block after: {marker}")
 
 
 def test_root_menu_matches_product_order():
@@ -140,6 +155,19 @@ def test_ext_port_menu_is_board_specific():
     assert "BoardType::CardputerQ" in EXT_PORT
 
 
+def test_developer_menu_is_hidden_on_cardputer_q():
+    builder = settings_tree_builder()
+    assert builder.count('SettingEntry{"Developer"') == 1
+    block = block_after(
+        builder,
+        "if (launcher_board_info::board_type() != launcher_board_info::BoardType::CardputerQ)",
+    )
+    assert "NodeIter developer = mode_tree.append_child(root" in block
+    assert 'SettingEntry{"Developer"' in block
+    assert 'SettingEntry adb_entry{"ADB"' in block
+    assert 'SettingEntry{"ADB guide"' in block
+
+
 def test_keyboard_menu_exposes_external_keyboard_toggle():
     builder = settings_tree_builder()
     keyboard_entries = re.findall(
@@ -201,6 +229,7 @@ if __name__ == "__main__":
     test_wifi_menu_uses_product_labels_without_changing_actions()
     test_ethernet_is_a_submenu_with_enable_and_existing_info_page()
     test_ext_port_menu_is_board_specific()
+    test_developer_menu_is_hidden_on_cardputer_q()
     test_keyboard_menu_exposes_external_keyboard_toggle()
     test_launcher_settings_use_builtin_and_release_preinstalled_apps()
     test_system_replaces_about_with_requested_entries()

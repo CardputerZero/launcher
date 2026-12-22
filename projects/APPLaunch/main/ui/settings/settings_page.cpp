@@ -759,7 +759,9 @@ void UISettingTreePage::create_page_detail()
     mode_tree.append_child(root, SettingEntry{"Launcher", roller_page_factory});
 #endif
 
-    {
+    // Developer hosts the CardputerZero ADB switch/guide; CardputerQ does not
+    // expose this settings entry.
+    if (launcher_board_info::board_type() != launcher_board_info::BoardType::CardputerQ) {
         NodeIter developer = mode_tree.append_child(root, SettingEntry{"Developer", roller_page_factory});
         SettingEntry adb_entry{"ADB", LvSettingAdbGuidePage3::toggle_setting, true};
         adb_entry.status_read_policy = SettingStatusReadPolicy::Direct;
