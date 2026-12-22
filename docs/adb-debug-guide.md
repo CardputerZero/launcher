@@ -59,7 +59,10 @@ Boot-guard images boot Linux from `tryboot.txt`. The `cardputer-adb` helper in
 this launcher keeps both `config.txt` and `tryboot.txt` in sync. An older
 launcher on a boot-guard image edits only `config.txt`, so USB mode toggles do
 not take effect after reboot; update the launcher before flashing or upgrading
-to a boot-guard image.
+to a boot-guard image. Other tools that edit only `config.txt` (for example
+`raspi-config`, `rpi-usb-gadget`, `/opt/rpi-config.py`, cloud-init's `rpi`
+module, or manual edits) are not synchronized automatically: on boot-guard
+images, apply the same change to `tryboot.txt` as well.
 
 If the device is already in peripheral mode (the usual case once provisioned),
 ADB starts immediately with **no reboot**.
