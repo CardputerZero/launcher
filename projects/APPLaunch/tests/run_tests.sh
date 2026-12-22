@@ -335,6 +335,12 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$(dirname "$0")/../main/ui/model/terminal_unicode.cpp" \
     -o "$build_dir/test_terminal_unicode"
 "$build_dir/test_terminal_unicode"
+python3 "$test_root/test_terminal_shell_contract.py"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_terminal_shell.cpp" \
+    "$test_root/../main/ui/model/terminal_shell.cpp" \
+    -o "$build_dir/test_terminal_shell"
+"$build_dir/test_terminal_shell"
 
 # Page UI lock: ScreenToken (moved from cp0_lvgl), PageUiLock/C1 hand-off and
 # the C2 blocking-flock wake waiter (Windows/Emscripten stay thread-free, but

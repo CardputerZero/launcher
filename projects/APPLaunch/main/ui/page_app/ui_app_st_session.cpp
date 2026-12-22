@@ -8,6 +8,7 @@
 #include "ui_app_st.hpp"
 #include "cp0_esc_state.h"
 #include "../model/st_key_encoder.hpp"
+#include "../model/terminal_shell.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -77,15 +78,9 @@ void UISTPage::start_command(const std::string &command,
 void UISTPage::start_shell()
 {
     hide_help();
-    start_command("bash", {
-        "-c",
-        "cd ~ && "
-        "if [ -r ~/.bashrc ]; then "
-        "exec env TERM=st-256color COLORTERM=truecolor bash --rcfile ~/.bashrc -i; "
-        "else "
-        "exec env TERM=st-256color COLORTERM=truecolor bash -i; "
-        "fi"
-    }, "CLI", "cli: failed to open PTY\r\n");
+    const TerminalShellLaunch launch = terminal_shell_launch();
+    start_command(launch.executable, launch.arguments, "CLI",
+                  "cli: failed to open PTY\r\n");
 }
 
 void UISTPage::stop_pty()

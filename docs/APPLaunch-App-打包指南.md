@@ -368,7 +368,7 @@ systemctl --user restart APPLaunch.service
 
 **Q3：`Terminal=true` 的 App 运行后键盘无响应。**
 
-- 确认设备键盘驱动正常工作，可在 CLI（bash）中测试输入。
+- 确认设备键盘驱动正常工作，可在 CLI 终端中测试输入。
 - 检查程序是否需要特殊终端环境（如 `ncurses`），APPLaunch 内置终端为简单的
   伪终端（pty），基本 I/O 均可正常工作。
 
