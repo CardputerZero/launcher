@@ -7,6 +7,7 @@
 #include "board_info_model.hpp"
 
 #include "cp0_cpos_kv.h"
+#include "cp0_enum_cast.h"
 
 #include <cstddef>
 #include <fstream>
@@ -82,30 +83,45 @@ std::string encode_compatible(const std::vector<std::string> &lines)
 
 bool cache_compatible_file(const std::string &path)
 {
+    const auto clear_cached_values = [] {
+        cp0_cpos_kv_remove(kCompatibleKvKey);
+        cp0_cpos_kv_remove(kBoardTypeKvKey);
+    };
+
     /* cp0_file_* only exposes a single-line text helper, which would truncate
      * this binary NUL-separated property at the first string. Read the sysfs
      * file directly like the other settings read-only models do. */
     std::ifstream file(path, std::ios::binary);
     if (!file) {
-        cp0_cpos_kv_remove(kCompatibleKvKey);
+        clear_cached_values();
         return false;
     }
 
     std::ostringstream contents;
     contents << file.rdbuf();
     if (file.bad() || contents.bad()) {
-        cp0_cpos_kv_remove(kCompatibleKvKey);
+        clear_cached_values();
         return false;
     }
 
     const std::vector<std::string> lines = parse_compatible(contents.str());
     if (lines.empty()) {
-        cp0_cpos_kv_remove(kCompatibleKvKey);
+        clear_cached_values();
         return false;
     }
 
     const std::string encoded = encode_compatible(lines);
-    return cp0_cpos_kv_set_str(kCompatibleKvKey, encoded.c_str()) == 1;
+    if (cp0_cpos_kv_set_str(kCompatibleKvKey, encoded.c_str()) != 1) {
+        clear_cached_values();
+        return false;
+    }
+
+    const BoardType type = board_type_for_compatible(lines.front());
+    if (cp0_cpos_kv_set_int(kBoardTypeKvKey, CP0_ENUM_CAST_INT(type)) != 1) {
+        clear_cached_values();
+        return false;
+    }
+    return true;
 }
 
 bool cache_compatible_at_startup()
@@ -118,6 +134,38 @@ std::vector<std::string> cached_compatible_lines()
     std::string encoded;
     if (!cp0_cpos_kv_get_value<std::string>(kCompatibleKvKey, encoded)) return {};
     return parse_compatible(encoded);
+}
+
+BoardType board_type_for_compatible(std::string_view first_compatible)
+{
+    if (first_compatible == "raspberrypi,0-compute-module") return BoardType::CardputerZero;
+    if (first_compatible == "arduino,imola") return BoardType::CardputerQ;
+    return BoardType::Unknown;
+}
+
+BoardType board_type()
+{
+    const int stored = cp0_cpos_kv_get_int(kBoardTypeKvKey, CP0_ENUM_CAST_INT(BoardType::Unknown));
+    switch (stored) {
+    case CP0_ENUM_CAST_INT(BoardType::CardputerZero):
+        return BoardType::CardputerZero;
+    case CP0_ENUM_CAST_INT(BoardType::CardputerQ):
+        return BoardType::CardputerQ;
+    default:
+        return BoardType::Unknown;
+    }
+}
+
+std::string home_title()
+{
+    switch (board_type()) {
+    case BoardType::CardputerZero:
+        return "ZERO";
+    case BoardType::CardputerQ:
+        return "Cardputer.Q";
+    default:
+        return "PowerM5stack";
+    }
 }
 
 } // namespace launcher_board_info
