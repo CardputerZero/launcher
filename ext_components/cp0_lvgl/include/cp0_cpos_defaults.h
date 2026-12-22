@@ -67,10 +67,12 @@
     "/sys/devices/system/cpu/cpufreq/policy0/scaling_governor\n" \
     "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
 
-/* power.ext5v.* / power.grove5v.* defaults.  Selection order:
- * /proc/cardputerzero_hw_id (legacy gpiochip1 map) > m5io-hub-gpio driver
- * (CardputerQ, see below) > the historical gpiochip0 fallback.  cpos.conf
- * keys override the selected fields one by one. */
+/* power.ext5v.* / power.grove5v.* / power.grove5v_iic.* / power.qwiic.*
+ * defaults.  Selection order: /proc/cardputerzero_hw_id (legacy gpiochip1
+ * map) > m5io-hub-gpio driver (CardputerQ, see below) > the historical
+ * gpiochip0 fallback.  cpos.conf keys override the selected fields one by one.
+ * The two CardputerQ-only rails (grove5v_iic, qwiic) default to empty on
+ * legacy boards and stay configurable through cpos.conf there. */
 #define CP0_CPOS_DEFAULT_HWID_PATH "/proc/cardputerzero_hw_id"
 #define CP0_CPOS_DEFAULT_EXT5V_LED "/sys/class/leds/ext_5v_out/brightness"
 #define CP0_CPOS_DEFAULT_GROVE5V_LED "/sys/class/leds/grove_5v_out/brightness"
@@ -91,14 +93,23 @@
 
 /* CardputerQ (UNO Q) ExtPort 5V defaults, selected when the legacy hw-id node
  * is absent but the m5io-hub-gpio expander is present.  The expander chip
- * number is not stable across boots, so the chip is named by its label and the
- * lines by name.  Ext 5V is the HAT/CAP_EXT 5V rail (HAT_EN); Grove 5V is the
- * I2C Grove1 rail (GROVE1_EN).  Grove2 (GROVE2_EN) and QWIIC_EN remain
- * available through cpos.conf.  CardputerQ has no ext_5v_out/grove_5v_out LED
- * nodes, so the LED routes are empty. */
+ * number is not stable across boots, so the chip is named by its label; the
+ * four rails address their DT line offsets directly and are active high.  The
+ * rails are ext_5v_out (HAT/CAP_EXT 5V, offset 13), grove_5v_out_uart (Grove
+ * UART rail, offset 9), grove_5v_out_iic (Grove IIC rail, offset 14) and
+ * qwiic_out (Qwiic rail, offset 12).  Each rail also has its own brightness LED
+ * node; when the node is absent at runtime the LED route falls back to GPIO. */
 #define CP0_CPOS_DEFAULT_M5IO_HUB_DRIVER_PATH "/sys/bus/platform/drivers/m5io-hub-gpio"
 #define CP0_CPOS_DEFAULT_M5IO_HUB_CHIP "m5io-hub-gpio"
-#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE "HAT_EN"
+#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE "13"
 #define CP0_CPOS_DEFAULT_M5IO_EXT5V_ACTIVE_LOW 0
-#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE "GROVE1_EN"
+#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LED "/sys/class/leds/ext_5v_out/brightness"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE "9"
 #define CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LED "/sys/class/leds/grove_5v_out_uart/brightness"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LINE "14"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED "/sys/class/leds/grove_5v_out_iic/brightness"
+#define CP0_CPOS_DEFAULT_M5IO_QWIIC_LINE "12"
+#define CP0_CPOS_DEFAULT_M5IO_QWIIC_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_QWIIC_LED "/sys/class/leds/qwiic_out/brightness"

@@ -56,8 +56,9 @@ const char *cp0_cpos_framebuffer_device(void);
 size_t cp0_cpos_backlight_device_count(void);
 const char *cp0_cpos_backlight_device_at(size_t index);
 
-/* "EXT5V"/"GROVE5V" (case-insensitive; legacy extport_* aliases accepted).
- * Returns 1 and fills *out when the port is known, 0 otherwise. */
+/* "EXT5V"/"GROVE5V"/"GROVE5V_IIC"/"QWIIC_OUT" (case-insensitive; legacy
+ * extport_* and devicetree label aliases accepted).  Returns 1 and fills *out
+ * when the port is known, 0 otherwise. */
 int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 
 #ifdef __cplusplus

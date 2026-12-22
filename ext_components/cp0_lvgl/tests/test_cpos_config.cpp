@@ -97,6 +97,15 @@ void test_defaults()
     assert(fallback.grove5v.line == CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_LINE);
     assert(fallback.grove5v.active_low == CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_ACTIVE_LOW);
     assert(fallback.grove5v.led == CP0_CPOS_DEFAULT_GROVE5V_LED);
+    /* The CardputerQ-only rails are unset on legacy boards by default. */
+    assert(fallback.grove5v_iic.chip.empty());
+    assert(fallback.grove5v_iic.line.empty());
+    assert(fallback.grove5v_iic.active_low == 0);
+    assert(fallback.grove5v_iic.led.empty());
+    assert(fallback.qwiic.chip.empty());
+    assert(fallback.qwiic.line.empty());
+    assert(fallback.qwiic.active_low == 0);
+    assert(fallback.qwiic.led.empty());
 
     cp0::cpos::ResolveInputs hw_inputs = default_inputs();
     hw_inputs.hardware_id_present = true;
@@ -107,19 +116,33 @@ void test_defaults()
     assert(legacy.grove5v.chip == CP0_CPOS_DEFAULT_HWID_GROVE5V_CHIP);
     assert(legacy.grove5v.line == CP0_CPOS_DEFAULT_HWID_GROVE5V_LINE);
     assert(legacy.grove5v.active_low == CP0_CPOS_DEFAULT_HWID_GROVE5V_ACTIVE_LOW);
+    assert(legacy.grove5v_iic.chip.empty());
+    assert(legacy.grove5v_iic.line.empty());
+    assert(legacy.grove5v_iic.led.empty());
+    assert(legacy.qwiic.chip.empty());
+    assert(legacy.qwiic.line.empty());
+    assert(legacy.qwiic.led.empty());
 
     cp0::cpos::ResolveInputs m5io_inputs = default_inputs();
     m5io_inputs.m5io_hub_present = true;
     const cp0::cpos::ResolvedConfig cardputerq =
         cp0::cpos::resolve_config_text("", m5io_inputs);
     assert(cardputerq.ext5v.chip == "m5io-hub-gpio");
-    assert(cardputerq.ext5v.line == "HAT_EN");
+    assert(cardputerq.ext5v.line == "13");
     assert(cardputerq.ext5v.active_low == 0);
-    assert(cardputerq.ext5v.led.empty());
+    assert(cardputerq.ext5v.led == CP0_CPOS_DEFAULT_M5IO_EXT5V_LED);
     assert(cardputerq.grove5v.chip == "m5io-hub-gpio");
-    assert(cardputerq.grove5v.line == "GROVE1_EN");
+    assert(cardputerq.grove5v.line == "9");
     assert(cardputerq.grove5v.active_low == 0);
-    assert(cardputerq.grove5v.led.empty());
+    assert(cardputerq.grove5v.led == CP0_CPOS_DEFAULT_M5IO_GROVE5V_LED);
+    assert(cardputerq.grove5v_iic.chip == "m5io-hub-gpio");
+    assert(cardputerq.grove5v_iic.line == "14");
+    assert(cardputerq.grove5v_iic.active_low == 0);
+    assert(cardputerq.grove5v_iic.led == CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED);
+    assert(cardputerq.qwiic.chip == "m5io-hub-gpio");
+    assert(cardputerq.qwiic.line == "12");
+    assert(cardputerq.qwiic.active_low == 0);
+    assert(cardputerq.qwiic.led == CP0_CPOS_DEFAULT_M5IO_QWIIC_LED);
 
     /* The legacy hw-id node wins if both probes ever match. */
     cp0::cpos::ResolveInputs both_inputs = m5io_inputs;
@@ -127,6 +150,8 @@ void test_defaults()
     const cp0::cpos::ResolvedConfig both = cp0::cpos::resolve_config_text("", both_inputs);
     assert(both.ext5v.chip == CP0_CPOS_DEFAULT_HWID_EXT5V_CHIP);
     assert(both.grove5v.chip == CP0_CPOS_DEFAULT_HWID_GROVE5V_CHIP);
+    assert(both.grove5v_iic.chip.empty());
+    assert(both.qwiic.chip.empty());
 }
 
 void test_precedence()
@@ -366,6 +391,39 @@ void test_power_overrides()
         "power.ext5v.chip=\npower.ext5v.line=\n", default_inputs());
     assert(empties.ext5v.chip == CP0_CPOS_DEFAULT_FALLBACK_EXT5V_CHIP);
     assert(empties.ext5v.line == CP0_CPOS_DEFAULT_FALLBACK_EXT5V_LINE);
+
+    /* The two CardputerQ-only rails are configurable on legacy boards too. */
+    const std::string extra =
+        "power.grove5v_iic.chip=m5io-hub-gpio\n"
+        "power.grove5v_iic.line=14\n"
+        "power.grove5v_iic.active_low=1\n"
+        "power.grove5v_iic.led=/sys/class/leds/grove_5v_out_iic/brightness\n"
+        "power.qwiic.chip=/dev/gpiochip3\n"
+        "power.qwiic.line=QWIIC_EN\n"
+        "power.qwiic.active_low=true\n"
+        "power.qwiic.led=\n";
+    const cp0::cpos::ResolvedConfig extra_ports =
+        cp0::cpos::resolve_config_text(extra, default_inputs());
+    assert(extra_ports.grove5v_iic.chip == "m5io-hub-gpio");
+    assert(extra_ports.grove5v_iic.line == "14");
+    assert(extra_ports.grove5v_iic.active_low == 1);
+    assert(extra_ports.grove5v_iic.led == "/sys/class/leds/grove_5v_out_iic/brightness");
+    assert(extra_ports.qwiic.chip == "/dev/gpiochip3");
+    assert(extra_ports.qwiic.line == "QWIIC_EN");
+    assert(extra_ports.qwiic.active_low == 1);
+    assert(extra_ports.qwiic.led.empty());
+
+    /* CardputerQ defaults are overridable per field, including disabling the
+     * LED route with an explicitly empty led value. */
+    cp0::cpos::ResolveInputs m5io_inputs = default_inputs();
+    m5io_inputs.m5io_hub_present = true;
+    const cp0::cpos::ResolvedConfig m5io_overrides = cp0::cpos::resolve_config_text(
+        "power.qwiic.line=12\npower.qwiic.led=\n", m5io_inputs);
+    assert(m5io_overrides.qwiic.chip == "m5io-hub-gpio");
+    assert(m5io_overrides.qwiic.line == "12");
+    assert(m5io_overrides.qwiic.active_low == 0);
+    assert(m5io_overrides.qwiic.led.empty());
+    assert(m5io_overrides.grove5v_iic.led == CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED);
 }
 
 void test_file_loading()
@@ -420,12 +478,49 @@ void test_c_abi()
     assert(std::string(cp0_cpos_backlight_device_at(count)).empty());
 
     cp0_cpos_power_gpio_t port {};
-    assert(cp0_cpos_extport_gpio("EXT5V", &port) == 1);
-    assert(port.chip != nullptr && port.chip[0] != '\0');
-    assert(port.line != nullptr && port.line[0] != '\0');
-    assert(cp0_cpos_extport_gpio("extport_5vout", &port) == 1);
-    assert(cp0_cpos_extport_gpio("GROVE5V", &port) == 1);
-    assert(cp0_cpos_extport_gpio("extport_usb", &port) == 1);
+    cp0_cpos_power_gpio_t canonical {};
+
+    assert(cp0_cpos_extport_gpio("EXT5V", &canonical) == 1);
+    assert(canonical.chip != nullptr && canonical.chip[0] != '\0');
+    assert(canonical.line != nullptr && canonical.line[0] != '\0');
+    for (const char *alias : {"ext5v", "extport_5vout", "ext_5v_out", "EXT_5V_OUT"}) {
+        assert(cp0_cpos_extport_gpio(alias, &port) == 1);
+        assert(std::string(port.chip) == canonical.chip);
+        assert(std::string(port.line) == canonical.line);
+        assert(port.active_low == canonical.active_low);
+        assert(std::string(port.led) == canonical.led);
+    }
+
+    assert(cp0_cpos_extport_gpio("GROVE5V", &canonical) == 1);
+    assert(canonical.chip != nullptr && canonical.chip[0] != '\0');
+    assert(canonical.line != nullptr && canonical.line[0] != '\0');
+    for (const char *alias : {"grove5v", "extport_usb", "grove_5v_out_uart",
+                              "GROVE5V_UART", "grove5v_uart", "grove_5v_out"}) {
+        assert(cp0_cpos_extport_gpio(alias, &port) == 1);
+        assert(std::string(port.chip) == canonical.chip);
+        assert(std::string(port.line) == canonical.line);
+        assert(port.active_low == canonical.active_low);
+        assert(std::string(port.led) == canonical.led);
+    }
+
+    assert(cp0_cpos_extport_gpio("GROVE5V_IIC", &canonical) == 1);
+    for (const char *alias : {"grove5v_iic", "grove_5v_out_iic", "GROVE_5V_OUT_IIC"}) {
+        assert(cp0_cpos_extport_gpio(alias, &port) == 1);
+        assert(std::string(port.chip) == canonical.chip);
+        assert(std::string(port.line) == canonical.line);
+        assert(port.active_low == canonical.active_low);
+        assert(std::string(port.led) == canonical.led);
+    }
+
+    assert(cp0_cpos_extport_gpio("QWIIC_OUT", &canonical) == 1);
+    for (const char *alias : {"qwiic", "qwiic_out", "QWIIC"}) {
+        assert(cp0_cpos_extport_gpio(alias, &port) == 1);
+        assert(std::string(port.chip) == canonical.chip);
+        assert(std::string(port.line) == canonical.line);
+        assert(port.active_low == canonical.active_low);
+        assert(std::string(port.led) == canonical.led);
+    }
+
     assert(cp0_cpos_extport_gpio("unknown", &port) == 0);
     assert(cp0_cpos_extport_gpio(nullptr, &port) == 0);
     assert(cp0_cpos_extport_gpio("EXT5V", nullptr) == 0);

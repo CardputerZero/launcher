@@ -105,6 +105,34 @@ void begin(FakeBackend &backend)
     backend.last_gpio_write.clear();
 }
 
+void test_ext_port_entries_for_boards()
+{
+    using launcher_board_info::BoardType;
+
+    const std::vector<ExtPortEntry> &legacy = ext_port_entries(BoardType::Unknown);
+    assert(legacy.size() == 2);
+    assert(std::string(legacy[0].label) == "Ext 5V");
+    assert(std::string(legacy[0].port) == "EXT5V");
+    assert(std::string(legacy[1].label) == "Grove 5V");
+    assert(std::string(legacy[1].port) == "GROVE5V");
+
+    const std::vector<ExtPortEntry> &zero = ext_port_entries(BoardType::CardputerZero);
+    assert(zero.size() == 2);
+    assert(std::string(zero[0].port) == "EXT5V");
+    assert(std::string(zero[1].port) == "GROVE5V");
+
+    const std::vector<ExtPortEntry> &cardputer_q = ext_port_entries(BoardType::CardputerQ);
+    assert(cardputer_q.size() == 4);
+    assert(std::string(cardputer_q[0].label) == "Ext 5V");
+    assert(std::string(cardputer_q[0].port) == "ext_5v_out");
+    assert(std::string(cardputer_q[1].label) == "Grove 5V UART");
+    assert(std::string(cardputer_q[1].port) == "grove_5v_out_uart");
+    assert(std::string(cardputer_q[2].label) == "Grove 5V IIC");
+    assert(std::string(cardputer_q[2].port) == "grove_5v_out_iic");
+    assert(std::string(cardputer_q[3].label) == "Qwiic Out");
+    assert(std::string(cardputer_q[3].port) == "qwiic_out");
+}
+
 } // namespace
 
 int main()
@@ -112,6 +140,8 @@ int main()
     FakeBackend backend;
     cp0_signal_settings_api.append(fake_settings_api);
     cp0_signal_config_api.append(fake_config_api);
+
+    test_ext_port_entries_for_boards();
 
     // Each toggle only flips the GPIO; the config store is never touched.
     begin(backend);
@@ -128,6 +158,16 @@ int main()
     ext_port_com("GROVE5V", SettingApiActivate, nullptr);
     assert(backend.gpio["GROVE5V"]);
     assert(backend.last_gpio_write == "GROVE5V=1");
+
+    // CardputerQ's four DT rail names toggle their own GPIO entries.
+    for (const char *port : {"ext_5v_out", "grove_5v_out_uart", "grove_5v_out_iic",
+                             "qwiic_out"}) {
+        begin(backend);
+        backend.gpio[port] = false;
+        ext_port_com(port, SettingApiActivate, nullptr);
+        assert(backend.gpio[port]);
+        assert(backend.last_gpio_write == std::string(port) + "=1");
+    }
 
     // The roller reads the hardware state and reports a completed check.
     begin(backend);

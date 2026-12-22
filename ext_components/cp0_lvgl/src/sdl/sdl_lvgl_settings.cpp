@@ -140,6 +140,10 @@ private:
             return &grove5v_state_;
         case cp0::settings::PowerOutput::Ext5V:
             return &ext5v_state_;
+        case cp0::settings::PowerOutput::Grove5VIic:
+            return &grove5v_iic_state_;
+        case cp0::settings::PowerOutput::QwiicOut:
+            return &qwiic_state_;
         case cp0::settings::PowerOutput::Backlight:
             return &backlight_state_;
         case cp0::settings::PowerOutput::Unknown:
@@ -158,9 +162,11 @@ private:
     }
 
     std::mutex gpio_mutex_;
-    int grove5v_state_   = 0;
-    int ext5v_state_     = 0;
-    int backlight_state_ = 0;
+    int grove5v_state_     = 0;
+    int ext5v_state_       = 0;
+    int grove5v_iic_state_ = 0;
+    int qwiic_state_       = 0;
+    int backlight_state_   = 0;
 };
 
 } // namespace

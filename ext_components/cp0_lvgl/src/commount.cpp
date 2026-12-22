@@ -327,13 +327,17 @@ extern "C" void cp0_saved_volume_restore_stop(void) noexcept
 }
 
 // The ExtPort 5V rails are deliberately not persisted: every launcher start
-// begins with both outputs off, so an output enabled in a previous session
-// cannot stay powered or be restored from a stale config key.
+// begins with all outputs off, so an output enabled in a previous session
+// cannot stay powered or be restored from a stale config key.  EXT5V/GROVE5V
+// stay as-is for backward compatibility (and map to CardputerQ's first two
+// rails); the two CardputerQ-only rails are no-ops on legacy boards.
 static void reset_extport_outputs()
 {
     cp0::signal::invoke_noexcept([&] {
         cp0_signal_settings_api({"GpioSet", "EXT5V", "0"}, nullptr);
         cp0_signal_settings_api({"GpioSet", "GROVE5V", "0"}, nullptr);
+        cp0_signal_settings_api({"GpioSet", "GROVE5V_IIC", "0"}, nullptr);
+        cp0_signal_settings_api({"GpioSet", "QWIIC_OUT", "0"}, nullptr);
     });
 }
 

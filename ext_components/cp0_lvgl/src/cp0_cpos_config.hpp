@@ -40,6 +40,8 @@ struct ResolvedConfig {
     std::vector<std::string> backlight_devices;
     PowerGpioConfig ext5v;
     PowerGpioConfig grove5v;
+    PowerGpioConfig grove5v_iic;
+    PowerGpioConfig qwiic;
 };
 
 /* Runtime inputs that the resolver folds into the defaults.  Exposed so unit

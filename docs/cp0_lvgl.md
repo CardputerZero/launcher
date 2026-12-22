@@ -123,7 +123,7 @@ int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 - `input.keyboard_device` / `input.keyboard_map`：键盘 evdev 节点（支持逗号候选）与 keymap 路径。候选来自 `cpos.conf` 的 `input.keyboard_device`（逗号分隔）或编译默认 `CP0_CPOS_DEFAULT_KEYBOARD_DEVICES`（`\n` 分隔），旧板 I2C `/dev/input/by-path/platform-3f804000.i2c-event` 优先、CardputerQ SPI `/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event` 次之。运行时键盘解析器（`cp0_keyboard_device.{c,h}`）通过 `cp0_cpos_keyboard_device_candidate_count()` / `cp0_cpos_keyboard_device_candidate_at()` 读取这份候选列表，并使用 `APPLAUNCH_LINUX_KEYBOARD_DEVICE` > `LV_LINUX_KEYBOARD_DEVICE` 的显式覆盖；节点晚出现时每 2 s 重试，被 libinput 拒绝的候选会回退到下一个候选。`cp0_cpos_keyboard_device()` 是配置层的静态快照 getter（首个存在候选，均不存在取第一候选），不承担运行时重试；`commount.c` 只导出显式环境变量覆盖，`cp0_lvgl_keyboard.c`、`cp0_external_app_runner.cpp` 和 `cp0_file_path("keyboard_device")` 都实时调用运行时解析器。keymap 缺省为 `/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map`。
 - `framebuffer.device`：显式 framebuffer 路径，也可写逗号候选（首个存在者生效）；缺省按原自动探测顺序：`/dev/fb_lcd`（第一候选）→ `/proc/fb` 中含 `st7789`（如 `fb_st7789v`）的 `/dev/fb<N>` → `/dev/fb0`（剩余默认候选），均不存在时取 `/dev/fb_lcd`。默认候选列表 `CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES`、`/proc/fb` 路径与面板 token 宏在 `include/cp0_cpos_defaults.h`；`/proc/fb` 探测由 resolver 完成（`parse_proc_fb_panel_device()`/`find_proc_fb_panel_device()`），显式配置或环境变量会短路该探测。该值同时用于面板 blank、截图与 RPC 截帧。
 - `backlight.device` / `backlight.devices`：单路径或逗号分隔候选，`backlight.devices` 优先；缺省候选顺序为旧板 `/sys/class/backlight/backlight` 在前、CardputerQ 新 SPI `/sys/class/backlight/4a80000.spi:spidev@0:backlight` 在后；首个存在者生效（仅一个节点存在时行为与顺序无关）。
-- `power.ext5v.*` / `power.grove5v.*`：`chip`（`/dev/gpiochipN` 或芯片 name/label，如 `m5io-hub-gpio`）、`line`（数字偏移或 line 名，如 `HAT_EN`）、`active_low`（`0`/`1`/`true`/`false`）、`led`（LED brightness sysfs 路径，留空禁用 LED 路径）；缺省按 `/proc/cardputerzero_hw_id`（旧板）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ）→ 旧 `gpiochip0` fallback 自动选择。
+- `power.ext5v.*` / `power.grove5v.*` / `power.grove5v_iic.*` / `power.qwiic.*`：`chip`（`/dev/gpiochipN` 或芯片 name/label，如 `m5io-hub-gpio`）、`line`（数字偏移或 line 名，如 `13`/`HAT_EN`）、`active_low`（`0`/`1`/`true`/`false`）、`led`（LED brightness sysfs 路径，留空禁用 LED 路径）；缺省按 `/proc/cardputerzero_hw_id`（旧板）→ `/sys/bus/platform/drivers/m5io-hub-gpio`（CardputerQ，四路 `ext_5v_out`/`grove_5v_out_uart`/`grove_5v_out_iic`/`qwiic_out`）→ 旧 `gpiochip0` fallback 自动选择。
 
 默认候选已覆盖 CardputerZero/CardputerQ；`input.keyboard_device`、`framebuffer.device`、`backlight.*` 在 `cpos.conf` 中支持逗号候选（编译默认列表用 `\n` 分隔），同一份 `cpos.conf` 可跨机型复用（缺失/未知键逐项回退）。
 
@@ -334,7 +334,7 @@ int cp0_time_ntp_set(int enable);
 
 ### 设置：`cp0_signal_settings_api(args, cb)`
 
-命令：`BacklightRead`、`BacklightMax`、`BacklightWrite value`、`Log topic message`、`TimeStr`、`GpioSet name 0|1`、`GpioGet name`。GPIO 名支持 `GROVE5V`/`extport_usb`、`EXT5V`/`extport_5vout`、`BACKLIGHT`。背光读写返回整数；`TimeStr` 返回 `HH:MM`；GPIO 读返回 `0/1`。
+命令：`BacklightRead`、`BacklightMax`、`BacklightWrite value`、`Log topic message`、`TimeStr`、`GpioSet name 0|1`、`GpioGet name`。GPIO 名支持 `GROVE5V`/`extport_usb`/`grove_5v_out_uart`、`EXT5V`/`extport_5vout`/`ext_5v_out`、`GROVE5V_IIC`/`grove_5v_out_iic`、`QWIIC_OUT`/`qwiic_out`、`BACKLIGHT`。背光读写返回整数；`TimeStr` 返回 `HH:MM`；GPIO 读返回 `0/1`。
 
 ### 进程：`cp0_signal_process_api(args, cb)`
 

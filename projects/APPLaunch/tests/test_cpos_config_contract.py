@@ -172,17 +172,33 @@ assert default_define("CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_LINE") == '"17"'
 assert default_define("CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_ACTIVE_LOW") == "0"
 
 # CardputerQ (UNO Q) ExtPort defaults, auto-selected when the legacy hw_id node
-# is absent but the m5io-hub-gpio expander driver exists.  The chip is named by
-# label and lines by name; CardputerQ has no ext_5v_out/grove_5v_out LED nodes,
-# so the LED routes are empty.
+# is absent but the m5io-hub-gpio expander driver exists.  The expander chip is
+# named by label; the four rails use the numeric DT offsets and their LED
+# brightness paths (falling back to the GPIO line when the LED node is absent).
 assert default_define("CP0_CPOS_DEFAULT_M5IO_HUB_DRIVER_PATH") == (
     '"/sys/bus/platform/drivers/m5io-hub-gpio"'
 )
 assert default_define("CP0_CPOS_DEFAULT_M5IO_HUB_CHIP") == '"m5io-hub-gpio"'
-assert default_define("CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE") == '"HAT_EN"'
+assert default_define("CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE") == '"13"'
 assert default_define("CP0_CPOS_DEFAULT_M5IO_EXT5V_ACTIVE_LOW") == "0"
-assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE") == '"GROVE1_EN"'
+assert default_define("CP0_CPOS_DEFAULT_M5IO_EXT5V_LED") == (
+    '"/sys/class/leds/ext_5v_out/brightness"'
+)
+assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE") == '"9"'
 assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW") == "0"
+assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_LED") == (
+    '"/sys/class/leds/grove_5v_out_uart/brightness"'
+)
+assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LINE") == '"14"'
+assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_ACTIVE_LOW") == "0"
+assert default_define("CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED") == (
+    '"/sys/class/leds/grove_5v_out_iic/brightness"'
+)
+assert default_define("CP0_CPOS_DEFAULT_M5IO_QWIIC_LINE") == '"12"'
+assert default_define("CP0_CPOS_DEFAULT_M5IO_QWIIC_ACTIVE_LOW") == "0"
+assert default_define("CP0_CPOS_DEFAULT_M5IO_QWIIC_LED") == (
+    '"/sys/class/leds/qwiic_out/brightness"'
+)
 
 # ---------------------------------------------------------------------------
 # Flat dotted key=value parser
@@ -201,6 +217,14 @@ ALL_KEYS = (
     "power.grove5v.line",
     "power.grove5v.active_low",
     "power.grove5v.led",
+    "power.grove5v_iic.chip",
+    "power.grove5v_iic.line",
+    "power.grove5v_iic.active_low",
+    "power.grove5v_iic.led",
+    "power.qwiic.chip",
+    "power.qwiic.line",
+    "power.qwiic.active_low",
+    "power.qwiic.led",
 )
 
 
@@ -235,6 +259,8 @@ for key in (
     "input.keyboard_map",
     "power.ext5v",
     "power.grove5v",
+    "power.grove5v_iic",
+    "power.qwiic",
 ):
     assert f'"{key}"' in resolver
 assert "resolve_backlight_devices(values)" in resolver
@@ -422,24 +448,27 @@ for token in ('"1"', '"true"', '"0"', '"false"'):
     assert token in active_low
 assert "lower_copy(" in active_low
 
-for port in ("ext5v", "grove5v"):
+for port in ("ext5v", "grove5v", "grove5v_iic", "qwiic"):
     assert re.search(
         rf'resolve_power_port\(\s*values,\s*"power\.{port}"', resolver
     ), f"missing power.{port} resolution"
 
 # Default ExtPort selection order: legacy hw_id (old board) > m5io-hub-gpio
 # (CardputerQ) > old gpiochip0 fallback.  CardputerQ addresses the expander by
-# label/line name, uses active_low=0 and disables the LED routes (no LED nodes).
-for kind, line_macro, active_macro in (
+# label, uses the DT numeric line offsets, active_low=0, and the LED brightness
+# paths with GPIO fallback.
+for kind, line_macro, active_macro, led_macro in (
     (
         "ext5v",
         "CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE",
         "CP0_CPOS_DEFAULT_M5IO_EXT5V_ACTIVE_LOW",
+        "CP0_CPOS_DEFAULT_M5IO_EXT5V_LED",
     ),
     (
         "grove5v",
         "CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE",
         "CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW",
+        "CP0_CPOS_DEFAULT_M5IO_GROVE5V_LED",
     ),
 ):
     defaults = block_body(CONFIG_IMPL, f"cp0::cpos::PowerGpioConfig default_{kind}(")
@@ -452,10 +481,32 @@ for kind, line_macro, active_macro in (
     assert "CP0_CPOS_DEFAULT_M5IO_HUB_CHIP" in defaults
     assert line_macro in defaults
     assert active_macro in defaults
-    assert 'port.led = "";' in defaults
+    assert led_macro in defaults
     assert f"CP0_CPOS_DEFAULT_{kind.upper()}_LED" in defaults
 
-for kind in ("ext5v", "grove5v"):
+for kind, line_macro, active_macro, led_macro in (
+    (
+        "grove5v_iic",
+        "CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LINE",
+        "CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_ACTIVE_LOW",
+        "CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED",
+    ),
+    (
+        "qwiic",
+        "CP0_CPOS_DEFAULT_M5IO_QWIIC_LINE",
+        "CP0_CPOS_DEFAULT_M5IO_QWIIC_ACTIVE_LOW",
+        "CP0_CPOS_DEFAULT_M5IO_QWIIC_LED",
+    ),
+):
+    defaults = block_body(CONFIG_IMPL, f"cp0::cpos::PowerGpioConfig default_{kind}(")
+    assert "hardware_id_present" in defaults
+    assert "m5io_hub_present" in defaults
+    assert "CP0_CPOS_DEFAULT_M5IO_HUB_CHIP" in defaults
+    assert line_macro in defaults
+    assert active_macro in defaults
+    assert led_macro in defaults
+
+for kind in ("ext5v", "grove5v", "grove5v_iic", "qwiic"):
     assert re.search(
         rf"default_{kind}\(inputs\.hardware_id_present,\s*inputs\.m5io_hub_present\)",
         resolver,
@@ -507,7 +558,16 @@ for symbol in (
 # The extport lookup is case-insensitive, accepts the legacy aliases, fills
 # the caller struct and returns 1 on a hit / 0 on an unknown port.
 extport = block_body(CONFIG_IMPL, "int cp0_cpos_extport_gpio(")
-for name in ('"ext5v"', '"grove5v"', '"extport_5vout"', '"extport_usb"'):
+for name in (
+    '"ext5v"',
+    '"grove5v"',
+    '"extport_5vout"',
+    '"extport_usb"',
+    '"ext_5v_out"',
+    '"grove_5v_out_uart"',
+    '"grove_5v_out_iic"',
+    '"qwiic_out"',
+):
     assert name in extport
 assert "lower_copy(name)" in extport
 for field in ("out->chip", "out->line", "out->active_low", "out->led"):
