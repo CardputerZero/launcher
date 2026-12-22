@@ -7,6 +7,7 @@
 #include "settings_static_info_page.hpp"
 #include "settings_fonts.hpp"
 #include "settings_storage_model.hpp"
+#include "model/board_info_model.hpp"
 
 #include "cp0_font_service.hpp"
 #include "input_keys.h"
@@ -392,6 +393,17 @@ std::unique_ptr<DComponens::LvglComponensBase> settings_storage_page_factory(
     } else {
         content.lines = {"SD card information unavailable."};
     }
+    return std::make_unique<LvSettingStaticInfoPage3>(
+        parent, page_node, std::move(on_back), std::move(content));
+}
+
+std::unique_ptr<DComponens::LvglComponensBase> settings_board_page_factory(
+    lv_obj_t *parent,
+    const NodeIter &page_node,
+    std::function<void()> on_back)
+{
+    settings_t12b::about_help::Content content{"Board", launcher_board_info::cached_compatible_lines()};
+    if (content.lines.empty()) content.lines = {"Board information unavailable."};
     return std::make_unique<LvSettingStaticInfoPage3>(
         parent, page_node, std::move(on_back), std::move(content));
 }

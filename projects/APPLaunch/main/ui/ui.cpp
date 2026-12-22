@@ -13,6 +13,7 @@
 #include "launcher_bluetooth_power.h"
 #include "launcher_media_controls.h"
 #include "launcher_ui_app_page.hpp"
+#include "model/board_info_model.hpp"
 #include "ui_low_battery.h"
 #include "ui_global_hint.h"
 #include "ui_loading.h"
@@ -43,6 +44,13 @@ void init()
 {
     if (home)
         return;
+    /* Cache the board's devicetree compatible list once at startup so
+     * Settings -> System -> Board renders from the runtime KV database. */
+    if (launcher_board_info::cache_compatible_at_startup()) {
+        SLOGI("[BOOT] board compatible cached from %s", launcher_board_info::kCompatiblePath);
+    } else {
+        SLOGW("[BOOT] board compatible unavailable at %s", launcher_board_info::kCompatiblePath);
+    }
     /* Cache the system volume once here so the shortcut OSD and
      * Settings -> Speaker share one value for the whole launcher session. */
     launcher_media_controls::start_volume_cache();

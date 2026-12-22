@@ -93,6 +93,11 @@ std::unique_ptr<DComponens::LvglComponensBase> settings_storage_page_factory(
     const NodeIter &page_node,
     std::function<void()> on_back);
 
+std::unique_ptr<DComponens::LvglComponensBase> settings_board_page_factory(
+    lv_obj_t *parent,
+    const NodeIter &page_node,
+    std::function<void()> on_back);
+
 std::unique_ptr<DComponens::LvglComponensBase> settings_credit_page_factory(
     lv_obj_t *parent,
     const NodeIter &page_node,
