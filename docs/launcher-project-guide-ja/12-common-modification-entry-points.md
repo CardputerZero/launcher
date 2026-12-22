@@ -139,8 +139,7 @@ Type=Application
 | Camera resolution | SETTING -> Camera -> Resolution | `cam_resolution` | `ui_app_setup.hpp`。camera page が読み取る |
 | Startup mode | Settings page の関連選択 | `startup_mode` | `ui_app_setup.hpp` |
 | Bluetooth named devices only | SETTING -> Bluetooth | `bt_named_only` | `setting/bluetooth.cpp`, `setting/bluetooth_service.cpp` |
-| USB extension port | SETTING -> ExtPort | settings GPIO name `extport_usb` | `cp0_settings_policy.cpp` |
-| 5V output | SETTING -> ExtPort | settings GPIO name `extport_5vout` | `cp0_settings_policy.cpp` |
+| ExtPort power switch | SETTING -> ExtPort | settings GPIO names `ext_5v_out`/`grove_5v_out_uart`/`grove_5v_out_iic`/`qwiic_out` (legacy aliases `EXT5V`/`GROVE5V`/`extport_5vout`/`extport_usb`) | `cp0_settings_policy.cpp`, `cp0_cpos_config.cpp` |
 | External app runtime user | 手動設定 | `run_as_user` | `cp0_lvgl_process.cpp`, `cp0_lvgl_pty.cpp` |
 
 設定実装:

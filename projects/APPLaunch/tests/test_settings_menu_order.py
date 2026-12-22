@@ -14,6 +14,7 @@ SETTINGS_ROLLER = (ROOT / "main/ui/settings/settings_menu_roller.hpp").read_text
 WIFI_PAGE = (ROOT / "main/ui/settings/settings_wifi_page.cpp").read_text()
 SYSTEM_PAGE = (ROOT / "main/ui/settings/settings_system_page.cpp").read_text()
 SETTINGS_ADAPTER = (ROOT / "main/ui/settings/settings_adapter.cpp").read_text()
+EXT_PORT = (ROOT / "main/ui/settings/settings_extport.cpp").read_text()
 BUILTIN_REGISTRY = (ROOT / "main/ui/builtin_app_registry.cpp").read_text()
 PREINSTALLED_MANIFEST = (ROOT / "APPLaunch/preinstalled-desktop-apps.tsv").read_text()
 
@@ -117,14 +118,26 @@ def test_ethernet_is_a_submenu_with_enable_and_existing_info_page():
     assert 'settings_fonts::mono(14)' in SYSTEM_PAGE
 
 
-def test_ext_port_order_and_hardware_mappings():
-    ext_port_entries = re.findall(
-        r'append_child\(\s*ext_port,\s*SettingEntry\{"([^"]+)"',
-        settings_tree_builder(),
-    )
-    assert ext_port_entries == ["Ext 5V", "Grove 5V"]
-    assert 'SettingEntry{"Ext 5V", std::bind(&ext_port_com, "EXT5V"' in SETTINGS_PAGE
-    assert 'SettingEntry{"Grove 5V", std::bind(&ext_port_com, "GROVE5V"' in SETTINGS_PAGE
+def test_ext_port_menu_is_board_specific():
+    builder = settings_tree_builder()
+    start = builder.index("NodeIter ext_port =")
+    end = builder.index("NodeIter info =", start)
+    block = builder[start:end]
+    assert "ext_port_entries(launcher_board_info::board_type())" in block
+    assert "std::bind(&ext_port_com, std::string(entry.port)" in block
+    assert 'SettingEntry{"Ext 5V"' not in block
+    assert 'SettingEntry{"Grove 5V"' not in block
+
+    for label, port in (
+        ("Ext 5V", "EXT5V"),
+        ("Grove 5V", "GROVE5V"),
+        ("Ext 5V", "ext_5v_out"),
+        ("Grove 5V UART", "grove_5v_out_uart"),
+        ("Grove 5V IIC", "grove_5v_out_iic"),
+        ("Qwiic Out", "qwiic_out"),
+    ):
+        assert f'{{"{label}", "{port}"}}' in EXT_PORT
+    assert "BoardType::CardputerQ" in EXT_PORT
 
 
 def test_keyboard_menu_exposes_external_keyboard_toggle():
@@ -187,7 +200,7 @@ if __name__ == "__main__":
     test_volume_opens_the_volume_editor_directly()
     test_wifi_menu_uses_product_labels_without_changing_actions()
     test_ethernet_is_a_submenu_with_enable_and_existing_info_page()
-    test_ext_port_order_and_hardware_mappings()
+    test_ext_port_menu_is_board_specific()
     test_keyboard_menu_exposes_external_keyboard_toggle()
     test_launcher_settings_use_builtin_and_release_preinstalled_apps()
     test_system_replaces_about_with_requested_entries()

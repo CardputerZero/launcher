@@ -104,13 +104,42 @@ static int resolve_gpio_line(const std::string &chip_path, const std::string &sp
     return found;
 }
 
+static const char *extport_config_name(cp0::settings::PowerOutput output)
+{
+    switch (output) {
+    case cp0::settings::PowerOutput::Grove5V:
+        return "GROVE5V";
+    case cp0::settings::PowerOutput::Ext5V:
+        return "EXT5V";
+    case cp0::settings::PowerOutput::Grove5VIic:
+        return "GROVE5V_IIC";
+    case cp0::settings::PowerOutput::QwiicOut:
+        return "QWIIC_OUT";
+    default:
+        return nullptr;
+    }
+}
+
+/* GPIO consumer names use the devicetree LED label of each ExtPort rail. */
+static const char *extport_consumer_name(cp0::settings::PowerOutput output)
+{
+    switch (output) {
+    case cp0::settings::PowerOutput::Grove5V:
+        return "grove_5v_out_uart";
+    case cp0::settings::PowerOutput::Ext5V:
+        return "ext_5v_out";
+    case cp0::settings::PowerOutput::Grove5VIic:
+        return "grove_5v_out_iic";
+    case cp0::settings::PowerOutput::QwiicOut:
+        return "qwiic_out";
+    default:
+        return nullptr;
+    }
+}
+
 static bool extport_power_config(cp0::settings::PowerOutput output, cp0_cpos_power_gpio_t &port)
 {
-    const char *name = nullptr;
-    if (output == cp0::settings::PowerOutput::Grove5V)
-        name = "GROVE5V";
-    else if (output == cp0::settings::PowerOutput::Ext5V)
-        name = "EXT5V";
+    const char *name = extport_config_name(output);
     return name != nullptr && cp0_cpos_extport_gpio(name, &port) != 0;
 }
 
@@ -373,8 +402,8 @@ private:
     int set_named_gpio(cp0::settings::PowerOutput output, int val)
     {
         std::lock_guard<std::mutex> lock(gpio_mutex_);
-        if (output == cp0::settings::PowerOutput::Grove5V ||
-            output == cp0::settings::PowerOutput::Ext5V) {
+        const char *consumer = extport_consumer_name(output);
+        if (consumer != nullptr) {
             cp0_cpos_power_gpio_t port {};
             if (!extport_power_config(output, port)) return -EINVAL;
             if (port.led && port.led[0] != '\0') {
@@ -386,9 +415,7 @@ private:
             const int line = resolve_gpio_line(chip_path, port.line ? port.line : "");
             if (line < 0) return -ENOENT;
             return set_gpio_value(chip_path.c_str(), static_cast<unsigned int>(line),
-                                  port.active_low != 0,
-                                  output == cp0::settings::PowerOutput::Grove5V ? "GROVE5V" : "EXT5V",
-                                  val);
+                                  port.active_low != 0, consumer, val);
         }
         if (output == cp0::settings::PowerOutput::Backlight) {
             const std::string chip_path = backlight_chip_path();
@@ -403,8 +430,8 @@ private:
     int get_named_gpio(cp0::settings::PowerOutput output)
     {
         std::lock_guard<std::mutex> lock(gpio_mutex_);
-        if (output == cp0::settings::PowerOutput::Grove5V ||
-            output == cp0::settings::PowerOutput::Ext5V) {
+        const char *consumer = extport_consumer_name(output);
+        if (consumer != nullptr) {
             cp0_cpos_power_gpio_t port {};
             if (!extport_power_config(output, port)) return -EINVAL;
             if (port.led && port.led[0] != '\0') {
@@ -416,8 +443,7 @@ private:
             const int line = resolve_gpio_line(chip_path, port.line ? port.line : "");
             if (line < 0) return -ENOENT;
             return get_gpio_value(chip_path.c_str(), static_cast<unsigned int>(line),
-                                  port.active_low != 0,
-                                  output == cp0::settings::PowerOutput::Grove5V ? "GROVE5V" : "EXT5V");
+                                  port.active_low != 0, consumer);
         }
         if (output == cp0::settings::PowerOutput::Backlight) {
             const std::string chip_path = backlight_chip_path();

@@ -151,7 +151,7 @@ cp0::cpos::PowerGpioConfig default_ext5v(bool hardware_id_present, bool m5io_hub
         port.chip = CP0_CPOS_DEFAULT_M5IO_HUB_CHIP;
         port.line = CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE;
         port.active_low = CP0_CPOS_DEFAULT_M5IO_EXT5V_ACTIVE_LOW;
-        port.led = "";
+        port.led = CP0_CPOS_DEFAULT_M5IO_EXT5V_LED;
     } else {
         port.chip = CP0_CPOS_DEFAULT_FALLBACK_EXT5V_CHIP;
         port.line = CP0_CPOS_DEFAULT_FALLBACK_EXT5V_LINE;
@@ -173,13 +173,37 @@ cp0::cpos::PowerGpioConfig default_grove5v(bool hardware_id_present, bool m5io_h
         port.chip = CP0_CPOS_DEFAULT_M5IO_HUB_CHIP;
         port.line = CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE;
         port.active_low = CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW;
-        port.led = "";
+        port.led = CP0_CPOS_DEFAULT_M5IO_GROVE5V_LED;
     } else {
         port.chip = CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_CHIP;
         port.line = CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_LINE;
         port.active_low = CP0_CPOS_DEFAULT_FALLBACK_GROVE5V_ACTIVE_LOW;
         port.led = CP0_CPOS_DEFAULT_GROVE5V_LED;
     }
+    return port;
+}
+
+/* The Grove2 IIC and Qwiic rails exist only on CardputerQ; legacy boards keep
+ * an empty default unless cpos.conf overrides the port explicitly. */
+cp0::cpos::PowerGpioConfig default_grove5v_iic(bool hardware_id_present, bool m5io_hub_present)
+{
+    cp0::cpos::PowerGpioConfig port;
+    if (hardware_id_present || !m5io_hub_present) return port;
+    port.chip = CP0_CPOS_DEFAULT_M5IO_HUB_CHIP;
+    port.line = CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LINE;
+    port.active_low = CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_ACTIVE_LOW;
+    port.led = CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED;
+    return port;
+}
+
+cp0::cpos::PowerGpioConfig default_qwiic(bool hardware_id_present, bool m5io_hub_present)
+{
+    cp0::cpos::PowerGpioConfig port;
+    if (hardware_id_present || !m5io_hub_present) return port;
+    port.chip = CP0_CPOS_DEFAULT_M5IO_HUB_CHIP;
+    port.line = CP0_CPOS_DEFAULT_M5IO_QWIIC_LINE;
+    port.active_low = CP0_CPOS_DEFAULT_M5IO_QWIIC_ACTIVE_LOW;
+    port.led = CP0_CPOS_DEFAULT_M5IO_QWIIC_LED;
     return port;
 }
 
@@ -325,6 +349,11 @@ ResolvedConfig resolve_config(const KeyValues &values, const ResolveInputs &inpu
     resolved.grove5v =
         resolve_power_port(values, "power.grove5v",
                            default_grove5v(inputs.hardware_id_present, inputs.m5io_hub_present));
+    resolved.grove5v_iic = resolve_power_port(
+        values, "power.grove5v_iic",
+        default_grove5v_iic(inputs.hardware_id_present, inputs.m5io_hub_present));
+    resolved.qwiic = resolve_power_port(
+        values, "power.qwiic", default_qwiic(inputs.hardware_id_present, inputs.m5io_hub_present));
     return resolved;
 }
 
@@ -437,10 +466,16 @@ extern "C" int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *ou
 
     const std::string normalized = lower_copy(name);
     const cp0::cpos::PowerGpioConfig *port = nullptr;
-    if (normalized == "ext5v" || normalized == "extport_5vout")
+    if (normalized == "ext5v" || normalized == "extport_5vout" || normalized == "ext_5v_out")
         port = &effective_config().ext5v;
-    else if (normalized == "grove5v" || normalized == "extport_usb")
+    else if (normalized == "grove5v" || normalized == "extport_usb" ||
+             normalized == "grove_5v_out_uart" || normalized == "grove5v_uart" ||
+             normalized == "grove_5v_out")
         port = &effective_config().grove5v;
+    else if (normalized == "grove5v_iic" || normalized == "grove_5v_out_iic")
+        port = &effective_config().grove5v_iic;
+    else if (normalized == "qwiic" || normalized == "qwiic_out")
+        port = &effective_config().qwiic;
     else
         return 0;
 

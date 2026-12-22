@@ -127,11 +127,13 @@ framebuffer.device = /dev/fb0
 | `power.ext5v.chip` | `/dev/gpiochipN`、`gpiochipN` 或芯片 name/label | 自动选择，见下 | 例：`/dev/gpiochip1`、`m5io-hub-gpio` |
 | `power.ext5v.line` | 数字偏移或 line 名称 | 同上 | 例：`12`、`HAT_EN` |
 | `power.ext5v.active_low` | `0`/`1`/`true`/`false`（大小写不敏感） | 同上 | 无效值回退默认 |
-| `power.ext5v.led` | LED brightness sysfs 路径 | 旧板/fallback `/sys/class/leds/ext_5v_out/brightness`；CardputerQ 为空 | **留空禁用 LED 路径**，直接走 GPIO |
+| `power.ext5v.led` | LED brightness sysfs 路径 | 旧板/fallback `/sys/class/leds/ext_5v_out/brightness`；CardputerQ `/sys/class/leds/ext_5v_out/brightness` | **留空禁用 LED 路径**，直接走 GPIO |
 | `power.grove5v.chip` | 同 `power.ext5v.chip` | 同上 | 同上 |
 | `power.grove5v.line` | 同 `power.ext5v.line` | 同上 | 同上 |
 | `power.grove5v.active_low` | 同 `power.ext5v.active_low` | 同上 | 同上 |
-| `power.grove5v.led` | 同 `power.ext5v.led` | 旧板/fallback `/sys/class/leds/grove_5v_out/brightness`；CardputerQ 为空 | 留空禁用 LED 路径 |
+| `power.grove5v.led` | 同 `power.ext5v.led` | 旧板/fallback `/sys/class/leds/grove_5v_out/brightness`；CardputerQ `/sys/class/leds/grove_5v_out_uart/brightness` | CardputerQ 上 `grove5v` 对应 `grove_5v_out_uart`（UART Grove 供电） |
+| `power.grove5v_iic.*` | 同 `power.ext5v.*` | CardputerQ `/sys/class/leds/grove_5v_out_iic/brightness`（line `14`）；旧板默认空 | 仅 CardputerQ 有默认映射；旧板可通过显式配置启用 |
+| `power.qwiic.*` | 同 `power.ext5v.*` | CardputerQ `/sys/class/leds/qwiic_out/brightness`（line `12`）；旧板默认空 | 仅 CardputerQ 有默认映射；旧板可通过显式配置启用 |
 
 `chip` 解析：以 `/dev/` 开头的路径直接使用；`gpiochipN` 规格化为 `/dev/gpiochipN`；其他字符串按 GPIO 芯片 `name`/`label` 扫描 `/dev/gpiochip0..31` 匹配（如 `m5io-hub-gpio`），避免芯片编号跨启动变化。
 `line` 解析：纯数字按偏移使用；其他字符串通过 GPIO v2 line info 按 line 名称解析（如 `HAT_EN`）。
@@ -139,29 +141,41 @@ framebuffer.device = /dev/fb0
 缺省选择顺序（首次加载配置时探测，优先级从高到低）：
 
 1. `/proc/cardputerzero_hw_id` 存在（旧板，`CP0_CPOS_DEFAULT_HWID_PATH`）→ 使用旧板 `gpiochip1` 映射；
-2. 否则 `/sys/bus/platform/drivers/m5io-hub-gpio` 存在（CardputerQ，`CP0_CPOS_DEFAULT_M5IO_HUB_DRIVER_PATH`）→ 使用 `m5io-hub-gpio` 的按名映射，LED 路径为空；
+2. 否则 `/sys/bus/platform/drivers/m5io-hub-gpio` 存在（CardputerQ，`CP0_CPOS_DEFAULT_M5IO_HUB_DRIVER_PATH`）→ 使用 `m5io-hub-gpio` 按 label 解析芯片、按 DT 数值偏移与各轨 LED 路径映射四路输出；
 3. 否则回退旧 `gpiochip0` 映射（保持历史行为）。
 
 | 条件 | 端口 | chip | line | active_low | LED 默认 |
 | --- | --- | --- | --- | --- | --- |
 | `/proc/cardputerzero_hw_id` 存在 | `ext5v` | `/dev/gpiochip1` | `12` | `0` | `/sys/class/leds/ext_5v_out/brightness` |
 | `/proc/cardputerzero_hw_id` 存在 | `grove5v` | `/dev/gpiochip1` | `3` | `0` | `/sys/class/leds/grove_5v_out/brightness` |
-| 无 hw_id，且 `/sys/bus/platform/drivers/m5io-hub-gpio` 存在（CardputerQ） | `ext5v` | `m5io-hub-gpio` | `HAT_EN` | `0` | 空（无 `ext_5v_out` 节点） |
-| 同上 | `grove5v` | `m5io-hub-gpio` | `GROVE1_EN` | `0` | 空（无 `grove_5v_out` 节点） |
+| 无 hw_id，且 `/sys/bus/platform/drivers/m5io-hub-gpio` 存在（CardputerQ） | `ext5v`（`ext_5v_out`） | `m5io-hub-gpio` | `13` | `0` | `/sys/class/leds/ext_5v_out/brightness` |
+| 同上 | `grove5v`（`grove_5v_out_uart`） | `m5io-hub-gpio` | `9` | `0` | `/sys/class/leds/grove_5v_out_uart/brightness` |
+| 同上 | `grove5v_iic`（`grove_5v_out_iic`） | `m5io-hub-gpio` | `14` | `0` | `/sys/class/leds/grove_5v_out_iic/brightness` |
+| 同上 | `qwiic`（`qwiic_out`） | `m5io-hub-gpio` | `12` | `0` | `/sys/class/leds/qwiic_out/brightness` |
 | 两者都不存在 | `ext5v` | `/dev/gpiochip0` | `5` | `1` | `/sys/class/leds/ext_5v_out/brightness` |
 | 两者都不存在 | `grove5v` | `/dev/gpiochip0` | `17` | `0` | `/sys/class/leds/grove_5v_out/brightness` |
 
 CardputerQ 自动检测避免了无 `cpos.conf` 时误用旧 fallback（PMIC `gpiochip0` line 5）的风险；旧板 `hw_id` 与 m5io 驱动同时存在时，`hw_id` 优先。
+`grove5v_iic` 与 `qwiic` 只有 CardputerQ 分支提供默认映射；旧板/fallback 分支两者为空，但可通过 `power.grove5v_iic.*` / `power.qwiic.*` 显式配置。
 
 读写流程：若配置了 LED 路径且节点存在，则优先通过 LED brightness 节点读写；LED 节点不存在（`ENOENT`）时回退到 GPIO。`power.*.led=` 留空可强制跳过 LED 路径。
 
 GPIO 读取以 **as-is** 方式请求（`req.config.flags = 0`，不改变引脚方向），以适配输出-only 的电源开关引脚（如 CardputerQ 的 `m5io-hub-gpio`）；若强制请求 `GPIO_V2_LINE_FLAG_INPUT`，gpiolib 会调用 `direction_input()`，扩展器对输出-only 引脚返回 `EINVAL`，导致 `GpioGet` 失败。
 
-CardputerQ 实测映射：`chip=m5io-hub-gpio`；`ext5v` → `HAT_EN`（line offset 13），`grove5v` → `GROVE1_EN`（offset 9），`active_low=0`；CardputerQ 无 `ext_5v_out`/`grove_5v_out` LED 节点，`power.*.led=` 应显式留空。Grove2（`GROVE2_EN`，offset 14）与 `QWIIC_EN`（offset 12）可作为备选，Grove 映射建议与产品/硬件最终核对。注意：关断 `HAT_EN` 会使 HAT/CAP_EXT 5V 与 HAT_3V3 电平转换域失效（历史联调有 HAT 电源循环后治具失联记录），操作前请确认外设/HAT 状态。
+CardputerQ 映射（与 DT 节点 `ext_5v_out` / `grove_5v_out_uart` / `grove_5v_out_iic` / `qwiic_out` 对齐）：
 
-另外，`commount.c` 的 `reset_extport_outputs()` 在每次 APPLaunch 启动时都会把 `EXT5V`/`GROVE5V` 复位为 `0`（沿用旧板“启动时两路输出关闭、不持久化”的语义）。CardputerQ 上这会驱动 `HAT_EN`/`GROVE1_EN` 为低；如不希望启动时关闭 HAT/CAP_EXT 5V 或 Grove1 5V，请在硬件/镜像侧或产品策略上确认，必要时调整映射或复位行为。
+| 端口/别名 | DT 标签 | line offset | LED 默认 |
+| --- | --- | --- | --- |
+| `EXT5V` / `ext_5v_out` | `ext_5v_out`（HAT/CAP_EXT 5V） | `13` | `/sys/class/leds/ext_5v_out/brightness` |
+| `GROVE5V` / `grove_5v_out_uart` | `grove_5v_out_uart`（UART Grove 供电） | `9` | `/sys/class/leds/grove_5v_out_uart/brightness` |
+| `GROVE5V_IIC` / `grove_5v_out_iic` | `grove_5v_out_iic`（IIC Grove 供电） | `14` | `/sys/class/leds/grove_5v_out_iic/brightness` |
+| `QWIIC_OUT` / `qwiic_out` | `qwiic_out`（Qwiic 供电） | `12` | `/sys/class/leds/qwiic_out/brightness` |
 
-> ExtPort 5V 配置只影响 `EXT5V` / `GROVE5V` 两路电源开关；`BACKLIGHT` GPIO（`m5ioe1` line 9）、ACT LED、cpufreq 等固定硬件默认集中在 `cp0_cpos_defaults.h`（见 §5），但不是 cpos.conf 可配键；电池等也不在 cpos.conf 范围内。
+四路均为 `chip=m5io-hub-gpio`、`active_low=0`。LED 节点存在时优先通过 brightness 节点读写；节点不存在（`ENOENT`）时回退到对应 GPIOLINE。注意：关断 `ext_5v_out`（HAT/CAP_EXT 5V）会使 HAT/CAP_EXT 5V 与 HAT_3V3 电平转换域失效（历史联调有 HAT 电源循环后治具失联记录），操作前请确认外设/HAT 状态。
+
+另外，`commount.cpp` 的 `reset_extport_outputs()` 在每次 APPLaunch 启动时都会把四路输出复位为 `0`（发送 `EXT5V` / `GROVE5V` 向后兼容，另加 `GROVE5V_IIC` / `QWIIC_OUT` 覆盖 CardputerQ 后两路；旧板上后两个为空操作）。CardputerQ 上这会驱动全部四路为低；如不希望启动时关闭某一路，请在硬件/镜像侧或产品策略上确认，必要时调整映射或复位行为。
+
+> ExtPort 5V 配置覆盖 `EXT5V` / `GROVE5V` / `GROVE5V_IIC` / `QWIIC_OUT` 四路（其中后两路默认仅在 CardputerQ 生效）；`BACKLIGHT` GPIO（`m5ioe1` line 9）、ACT LED、cpufreq 等固定硬件默认集中在 `cp0_cpos_defaults.h`（见 §5），但不是 cpos.conf 可配键；电池等也不在 cpos.conf 范围内。
 
 ## 5. 编译默认值
 
@@ -195,13 +209,22 @@ CardputerQ 实测映射：`chip=m5io-hub-gpio`；`ext5v` → `HAT_EN`（line off
 #define CP0_CPOS_DEFAULT_EXT5V_LED "/sys/class/leds/ext_5v_out/brightness"
 #define CP0_CPOS_DEFAULT_GROVE5V_LED "/sys/class/leds/grove_5v_out/brightness"
 /* CardputerQ (UNO Q) ExtPort defaults: selected when hw_id is absent and the
- * m5io-hub-gpio expander driver is present.  LED routes are empty. */
+ * m5io-hub-gpio expander driver is present.  Four rails use numeric DT line
+ * offsets and their LED brightness nodes (GPIO fallback when absent). */
 #define CP0_CPOS_DEFAULT_M5IO_HUB_DRIVER_PATH "/sys/bus/platform/drivers/m5io-hub-gpio"
 #define CP0_CPOS_DEFAULT_M5IO_HUB_CHIP "m5io-hub-gpio"
-#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE "HAT_EN"
+#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LINE "13"
 #define CP0_CPOS_DEFAULT_M5IO_EXT5V_ACTIVE_LOW 0
-#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE "GROVE1_EN"
+#define CP0_CPOS_DEFAULT_M5IO_EXT5V_LED "/sys/class/leds/ext_5v_out/brightness"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LINE "9"
 #define CP0_CPOS_DEFAULT_M5IO_GROVE5V_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_LED "/sys/class/leds/grove_5v_out_uart/brightness"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LINE "14"
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_GROVE5V_IIC_LED "/sys/class/leds/grove_5v_out_iic/brightness"
+#define CP0_CPOS_DEFAULT_M5IO_QWIIC_LINE "12"
+#define CP0_CPOS_DEFAULT_M5IO_QWIIC_ACTIVE_LOW 0
+#define CP0_CPOS_DEFAULT_M5IO_QWIIC_LED "/sys/class/leds/qwiic_out/brightness"
 ```
 
 编译默认候选列表用 `\n` 分隔；`cpos.conf` 内的候选值仍用逗号分隔。旧的单数/别名宏（`CP0_CPOS_DEFAULT_KEYBOARD_DEVICE`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_LCD`、`CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICE`）已删除；framebuffer 保留 `/proc/fb` 面板扫描（`CP0_CPOS_DEFAULT_FRAMEBUFFER_PROC_FB` / `CP0_CPOS_DEFAULT_FRAMEBUFFER_PANEL_TOKEN`），默认自动探测顺序为 `/dev/fb_lcd` → `/proc/fb` 面板条目 → `/dev/fb0`，均不存在时取第一候选 `/dev/fb_lcd`。ExtPort 的 hw_id/回退芯片、line 与 `active_low` 默认值（以及 CardputerQ 的 m5io 默认值）也定义在该头文件中。
@@ -240,7 +263,7 @@ power.grove5v.led=/sys/class/leds/grove_5v_out/brightness
 
 ### 6.2 CardputerQ（已调研推荐值）
 
-> 以下为根据 CardputerQ 实测与硬件调研整理的推荐示例；`power.*` 为已调研推荐值，其中 Grove 映射建议与产品/硬件最终核对。可直接作为 `/usr/share/APPLaunch/etc/cpos.conf` 的基础。
+> 以下为根据 CardputerQ 实测与硬件调研整理的推荐示例；`power.*` 与 DT 节点 `ext_5v_out` / `grove_5v_out_uart` / `grove_5v_out_iic` / `qwiic_out` 对齐。可直接作为 `/usr/share/APPLaunch/etc/cpos.conf` 的基础。
 
 即使不写 `cpos.conf`，当系统存在 `/sys/bus/platform/drivers/m5io-hub-gpio` 时，ExtPort 5V 默认值也会自动选用下面的 `power.*` 映射；键盘默认候选已覆盖旧板 I2C 与 CardputerQ SPI（按存在性自动选择），framebuffer 按默认有序候选 `/dev/fb_lcd` → `/dev/fb0` 探测（均不存在取 `/dev/fb_lcd`），背光按默认候选顺序探测。示例用于显式声明或按需覆盖。
 
@@ -261,33 +284,43 @@ framebuffer.device=/dev/fb0
 # CardputerQ 上首个存在者即新 SPI，此处按默认顺序显式写出
 backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.spi:spidev@0:backlight
 
-# ExtPort 5V：芯片按 label 解析（芯片号跨启动会变化），line 按线名解析
-# HAT_EN 为 offset 13（HAT/CAP_EXT 5V）
+# ExtPort 5V：四路输出；芯片按 label 解析（芯片号跨启动会变化），
+# line 使用 DT gpios 偏移（也可按 line 名覆盖），LED 节点不存在时回退 GPIO
+# ext_5v_out：offset 13（HAT/CAP_EXT 5V）
 power.ext5v.chip=m5io-hub-gpio
-power.ext5v.line=HAT_EN
+power.ext5v.line=13
 power.ext5v.active_low=0
-# CardputerQ 没有 ext_5v_out/grove_5v_out LED 节点：显式留空以直接走 GPIO
-power.ext5v.led=
+power.ext5v.led=/sys/class/leds/ext_5v_out/brightness
 
-# Grove1 是 I2C Grove，对应旧 ExtPort 唯一的 Grove 5V（GROVE1_EN = offset 9）
+# grove_5v_out_uart：offset 9（UART Grove 供电）
 power.grove5v.chip=m5io-hub-gpio
-power.grove5v.line=GROVE1_EN
+power.grove5v.line=9
 power.grove5v.active_low=0
-power.grove5v.led=
+power.grove5v.led=/sys/class/leds/grove_5v_out_uart/brightness
 
-# 备选：Grove2（UART，GROVE2_EN = offset 14）或 QWIIC_EN（offset 12）
-# 如需把 Grove 5V 映射到其它口，取消对应注释并替换 grove5v.line：
-# power.grove5v.line=GROVE2_EN
-# power.grove5v.line=QWIIC_EN
+# grove_5v_out_iic：offset 14（IIC Grove 供电）
+power.grove5v_iic.chip=m5io-hub-gpio
+power.grove5v_iic.line=14
+power.grove5v_iic.active_low=0
+power.grove5v_iic.led=/sys/class/leds/grove_5v_out_iic/brightness
+
+# qwiic_out：offset 12（Qwiic 供电）
+power.qwiic.chip=m5io-hub-gpio
+power.qwiic.line=12
+power.qwiic.active_low=0
+power.qwiic.led=/sys/class/leds/qwiic_out/brightness
 ```
 
 说明：
 
-- `power.ext5v.*`：`chip=m5io-hub-gpio`、`line=HAT_EN`（offset 13）、`active_low=0`、`led=`（空，禁用 LED 路径）。
-- `power.grove5v.*`：`chip=m5io-hub-gpio`、`line=GROVE1_EN`（offset 9）、`active_low=0`、`led=`（空）。Grove1 是 I2C Grove，对应旧 ExtPort 唯一的 Grove 5V；Grove2（UART，`GROVE2_EN` offset 14）与 `QWIIC_EN`（offset 12）可由用户按需覆盖，Grove 映射建议与产品/硬件最终核对。
-- CardputerQ 无 `ext_5v_out`/`grove_5v_out` LED 节点：`power.*.led=` 应显式留空以直接走 GPIO（省略该键时默认 LED 路径不存在，运行时会因 `ENOENT` 回退 GPIO，但显式留空更明确）。
+- `power.ext5v.*`：`chip=m5io-hub-gpio`、`line=13`（`ext_5v_out`）、`active_low=0`、`led=/sys/class/leds/ext_5v_out/brightness`。
+- `power.grove5v.*`：`chip=m5io-hub-gpio`、`line=9`（`grove_5v_out_uart`，UART Grove）、`active_low=0`、`led=/sys/class/leds/grove_5v_out_uart/brightness`。
+- `power.grove5v_iic.*`：`chip=m5io-hub-gpio`、`line=14`（`grove_5v_out_iic`，IIC Grove）、`active_low=0`、`led=/sys/class/leds/grove_5v_out_iic/brightness`。
+- `power.qwiic.*`：`chip=m5io-hub-gpio`、`line=12`（`qwiic_out`）、`active_low=0`、`led=/sys/class/leds/qwiic_out/brightness`。
+- LED 策略：若 LED brightness 节点存在则优先使用；节点不存在（`ENOENT`）时自动回退到对应 GPIOLINE。需要强制走 GPIO 时可显式设置 `power.*.led=`。
+- 设置页的 ExtPort 菜单在 CardputerQ 上显示四个开关（Ext 5V / Grove 5V UART / Grove 5V IIC / Qwiic Out），旧板保持 Ext 5V / Grove 5V 两路。
 - 输入：默认键盘候选已自动覆盖旧板 I2C 与 CardputerQ SPI；`/dev/input/cardputer-zero-internal` 与 SPI by-path 指向同一 event3，可互换；推荐稳定软链或保留 service 当前 by-path。
-- **注意**：关断 `HAT_EN` 会使 HAT/CAP_EXT 5V 与 HAT_3V3 电平转换域失效（历史联调出现过 HAT 电源循环后治具失联）；操作前请确认外设/HAT 状态。
+- **注意**：关断 `ext_5v_out`（HAT/CAP_EXT 5V）会使 HAT/CAP_EXT 5V 与 HAT_3V3 电平转换域失效（历史联调出现过 HAT 电源循环后治具失联）；操作前请确认外设/HAT 状态。
 
 ## 7. 多机型与多配置文件兼容
 
@@ -353,7 +386,7 @@ const char *cp0_cpos_backlight_device_at(size_t index);
 int cp0_cpos_extport_gpio(const char *name, cp0_cpos_power_gpio_t *out);
 ```
 
-- `cp0_cpos_extport_gpio` 的 `name` 为 `EXT5V` / `GROVE5V`（大小写不敏感，兼容 `extport_5vout` / `extport_usb` 旧别名）；命中返回 1 并填充 `out`，未知端口返回 0。
+- `cp0_cpos_extport_gpio` 的 `name` 为 `EXT5V` / `GROVE5V` / `GROVE5V_IIC` / `QWIIC_OUT`（大小写不敏感，兼容 `extport_5vout` / `extport_usb` 旧别名与 `ext_5v_out` / `grove_5v_out_uart` / `grove_5v_out_iic` / `qwiic_out` DT 标签）；命中返回 1 并填充 `out`，未知端口返回 0。
 - `cp0_cpos_keyboard_device()` / `cp0_cpos_framebuffer_device()` 返回解析后的单个最终路径（不含换行/逗号）；环境变量和 `cpos.conf` 都未设置时，framebuffer 返回默认自动探测结果（`/dev/fb_lcd` → `/proc/fb` 面板条目 → `/dev/fb0`，均不存在取 `/dev/fb_lcd`），不再用空字符串表示走外部自动探测。
 - 内部接线：`cp0_keyboard_device.c`（键盘候选列表来自 `cp0_cpos_keyboard_device_candidate_*`，并负责环境变量优先、晚探测重试与拒绝回退；`commount.c` 仅导出显式环境变量覆盖，自动探测的键盘路径由 `cp0_lvgl_keyboard.c`、`cp0_lvgl_filesystem.cpp`、`cp0_external_app_runner.cpp` 通过运行时解析器实时获取）、`cp0_keyboard_keymap.c`（`cp0_cpos_keyboard_map()`）、`cp0_cpos_config.cpp`（framebuffer 候选与 `/proc/fb` 面板探测）、`cp0_lvgl_freambuffer.c`（直接使用 `cp0_cpos_framebuffer_device()` 的最终路径）、`cp0_lvgl_settings.cpp`（面板 blank：env → getter → `split_lines(CP0_CPOS_DEFAULT_FRAMEBUFFER_DEVICES)`；ExtPort 5V；固定硬件默认 GPIO debugfs/BACKLIGHT GPIO/ACT LED/cpufreq 通过 `CP0_CPOS_DEFAULT_*` 宏引用）、`cp0_lvgl_screenshot.cpp`、`cp0_lvgl_rpc.cpp`（env → getter，不再引用 framebuffer 默认宏）、`cp0_backlight_sysfs.hpp`（配置候选）、`cp0_settings_policy.cpp`（用 `split_lines` 解析背光默认候选）。
 - 固定硬件默认：GPIO debugfs 路径、`BACKLIGHT` GPIO（`m5ioe1` line 9）、ACT LED 目录与 cpufreq governor 路径集中在 `cp0_cpos_defaults.h`（`CP0_CPOS_DEFAULT_GPIO_DEBUG_PATH` / `_BACKLIGHT_GPIO_CONTROLLER` / `_BACKLIGHT_GPIO_LINE` / `_STATUS_LED_DIR` / `_CPUFREQ_GOVERNOR_PATHS`），仅作编译期兜底，**不提供 cpos.conf key**（cpos.conf 可配范围仅输入、framebuffer、背光与 ExtPort 5V）；电池等同样不在 cpos.conf 范围内。
@@ -403,10 +436,10 @@ wc -c /usr/share/APPLaunch/etc/cpos.conf
 
 7. **ExtPort 5V 不工作**
 
-- 确认 `power.ext5v.*`/`power.grove5v.*` 的 `chip`/`line` 能在设备上解析：`chip` 可用 `/dev/gpiochipN` 或芯片 label；`line` 可用偏移或线名。
+- 确认 `power.ext5v.*`/`power.grove5v.*`/`power.grove5v_iic.*`/`power.qwiic.*` 的 `chip`/`line` 能在设备上解析：`chip` 可用 `/dev/gpiochipN` 或芯片 label；`line` 可用偏移或线名。
 - 检查 LED 路径是否存在：若节点不存在会回退 GPIO；若想强制走 GPIO，可设置 `power.*.led=`（留空）。
 - 电源开关常为输出-only 引脚：读取状态以 as-is 方式（`flags=0`，不改变方向）请求，而非强制输入方向。若 `GpioGet` 失败或设置页 ExtPort 开关读不到值（例如返回 `EINVAL`），确认使用的是 as-is 读取版本，并检查 chip/line 解析。
-- CardputerQ 推荐配置：`chip=m5io-hub-gpio`、`ext5v.line=HAT_EN`、`grove5v.line=GROVE1_EN`（均为 `active_low=0`），`power.*.led=` 留空；详见 §6.2。
+- CardputerQ 推荐配置：`chip=m5io-hub-gpio`、`ext5v.line=13`、`grove5v.line=9`、`grove5v_iic.line=14`、`qwiic.line=12`（均为 `active_low=0`），LED 节点路径见 §6.2；节点不存在时自动回退 GPIO。
 - 注意 `BACKLIGHT` GPIO、ACT LED 与 cpufreq governor 路径虽然集中在 `cp0_cpos_defaults.h`（见 §5），但不是 cpos.conf 可配键（仅 ExtPort 5V 的 `power.*` 可配），不要把它们写进配置期望生效；电池等同样不在配置范围内。
 
 ## 12. 相关文档

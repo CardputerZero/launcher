@@ -32,6 +32,8 @@ enum class PowerOutput {
     Unknown,
     Grove5V,
     Ext5V,
+    Grove5VIic,
+    QwiicOut,
     Backlight,
 };
 

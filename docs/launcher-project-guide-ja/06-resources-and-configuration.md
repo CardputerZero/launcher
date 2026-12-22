@@ -309,7 +309,7 @@ cp0_signal_config_api({"Save"}, save_callback);
 | `external_keyboard` | Settings → Keyboard → External（`settings_external_keyboard.cpp`）、`commount.cpp`、`cp0_lvgl_config.cpp`、`cp0_lvgl_keyboard.c` | 外付け USB / Bluetooth キーボードを有効にするか。既定値は `0`（無効）。切り替えは約 0.5 秒で反映され、保存すると再起動後も維持される |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | 外部プロセス / PTY コマンドで権限を下げる際のユーザー設定 |
 
-`extport_usb` と `extport_5vout` は `cp0_signal_settings_api` の GPIO 名（`GROVE5V`、`EXT5V` の別名）であり、設定ファイルの key ではありません。ExtPort の Ext 5V / Grove 5V スイッチは永続化されません。`init_lvgl_saved_settings()` は起動のたびに両方の出力をオフにします。
+`extport_usb` と `extport_5vout` は旧 `cp0_signal_settings_api` の GPIO 別名（`GROVE5V`、`EXT5V` の別名）であり、設定ファイルの key ではありません。現在の ExtPort は `ext_5v_out` / `grove_5v_out_uart` / `grove_5v_out_iic` / `qwiic_out` の四系統です（CardputerQ は四系統、旧ボードは前二系統が有効）。ExtPort スイッチは永続化されません。`init_lvgl_saved_settings()` は起動のたびに全出力をオフにします。
 
 ### 7.3 一時的な業務入力
 

@@ -34,9 +34,16 @@ int main()
     assert(cp0::settings::valid_arguments({"GpioSet", "GROVE5V", "1"}));
     assert(cp0::settings::valid_arguments({"GpioSet", "EXT5V", "0"}));
     assert(cp0::settings::valid_arguments({"GpioSet", "BACKLIGHT", "0"}));
+    assert(cp0::settings::valid_arguments({"GpioSet", "ext_5v_out", "1"}));
+    assert(cp0::settings::valid_arguments({"GpioSet", "grove_5v_out_uart", "0"}));
+    assert(cp0::settings::valid_arguments({"GpioSet", "grove_5v_out_iic", "1"}));
+    assert(cp0::settings::valid_arguments({"GpioSet", "qwiic_out", "0"}));
     assert(!cp0::settings::valid_arguments({"GpioSet", "EXT5V", "-12"}));
     assert(!cp0::settings::valid_arguments({"GpioSet", "unknown", "1"}));
     assert(cp0::settings::valid_arguments({"GpioGet", "GROVE5V"}));
+    assert(cp0::settings::valid_arguments({"GpioGet", "grove_5v_out_uart"}));
+    assert(cp0::settings::valid_arguments({"GpioGet", "grove_5v_out_iic"}));
+    assert(cp0::settings::valid_arguments({"GpioGet", "qwiic_out"}));
     assert(!cp0::settings::valid_arguments({"GpioGet", "unknown"}));
     assert(cp0::settings::valid_arguments({"Log", "topic", "message"}));
     assert(!cp0::settings::valid_arguments({"Log", "topic"}));
@@ -88,11 +95,28 @@ int main()
 
     assert(cp0::settings::power_output_from_name("GROVE5V") == PowerOutput::Grove5V);
     assert(cp0::settings::power_output_from_name("extport_usb") == PowerOutput::Grove5V);
+    assert(cp0::settings::power_output_from_name("grove_5v_out_uart") ==
+           PowerOutput::Grove5V);
+    assert(cp0::settings::power_output_from_name("GROVE5V_UART") == PowerOutput::Grove5V);
+    assert(cp0::settings::power_output_from_name("grove5v_uart") == PowerOutput::Grove5V);
     assert(cp0::settings::power_output_from_name("EXT5V") == PowerOutput::Ext5V);
     assert(cp0::settings::power_output_from_name("extport_5vout") == PowerOutput::Ext5V);
+    assert(cp0::settings::power_output_from_name("ext_5v_out") == PowerOutput::Ext5V);
+    assert(cp0::settings::power_output_from_name("EXT_5V_OUT") == PowerOutput::Ext5V);
+    assert(cp0::settings::power_output_from_name("GROVE5V_IIC") ==
+           PowerOutput::Grove5VIic);
+    assert(cp0::settings::power_output_from_name("grove_5v_out_iic") ==
+           PowerOutput::Grove5VIic);
+    assert(cp0::settings::power_output_from_name("GROVE_5V_OUT_IIC") ==
+           PowerOutput::Grove5VIic);
+    assert(cp0::settings::power_output_from_name("QWIIC_OUT") == PowerOutput::QwiicOut);
+    assert(cp0::settings::power_output_from_name("qwiic_out") == PowerOutput::QwiicOut);
+    assert(cp0::settings::power_output_from_name("QWIIC") == PowerOutput::QwiicOut);
     assert(cp0::settings::power_output_from_name("BACKLIGHT") == PowerOutput::Backlight);
     assert(cp0::settings::power_output_from_name("") == PowerOutput::Unknown);
     assert(cp0::settings::power_output_from_name("ext5v") == PowerOutput::Unknown);
+    assert(cp0::settings::power_output_from_name("grove_5v_out") == PowerOutput::Unknown);
+    assert(cp0::settings::power_output_from_name("qwiic") == PowerOutput::Unknown);
 
     assert(cp0::settings::switch_value(0) == 0);
     assert(cp0::settings::switch_value(1) == 1);

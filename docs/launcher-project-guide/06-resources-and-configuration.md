@@ -322,7 +322,7 @@ These entries come from `BUILTIN_APPS[]` in `projects/APPLaunch/main/ui/builtin_
 | `external_keyboard` | Settings → Keyboard → External (`settings_external_keyboard.cpp`), `commount.cpp`, `cp0_lvgl_config.cpp`, `cp0_lvgl_keyboard.c` | Whether external USB/Bluetooth keyboards are enabled; defaults to `0` (off). Toggles take effect within about 0.5 s and persist across reboots |
 | `run_as_user` | `cp0_process_commands.cpp`, `cp0_sudo_async.cpp` | User configuration for dropping privileges in external processes / PTY commands |
 
-`extport_usb` and `extport_5vout` are GPIO names for `cp0_signal_settings_api` (aliases of `GROVE5V` and `EXT5V`), not configuration-file keys. The ExtPort Ext 5V / Grove 5V switches are not persisted: `init_lvgl_saved_settings()` drives both outputs off on every startup.
+`extport_usb` and `extport_5vout` are legacy GPIO aliases for `cp0_signal_settings_api` (aliases of `GROVE5V` and `EXT5V`), not configuration-file keys; the current ExtPort rails are `ext_5v_out` / `grove_5v_out_uart` / `grove_5v_out_iic` / `qwiic_out` (all four on CardputerQ, the first two on legacy boards). ExtPort switches are not persisted: `init_lvgl_saved_settings()` drives every output off on startup.
 
 ### 7.3 Temporary Business Inputs
 

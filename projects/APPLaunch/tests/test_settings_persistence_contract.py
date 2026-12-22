@@ -65,14 +65,15 @@ def test_ext_port_toggles_are_not_persisted():
     assert '{"GpioSet", port' in body
 
 
-def test_ext_port_starts_every_boot_with_both_outputs_off():
+def test_ext_port_starts_every_boot_with_all_outputs_off():
     # No stale key may be restored on boot...
     assert 'saved_gpio_write("extport_usb")' not in PLATFORM_SAVED_SETTINGS
     assert 'saved_gpio_write("extport_5vout")' not in PLATFORM_SAVED_SETTINGS
-    # ...and both rails are explicitly driven low at startup.
+    # ...and every ExtPort rail is explicitly driven low at startup.  EXT5V and
+    # GROVE5V remain for backward compatibility; the last two cover CardputerQ.
     reset = function_body(PLATFORM_SAVED_SETTINGS, "static void reset_extport_outputs()")
-    assert '{"GpioSet", "EXT5V", "0"}' in reset
-    assert '{"GpioSet", "GROVE5V", "0"}' in reset
+    for port in ("EXT5V", "GROVE5V", "GROVE5V_IIC", "QWIIC_OUT"):
+        assert f'{{"GpioSet", "{port}", "0"}}' in reset, port
     init = function_body(
         PLATFORM_SAVED_SETTINGS, 'extern "C" void init_lvgl_saved_settings()'
     )
@@ -191,7 +192,7 @@ def test_keyboard_thread_honors_external_keyboard_toggle():
 
 if __name__ == "__main__":
     test_ext_port_toggles_are_not_persisted()
-    test_ext_port_starts_every_boot_with_both_outputs_off()
+    test_ext_port_starts_every_boot_with_all_outputs_off()
     test_bluetooth_power_is_persisted_before_the_adapter_is_changed()
     test_bluetooth_power_choice_is_restored_after_startup()
     test_external_keyboard_defaults_off_and_toggle_persists_atomically()

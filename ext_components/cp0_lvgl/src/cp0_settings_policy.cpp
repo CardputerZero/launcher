@@ -158,10 +158,16 @@ std::string select_backlight_device_dir(
 
 PowerOutput power_output_from_name(const std::string &name)
 {
-    if (name == "GROVE5V" || name == "extport_usb")
+    if (name == "GROVE5V" || name == "extport_usb" || name == "grove_5v_out_uart" ||
+        name == "GROVE5V_UART" || name == "grove5v_uart")
         return PowerOutput::Grove5V;
-    if (name == "EXT5V" || name == "extport_5vout")
+    if (name == "EXT5V" || name == "extport_5vout" || name == "ext_5v_out" ||
+        name == "EXT_5V_OUT")
         return PowerOutput::Ext5V;
+    if (name == "GROVE5V_IIC" || name == "grove_5v_out_iic" || name == "GROVE_5V_OUT_IIC")
+        return PowerOutput::Grove5VIic;
+    if (name == "QWIIC_OUT" || name == "qwiic_out" || name == "QWIIC")
+        return PowerOutput::QwiicOut;
     if (name == "BACKLIGHT")
         return PowerOutput::Backlight;
     return PowerOutput::Unknown;

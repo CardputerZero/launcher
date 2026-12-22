@@ -11,6 +11,27 @@
 
 #include <tuple>
 
+namespace {
+
+const std::vector<ExtPortEntry> kLegacyEntries = {
+    {"Ext 5V", "EXT5V"},
+    {"Grove 5V", "GROVE5V"},
+};
+
+const std::vector<ExtPortEntry> kCardputerQEntries = {
+    {"Ext 5V", "ext_5v_out"},
+    {"Grove 5V UART", "grove_5v_out_uart"},
+    {"Grove 5V IIC", "grove_5v_out_iic"},
+    {"Qwiic Out", "qwiic_out"},
+};
+
+} // namespace
+
+const std::vector<ExtPortEntry> &ext_port_entries(launcher_board_info::BoardType board_type)
+{
+    return board_type == launcher_board_info::BoardType::CardputerQ ? kCardputerQEntries : kLegacyEntries;
+}
+
 void ext_port_com(const std::string &port, int cmd, void *data)
 {
     bool value = false;

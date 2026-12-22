@@ -29,6 +29,7 @@
 #include "settings_wifi_page.hpp"
 #include "settings_tree_types.hpp"
 #include "settings_extport.hpp"
+#include "../model/board_info_model.hpp"
 #include "../model/bluetooth_power_restore.hpp"
 #include "../model/setup_value_policy.hpp"
 
@@ -732,14 +733,14 @@ void UISettingTreePage::create_page_detail()
 
     {
         NodeIter ext_port = mode_tree.append_child(root, SettingEntry{"ExtPort", roller_page_factory});
-        mode_tree.append_child(
-            ext_port,
-            SettingEntry{"Ext 5V", std::bind(&ext_port_com, "EXT5V", std::placeholders::_1,
-                                              std::placeholders::_2), true});
-        mode_tree.append_child(
-            ext_port,
-            SettingEntry{"Grove 5V", std::bind(&ext_port_com, "GROVE5V", std::placeholders::_1,
-                                                std::placeholders::_2), true});
+        for (const ExtPortEntry &entry : ext_port_entries(launcher_board_info::board_type())) {
+            mode_tree.append_child(
+                ext_port,
+                SettingEntry{entry.label,
+                             std::bind(&ext_port_com, std::string(entry.port), std::placeholders::_1,
+                                       std::placeholders::_2),
+                             true});
+        }
     }
 
     {
