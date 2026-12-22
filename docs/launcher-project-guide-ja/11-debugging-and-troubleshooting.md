@@ -96,8 +96,8 @@ sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/
 ### 1.7 設定ファイルを確認
 
 ```bash
-sudo ls -l /var/lib/applaunch
-sudo cat /var/lib/applaunch/settings
+ls -l ~/.config/cardputerzero
+cat ~/.config/cardputerzero/config.json
 ```
 
 よく使う設定キー:
@@ -106,6 +106,7 @@ sudo cat /var/lib/applaunch/settings
 - `brightness`: 輝度。
 - `volume`: 音量。
 - `dark_time`: 自動ロックまでの待機時間。既定値は `30` 秒。`0`/Never は自動ロックだけを無効にし、TAB 長押しは有効です。ロック画面は残り、画像が跳ね回るスクリーンセーバーだけが削除されました。
+- `lockscreen_pin`: 任意の 6 桁ロック画面 PIN。既定は無効/空で、salt 付き SHA-256 レコードとして保存されます。不正な設定は無効扱いです。忘れた場合は SSH/SD カードでキーを削除・空にして再起動します。
 - `cam_resolution`: カメラ解像度。
 - `startup_mode`: 起動モード。
 - `extport_usb`, `extport_5vout`: 拡張ポート設定。

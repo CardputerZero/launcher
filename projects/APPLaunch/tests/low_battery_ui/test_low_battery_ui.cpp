@@ -6,6 +6,7 @@
 #include <vector>
 #include "../../main/ui/ui_low_battery.cpp"
 #include "../../main/ui/ui_screensaver.cpp"
+#include "../../main/ui/model/lockscreen_pin.hpp"
 #include "../../../../ext_components/cp0_lvgl/src/cp0_keyboard_queue.h"
 
 extern "C" void test_keyboard_read(lv_indev_t *, lv_indev_data_t *);
@@ -47,6 +48,8 @@ static int backlight_suspends;
 static int backlight_restores;
 static bool fail_backlight_write;
 static std::string screensaver_timeout = "0";
+static std::string lockscreen_pin_config;
+static int lockscreen_pin_reads;
 /* The lock screen reads its per-user wallpaper override through the filesystem
  * API.  An empty text means "no override file"; exists_path is the only path
  * the harness reports as readable. */
@@ -101,11 +104,12 @@ static bool visible()
         !lv_obj_has_flag(launcher_battery_ui::overlay, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void key(uint32_t code, int state, bool consumed)
+static void key(uint32_t code, int state, bool consumed, const char *utf8 = nullptr)
 {
     key_item item{};
     item.key_code = code;
     item.key_state = state;
+    if (utf8) std::strncpy(item.utf8, utf8, sizeof(item.utf8) - 1);
     const int custom_before = custom_events;
     const int global_before = global_events;
     assert(cp0_keyboard_queue_push(&item) == 0);
@@ -114,6 +118,24 @@ static void key(uint32_t code, int state, bool consumed)
     assert(custom_events == custom_before + (consumed ? 0 : 1));
     assert(global_events == global_before + (consumed ? 0 : 1));
     assert(consumed ? data.key == 0 : data.key != 0);
+}
+
+static void lock_key(uint32_t code, int state = KBD_KEY_PRESSED, const char *utf8 = nullptr)
+{
+    key(code, state, true, utf8);
+}
+
+static void lock_advance(uint32_t ms)
+{
+    lv_tick_inc(ms);
+    ::timer_cb(s_timer);
+}
+
+static std::string make_pin_record(const char *pin)
+{
+    uint8_t salt[lockscreen_pin::kSaltBytes] = {};
+    for (size_t index = 0; index < sizeof(salt); ++index) salt[index] = static_cast<uint8_t>(index + 1);
+    return lockscreen_pin::make_record(pin, salt);
 }
 
 static int previous_filter(const key_item *)
@@ -181,6 +203,188 @@ static void unlock_screensaver_from_pending_unlock()
     advance(400);
     lv_anim_refr_now();
     assert(!ui_screensaver_is_active());
+}
+
+static void test_pin_lock()
+{
+    set_battery(80);
+    advance(3000);
+    assert(!visible());
+    screensaver_timeout = "0";
+    lockscreen_pin_config = make_pin_record("123456");
+    assert(lockscreen_pin::record_valid(lockscreen_pin_config));
+    backlight_raw = 128;
+    backlight_suspends = 0;
+    backlight_restores = 0;
+
+    const int reads_before = lockscreen_pin_reads;
+    ui_screensaver_init();
+    assert(lockscreen_pin_reads > reads_before);
+    assert(ui_screensaver_is_active());
+    assert(s_lock.pin_required());
+    assert(s_lock.state() == LockscreenState::Locked);
+    assert(s_panel.black);
+    assert(s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    assert(backlight_raw == 0 && backlight_suspends == 1);
+    assert_sound("lock.mp3");
+
+    const std::string empty_hint = "PIN: ______";
+    lock_key(KEY_1, KBD_KEY_PRESSED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    assert(s_lock.pin_digits_entered() == 0);
+    assert(!lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    assert(std::string(lv_label_get_text(s_hint)) == empty_hint);
+    assert(lv_obj_get_width(s_hint) <= 200);
+    assert_sound("select.mp3");
+    lock_key(KEY_1, KBD_KEY_RELEASED);
+
+    for (uint32_t value = 1; value <= 5; ++value) {
+        lock_key(KEY_1 + value - 1);
+        lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
+    }
+    assert(s_lock.pin_digits_entered() == 5);
+    assert(std::string(lv_label_get_text(s_hint)) == "PIN: *****_");
+
+    lock_key(KEY_1, KBD_KEY_REPEATED);
+    lock_key(KEY_1, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 5);
+
+    lock_key(KEY_BACKSPACE);
+    lock_key(KEY_BACKSPACE, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 4);
+    assert(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
+    lock_key(KEY_5);
+    lock_key(KEY_5, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 5);
+
+    lock_key(KEY_DELETE);
+    lock_key(KEY_DELETE, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 4);
+    assert(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
+    lock_key(KEY_5);
+    lock_key(KEY_5, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 5);
+
+    lock_key(KEY_9);
+    lock_key(KEY_9, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    assert(s_lock.pin_error());
+    assert(s_lock.pin_digits_entered() == 0);
+    assert(std::string(lv_label_get_text(s_hint)) == "Wrong PIN");
+    assert_sound("blocked.mp3");
+
+    lock_key(KEY_1, KBD_KEY_PRESSED, "!");
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    assert(!s_lock.pin_error());
+    assert(s_lock.pin_digits_entered() == 0);
+    assert(std::string(lv_label_get_text(s_hint)) == empty_hint);
+    assert_sound("blocked.mp3");
+
+    lock_key(KEY_TAB);
+    lock_key(KEY_TAB, KBD_KEY_RELEASED);
+    lock_key(KEY_ENTER);
+    lock_key(KEY_ENTER, KBD_KEY_RELEASED);
+    lock_key(KEY_KPENTER);
+    lock_key(KEY_KPENTER, KBD_KEY_RELEASED);
+    lock_key(KEY_BACKSPACE);
+    lock_key(KEY_BACKSPACE, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    assert(s_lock.pin_digits_entered() == 0);
+    assert_sound("blocked.mp3");
+
+    lock_key(KEY_ESC);
+    lock_key(KEY_ESC, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::Locked);
+    assert(s_panel.black);
+    assert(lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    assert(s_lock.pin_digits_entered() == 0);
+    assert(s_lock.pin_required());
+    assert_sound("lock.mp3");
+
+    lock_key(KEY_2);
+    lock_key(KEY_2, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    lock_key(KEY_1);
+    lock_key(KEY_1, KBD_KEY_RELEASED);
+    lock_key(KEY_2);
+    lock_key(KEY_2, KBD_KEY_RELEASED);
+    assert(s_lock.pin_digits_entered() == 2);
+    lock_advance(9999);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    assert(s_lock.pin_digits_entered() == 2);
+    lock_advance(1000);
+    assert(s_lock.state() == LockscreenState::Locked);
+    assert(s_panel.black);
+    assert(lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    assert(s_lock.pin_digits_entered() == 0);
+    assert(s_lock.pin_required());
+    assert_sound("lock.mp3");
+
+    lock_key(KEY_1);
+    lock_key(KEY_1, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    for (uint32_t value = 1; value <= 5; ++value) {
+        lock_key(KEY_1 + value - 1);
+        lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
+    }
+    assert(s_lock.pin_digits_entered() == 5);
+    lock_key(KEY_6);
+    assert(s_exiting && ui_screensaver_is_active());
+    assert_sound("unlock.mp3");
+    lock_key(KEY_6, KBD_KEY_RELEASED);
+    advance(400);
+    lv_anim_refr_now();
+    assert(!ui_screensaver_is_active());
+    assert(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
+
+    ui_screensaver_deinit();
+    lockscreen_pin_config = "garbage";
+    ui_screensaver_init();
+    assert(!ui_screensaver_is_active());
+    enter_lockscreen();
+    lock_key(KEY_ESC);
+    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    assert(std::string(lv_label_get_text(s_hint)) == "Press TAB to unlock");
+    lock_key(KEY_ESC, KBD_KEY_RELEASED);
+    unlock_screensaver_from_pending_unlock();
+
+    lockscreen_pin_config = make_pin_record("654321");
+    enter_lockscreen();
+    assert(s_lock.pin_required());
+    lock_key(KEY_1);
+    lock_key(KEY_1, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    for (uint32_t value = 1; value <= 5; ++value) {
+        lock_key(KEY_1 + value - 1);
+        lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
+    }
+    lock_key(KEY_6);
+    lock_key(KEY_6, KBD_KEY_RELEASED);
+    assert(s_lock.state() == LockscreenState::PinEntry);
+    assert(s_lock.pin_error());
+    assert(s_lock.pin_digits_entered() == 0);
+
+    static const uint32_t new_digit_keys[] = {KEY_6, KEY_5, KEY_4, KEY_3, KEY_2, KEY_1};
+    for (int index = 0; index < 6; ++index) {
+        lock_key(new_digit_keys[index]);
+        if (index < 5) {
+            lock_key(new_digit_keys[index], KBD_KEY_RELEASED);
+            assert(s_lock.state() == LockscreenState::PinEntry);
+            assert(s_lock.pin_digits_entered() == static_cast<size_t>(index + 1));
+        }
+    }
+    assert(s_exiting && ui_screensaver_is_active());
+    assert_sound("unlock.mp3");
+    lock_key(KEY_1, KBD_KEY_RELEASED);
+    advance(400);
+    lv_anim_refr_now();
+    assert(!ui_screensaver_is_active());
+
+    ui_screensaver_deinit();
+    lockscreen_pin_config.clear();
+    ui_screensaver_init();
+    assert(!ui_screensaver_is_active());
+    ui_screensaver_deinit();
 }
 
 static void test_hold_gesture_enters_lock()
@@ -753,7 +957,16 @@ int main()
                        static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD), nullptr);
     cp0_keyboard_set_global_key_handler([](const key_item *) { ++global_events; });
     cp0_keyboard_set_key_filter(previous_filter);
-    cp0_signal_config_api.append([](std::list<std::string>, std::function<void(int, std::string)> reply) {
+    cp0_signal_config_api.append([](std::list<std::string> arguments,
+                                    std::function<void(int, std::string)> reply) {
+        assert(!arguments.empty());
+        const std::string command = arguments.front();
+        if (command == "GetStr" && arguments.size() >= 2 &&
+            *std::next(arguments.begin()) == lockscreen_pin::kConfigKey) {
+            ++lockscreen_pin_reads;
+            if (reply) reply(0, lockscreen_pin_config);
+            return;
+        }
         if (reply) reply(0, screensaver_timeout);
     });
     cp0_signal_audio_api.append([](std::list<std::string>, std::function<void(int, std::string)> reply) {
@@ -922,6 +1135,7 @@ int main()
     test_low_battery_sounds_rearm_while_locked();
     ui_screensaver_deinit();
     test_wallpaper_override();
+    test_pin_lock();
     cp0_keyboard_set_key_filter(nullptr);
     lv_display_delete(display);
     lv_deinit();

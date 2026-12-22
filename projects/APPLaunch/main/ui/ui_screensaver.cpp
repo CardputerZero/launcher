@@ -14,11 +14,13 @@
 #include "cp0_status_pause.h"
 #include "hal_lvgl_bsp.h"
 #include "keyboard_input.h"
+#include "keyboard_text_input.hpp"
 #include "launcher_media_controls.h"
 #include "launcher_platform.hpp"
 #include "launcher_toast.h"
 #include "lvgl/lvgl.h"
 #include "lvgl/src/draw/lv_image_decoder_private.h"
+#include "model/lockscreen_pin.hpp"
 #include "model/lockscreen_state_model.hpp"
 #include "model/lockscreen_wallpaper.hpp"
 #include "model/screensaver_model.hpp"
@@ -567,6 +569,31 @@ void hint_delete_cb(lv_event_t *event) noexcept
     }
 }
 
+void load_pin_config()
+{
+    bool succeeded = false;
+    std::string record;
+    try {
+        cp0_signal_config_api({"GetStr", lockscreen_pin::kConfigKey, ""},
+                              [&](int code, std::string data) {
+                                  succeeded = code == 0;
+                                  if (succeeded) record = std::move(data);
+                              });
+    } catch (...) {
+        succeeded = false;
+        lockscreen_pin::wipe(record);
+    }
+    if (!succeeded) {
+        SLOGW("[LOCK] failed to read the lockscreen PIN config");
+        lockscreen_pin::wipe(record);
+    } else if (!record.empty() && !lockscreen_pin::record_valid(record)) {
+        SLOGW("[LOCK] ignoring the invalid lockscreen PIN config");
+        lockscreen_pin::wipe(record);
+    }
+    s_lock.set_pin_record(record);
+    lockscreen_pin::wipe(record);
+}
+
 int timeout_seconds() noexcept
 {
     try {
@@ -684,11 +711,11 @@ void stop_screensaver(bool was_active = false, bool animated = false)
     finish_screensaver_exit();
 }
 
-/* (1) locked: pure black over the whole display.  Both entry points (the idle
- * timeout and the long-press gesture) start here, so they behave identically.
- * The backlight goes down as a power optimisation, never as the reason the
- * screen looks black. */
-void enter_lockscreen()
+/* (1) locked: pure black over the whole display.  Every entry point (idle
+ * timeout, long-press gesture, and startup PIN lock) starts here, so they
+ * behave identically.  The backlight goes down as a power optimisation, never
+ * as the reason the screen looks black. */
+void enter_lockscreen_loaded()
 {
     create_objects();
     if (!s_overlay)
@@ -718,7 +745,23 @@ void enter_lockscreen()
     if (s_timer) lv_timer_reset(s_timer);
 }
 
-/* (2)/(3): restore the backlight and replace the top-bar title with the hint. */
+void enter_lockscreen()
+{
+    load_pin_config();
+    enter_lockscreen_loaded();
+}
+
+std::string pin_entry_hint()
+{
+    if (s_lock.pin_error()) return "Wrong PIN";
+    std::string hint = "PIN: ";
+    const std::size_t entered = std::min<std::size_t>(s_lock.pin_digits_entered(), lockscreen_pin::kPinLength);
+    for (std::size_t index = 0; index < lockscreen_pin::kPinLength; ++index)
+        hint.push_back(index < entered ? '*' : '_');
+    return hint;
+}
+
+/* (2)/(3)/(4): restore the backlight and replace the top-bar title with the hint. */
 void show_lockscreen_panel()
 {
     apply_panel(wake_panel());
@@ -726,6 +769,11 @@ void show_lockscreen_panel()
     lv_obj_clear_flag(s_overlay, LV_OBJ_FLAG_HIDDEN);
     release_screen_off_backlight();
     s_black_since = 0;
+    if (s_lock.state() == LockscreenState::PinEntry) {
+        const std::string hint = pin_entry_hint();
+        show_hint(hint.c_str());
+        return;
+    }
     show_hint(s_lock.state() == LockscreenState::Armed
                   ? "Press ENTER to unlock"
                   : "Press TAB to unlock");
@@ -797,6 +845,8 @@ extern "C" void ui_screensaver_init(void)
     create_objects();
     s_model.set_foreground(true, lv_tick_get());
     s_timer = lv_timer_create(timer_cb, kIdleCheckMs, nullptr);
+    load_pin_config();
+    if (s_lock.pin_required()) enter_lockscreen_loaded();
     } catch (...) {
         if (s_timer) {
             lv_timer_delete(s_timer);
@@ -827,6 +877,8 @@ extern "C" void ui_screensaver_deinit(void)
     s_overlay = nullptr;
     s_hint = nullptr;
     s_background_cache.reset();
+    s_lock.set_pin_record("");
+    s_lock.reset(0);
     s_model.reset(0);
     s_model.set_foreground(false, 0);
 }
@@ -862,7 +914,8 @@ extern "C" int ui_screensaver_filter_key(const struct key_item *item)
         deep_sleep_exit();
         /* The lock screen owns every key while it is up. */
         const LockscreenDecision decision =
-            s_lock.handle_key(item->key_code, pressed, released, now);
+            s_lock.handle_key(item->key_code, pressed, released, now,
+                              launcher_ui::text_input::key_text(item->key_code, item));
         if (decision.unlock) {
             play_lockscreen_sound("unlock.mp3");
             stop_screensaver(true, true);

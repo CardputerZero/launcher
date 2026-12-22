@@ -304,6 +304,7 @@ cp0_signal_config_api({"Save"}, save_callback);
 | `brightness` | `UISetupPage`, `ext_components/cp0_lvgl/src/commount.cpp` | バックライト輝度値。起動時に復元され、設定ページから書き込まれる |
 | `volume` | `UISetupPage`, `commount.cpp` | システム音量。起動時に復元され、設定ページから書き込まれる |
 | `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | 自動ロックまでの待機時間：`0/10/30/60/120/180/300` 秒、既定値 `30`。`0` は自動ロックだけを無効にする |
+| `lockscreen_pin` | `settings_lock_pin_page.*`, `model/lockscreen_pin.*`, `ui_screensaver.cpp` | 任意の 6 桁ロック画面 PIN。既定は無効/空。共有 `~/.config/cardputerzero/config.json` に `v1$<32 桁 16 進 salt>$<64 桁 16 進 SHA-256>` で保存。不正または読み取れない設定は無効扱い。変更・無効化には現在の PIN が必要。画面ロックのみで、忘れた場合は SSH/SD カードでキーを削除・空にして再起動、または再書き込み |
 | `bt_named_only` | Bluetooth 設定 | 名前のある Bluetooth デバイスだけを表示するか。既定値は `1` |
 | `bt_power` | Bluetooth 設定、`launcher_bluetooth_power.cpp` | アダプタ電源の選択を永続化する値（`0/1`）。設定ページが書き込み、起動後に再適用する。未設定時は BlueZ の既定の電源投入動作をそのまま使う |
 | `external_keyboard` | Settings → Keyboard → External（`settings_external_keyboard.cpp`）、`commount.cpp`、`cp0_lvgl_config.cpp`、`cp0_lvgl_keyboard.c` | 外付け USB / Bluetooth キーボードを有効にするか。既定値は `0`（無効）。切り替えは約 0.5 秒で反映され、保存すると再起動後も維持される |
@@ -326,6 +327,7 @@ cp0_signal_config_api({"Save"}, save_callback);
 - `launcher_app_registry_set_enabled()`: 設定可能な `app_*` を保存し、失敗時は以前の値を復元します。
 - `settings_brightness_com::write()`: 輝度を適用、保存します。
 - `settings_screen_timeout_page.cpp` の `settings_dark_time_com::write()`: `SetInt` と `Save` で `dark_time` を保存し、失敗時は以前の値に戻します。`ui_screensaver.cpp` が自動ロック用に読み取ります。Never でも TAB 長押しによる手動ロックは有効です。
+- `settings_lock_pin_page.*` の `LvSettingLockPinPage` と `LockPinSettingsModel`: Settings -> Screen -> Lock PIN は新しい PIN を 2 回入力し、変更・無効化の前に現在の PIN を確認します。`SetManyAndSave` で `lockscreen_pin` を非同期に保存し、無効化時は空文字を書き込みます。`ui_screensaver.cpp` は起動時とロック画面に入るたびに再読み込みします。
 - `Speaker::apply_value()`: システム音量を書き込み、`volume` を保存します。
 - `Bluetooth::toggle_named_only()`: `bt_named_only` を保存します。
 - `external_keyboard_api()`: `SetManyAndSave` で `external_keyboard` を保存します。既定値は無効です。

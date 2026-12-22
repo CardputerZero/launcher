@@ -96,8 +96,8 @@ sudo env APPLAUNCH_LINUX_KEYBOARD_DEVICE=/dev/input/event3 /usr/share/APPLaunch/
 ### 1.7 Check Configuration Files
 
 ```bash
-sudo ls -l /var/lib/applaunch
-sudo cat /var/lib/applaunch/settings
+ls -l ~/.config/cardputerzero
+cat ~/.config/cardputerzero/config.json
 ```
 
 Common configuration keys:
@@ -106,6 +106,7 @@ Common configuration keys:
 - `brightness`: brightness.
 - `volume`: volume.
 - `dark_time`: idle lock timeout, default `30` seconds; `0`/Never disables automatic locking, not the manual TAB hold. The lock screen remains; only the bouncing-image screensaver was removed.
+- `lockscreen_pin`: optional 6-digit lock-screen PIN, default off/empty; stored as a salted SHA-256 record. Invalid configuration is treated as off; forget-PIN recovery removes or clears the key over SSH/SD and restarts.
 - `cam_resolution`: camera resolution.
 - `startup_mode`: startup mode.
 - `extport_usb`, `extport_5vout`: extension port settings.

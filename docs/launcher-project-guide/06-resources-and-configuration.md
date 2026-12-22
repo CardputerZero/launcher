@@ -317,6 +317,7 @@ These entries come from `BUILTIN_APPS[]` in `projects/APPLaunch/main/ui/builtin_
 | `brightness` | `UISetupPage`, `ext_components/cp0_lvgl/src/commount.cpp` | Backlight brightness value; restored at startup and written by the settings page |
 | `volume` | `UISetupPage`, `commount.cpp` | System volume; restored at startup and written by the settings page |
 | `dark_time` | `settings_screen_timeout_page.*`, `ui_screensaver.cpp` | Idle lock timeout: `0/10/30/60/120/180/300` seconds, default `30`; `0` disables automatic locking only |
+| `lockscreen_pin` | `settings_lock_pin_page.*`, `model/lockscreen_pin.*`, `ui_screensaver.cpp` | Optional 6-digit lock-screen PIN, default off/empty. Stored in `~/.config/cardputerzero/config.json` as `v1$<32 hex salt>$<64 hex sha256>`. Invalid or unreadable configuration means off; changing or turning it off requires the current PIN. Interface lock only: remove or clear the key over SSH/SD and restart, or reflash, to recover a forgotten PIN |
 | `bt_named_only` | Bluetooth settings | Whether to show only named Bluetooth devices; defaults to `1` |
 | `bt_power` | Bluetooth settings, `launcher_bluetooth_power.cpp` | Persisted adapter power choice (`0/1`); written by the settings page and re-applied after startup, leaving BlueZ's default power-on alone when absent |
 | `external_keyboard` | Settings → Keyboard → External (`settings_external_keyboard.cpp`), `commount.cpp`, `cp0_lvgl_config.cpp`, `cp0_lvgl_keyboard.c` | Whether external USB/Bluetooth keyboards are enabled; defaults to `0` (off). Toggles take effect within about 0.5 s and persist across reboots |
@@ -339,6 +340,7 @@ The following are mostly in-memory page state and are not persisted by default:
 - `launcher_app_registry_set_enabled()`: saves configurable `app_*` toggles and restores the previous value when saving fails.
 - `settings_brightness_com::write()`: applies and saves brightness.
 - `settings_dark_time_com::write()` in `settings_screen_timeout_page.cpp`: saves `dark_time` via `SetInt` and `Save`, restoring the previous value on failure. `ui_screensaver.cpp` reads it for idle locking; manual TAB hold remains available with Never selected.
+- `LvSettingLockPinPage` in `settings_lock_pin_page.*` with `LockPinSettingsModel`: Settings -> Screen -> Lock PIN sets a new PIN twice, or verifies the current PIN before changing or turning it off. Saves `lockscreen_pin` through `SetManyAndSave` asynchronously; turning it off writes an empty value. `ui_screensaver.cpp` reloads the key at startup and on every lock entry.
 - `Speaker::apply_value()`: writes system volume and saves `volume`.
 - `Bluetooth::toggle_named_only()`: saves `bt_named_only`.
 - `external_keyboard_api()`: saves `external_keyboard` via `SetManyAndSave`; defaults to off.

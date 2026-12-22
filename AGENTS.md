@@ -272,7 +272,7 @@ Screen geometry: **320×170**, a 20px top bar plus a 320×150 content area.
 | Volume/brightness OSD | `main/ui/launcher_media_osd.cpp` | `model/launcher_media_model.hpp` |
 | Toast styling | `main/ui/launcher_toast.cpp` | `kShowDurationMs` |
 | Loading overlay | `main/ui/ui_loading.cpp` | `show` / `hide` |
-| Lock screen (timeout/unlock/wallpaper) | `main/ui/ui_screensaver.cpp` + `model/lockscreen_state_model.hpp`, `model/screensaver_model.hpp`, `model/lockscreen_wallpaper.*` (per-user `~/.config/APPLaunch/config.json` override) | constrained by `tests/test_lockscreen_contract.py` |
+| Lock screen (timeout/unlock/PIN/wallpaper) | `main/ui/ui_screensaver.cpp` + `model/lockscreen_state_model.hpp`, `model/lockscreen_pin.*`, `model/screensaver_model.hpp`, `model/lockscreen_wallpaper.*`, `settings/settings_lock_pin_page.*` (PIN off by default; `lockscreen_pin` in shared config; wallpaper override in per-user `~/.config/APPLaunch/config.json`) | constrained by `tests/test_lockscreen_contract.py` and `tests/test_lockscreen_pin_contract.py` |
 | Low-battery policy / appearance / sound cues | `main/ui/low_battery_flow.hpp` / `ui_low_battery.cpp` | the policy is pure logic and unit-tested; cues register with `RegisterSystemSounds` and play via `cp0_signal_system_play` |
 | Settings menu structure | `main/ui/settings/settings_page.cpp` | `create_page_detail` (node order = menu order), `UISettingTreePage` |
 | Settings entry policy/gating | `main/ui/settings/settings_tree_types.hpp` | `SettingEntry`, `SettingActivationPolicy`, `activation_gate` |

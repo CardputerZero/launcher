@@ -13,7 +13,7 @@ return cp0_lvgl_run(std::move(options));
 The setup callback performs only launcher work:
 
 1. Calls `launcher_ui::init()`.
-2. Calls `ui_screensaver_init()` for the lock screen. The API retains its legacy name; the bouncing-image screensaver has been removed.
+2. Calls `ui_screensaver_init()` for the lock screen. The API retains its legacy name; the bouncing-image screensaver has been removed. When Screen -> Lock PIN is enabled (off by default), initialization enters the black lock screen immediately and the 6-digit PIN is required after the wake-up key.
 
 The device/SDL keyboard backend registers `LV_EVENT_KEYBOARD` during input
 initialization. Before setup, `after_resource_init` requests the backlight

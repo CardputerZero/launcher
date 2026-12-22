@@ -102,12 +102,15 @@ for source in "$component/src/cp0_cpos_kv.cpp" "$root/SDK/components/anyany/src/
 done
 for name in model/screensaver_model.cpp \
             model/lockscreen_wallpaper.cpp \
+            model/lockscreen_pin.cpp \
+            keyboard_text_input.cpp \
             launcher_media_controls.cpp model/launcher_media_model.cpp \
             model/setup_value_policy.cpp; do
     object="$build_dir/ui/$name.o"
     objects+=("$object")
     compile "$project/main/ui/$name" "$object"
 done
+compile "$test_dir/lock_pin_platform_stubs.cpp" "$build_dir/lock_pin_platform_stubs.o"
 
 for backend in device sdl; do
     backend_flags=()
@@ -122,7 +125,7 @@ wait_for_compilers
 
 for backend in device sdl; do
     "${cxx[@]}" "$build_dir/$backend/keyboard_backend.c.o" \
-        "$build_dir/$backend/test_low_battery_ui.cpp.o" "${objects[@]}" \
+        "$build_dir/$backend/test_low_battery_ui.cpp.o" "$build_dir/lock_pin_platform_stubs.o" "${objects[@]}" \
         -lm -pthread "${sdl_libs[@]}" -o "$build_dir/test_$backend"
     echo "Running $backend keyboard backend tests"
     "$build_dir/test_$backend"
