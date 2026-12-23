@@ -168,4 +168,16 @@ std::string home_title()
     }
 }
 
+std::string board_name()
+{
+    switch (board_type()) {
+    case BoardType::CardputerZero:
+        return "CardputerZero";
+    case BoardType::CardputerQ:
+        return "Cardputer.Q";
+    default:
+        return "PowerM5stack";
+    }
+}
+
 } // namespace launcher_board_info

@@ -33,7 +33,15 @@ public:
         const std::string &device_name)>;
 
     static SettingsStorageInfo read() noexcept;
+    /* Onboard storage (eMMC) for boards without an SD card, such as
+     * CardputerQ. Root filesystem is preferred; other MMC mounts are the
+     * fallback when the root is not on an MMC device. */
+    static SettingsStorageInfo read_internal() noexcept;
     static SettingsStorageInfo read_from_mount_table(
+        std::string_view mount_table,
+        const SpaceProbe &space_probe,
+        const DeviceTypeProbe &device_type_probe) noexcept;
+    static SettingsStorageInfo read_internal_from_mount_table(
         std::string_view mount_table,
         const SpaceProbe &space_probe,
         const DeviceTypeProbe &device_type_probe) noexcept;

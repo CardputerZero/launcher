@@ -16,6 +16,7 @@
 namespace {
 
 using launcher_board_info::BoardType;
+using launcher_board_info::board_name;
 using launcher_board_info::board_type;
 using launcher_board_info::board_type_for_compatible;
 using launcher_board_info::home_title;
@@ -44,21 +45,25 @@ void test_board_type_and_home_title_read_kv_enum()
     cp0_cpos_kv_clear();
     assert(board_type() == BoardType::Unknown);
     assert(home_title() == "PowerM5stack");
+    assert(board_name() == "PowerM5stack");
 
     assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
                                CP0_ENUM_CAST_INT(BoardType::CardputerZero)) == 1);
     assert(board_type() == BoardType::CardputerZero);
     assert(home_title() == "ZERO");
+    assert(board_name() == "CardputerZero");
 
     assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
                                CP0_ENUM_CAST_INT(BoardType::CardputerQ)) == 1);
     assert(board_type() == BoardType::CardputerQ);
     assert(home_title() == "Cardputer.Q");
+    assert(board_name() == "Cardputer.Q");
 
     assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
                                CP0_ENUM_CAST_INT(BoardType::Unknown)) == 1);
     assert(board_type() == BoardType::Unknown);
     assert(home_title() == "PowerM5stack");
+    assert(board_name() == "PowerM5stack");
 }
 
 void test_out_of_range_or_wrong_type_board_type_is_unknown()
@@ -66,10 +71,12 @@ void test_out_of_range_or_wrong_type_board_type_is_unknown()
     assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey, 99) == 1);
     assert(board_type() == BoardType::Unknown);
     assert(home_title() == "PowerM5stack");
+    assert(board_name() == "PowerM5stack");
 
     assert(cp0_cpos_kv_set_str(launcher_board_info::kBoardTypeKvKey, "1") == 1);
     assert(board_type() == BoardType::Unknown);
     assert(home_title() == "PowerM5stack");
+    assert(board_name() == "PowerM5stack");
 }
 
 void test_home_title_follows_board_type_not_compatible_string()

@@ -72,6 +72,56 @@ int main()
         type_probe_from(mixed_types));
     assert(!emmc_only.valid);
 
+    // CardputerQ has no SD card: internal storage reports the eMMC rootfs.
+    const std::string q_internal_mounts =
+        "/dev/mmcblk0p67 /boot/efi vfat rw 0 0\n"
+        "/dev/mmcblk0p68 / ext4 rw 0 0\n"
+        "/dev/mmcblk0p69 /home/arduino ext4 rw 0 0\n";
+    const std::map<std::string, std::pair<std::uintmax_t, std::uintmax_t>> q_spaces = {
+        {"/boot/efi", {512, 340}},
+        {"/", {10500, 3200}},
+        {"/home/arduino", {3900, 2600}},
+    };
+    const std::map<std::string, SettingsMmcDeviceType> q_types = {
+        {"mmcblk0", SettingsMmcDeviceType::Mmc},
+    };
+    const SettingsStorageInfo internal = SettingsStorageModel::read_internal_from_mount_table(
+        q_internal_mounts, probe_from(q_spaces), type_probe_from(q_types));
+    assert(internal.valid);
+    assert(internal.mount_path == "/");
+    assert(internal.total_bytes == 10500);
+    assert(internal.available_bytes == 3200);
+
+    // If root is not on MMC, internal storage falls back to the largest MMC mount.
+    const SettingsStorageInfo internal_fallback =
+        SettingsStorageModel::read_internal_from_mount_table(
+            "/dev/nvme0n1p1 / ext4 rw 0 0\n"
+            "/dev/mmcblk0p69 /home/arduino ext4 rw 0 0\n",
+            probe_from(q_spaces),
+            type_probe_from(q_types));
+    assert(internal_fallback.valid);
+    assert(internal_fallback.mount_path == "/home/arduino");
+    assert(internal_fallback.total_bytes == 3900);
+    assert(internal_fallback.available_bytes == 2600);
+
+    // SD and internal probes select different device types.
+    const std::map<std::string, SettingsMmcDeviceType> sd_only_types = {
+        {"mmcblk1", SettingsMmcDeviceType::Sd},
+    };
+    const std::map<std::string, std::pair<std::uintmax_t, std::uintmax_t>> sd_only_spaces = {
+        {"/media/SD Card", {32768, 24576}},
+    };
+    assert(!SettingsStorageModel::read_internal_from_mount_table(
+                "/dev/mmcblk1p1 /media/SD\\040Card exfat rw 0 0\n",
+                probe_from(sd_only_spaces),
+                type_probe_from(sd_only_types))
+                .valid);
+    assert(!SettingsStorageModel::read_internal_from_mount_table(
+                "/dev/nvme0n1p2 / ext4 rw 0 0\n",
+                probe_from(q_spaces),
+                type_probe_from(q_types))
+                .valid);
+
     const std::string partitioned_sd_mounts =
         "/dev/mmcblk1p1 /media/SD\\040Boot vfat rw 0 0\n"
         "/dev/mmcblk1p2 /media/SD\\040Data exfat rw 0 0\n";
@@ -119,5 +169,6 @@ int main()
 #if !defined(CONFIG_APPLAUNCH_TARGET_SD_MMC_STORAGE) || !defined(__linux__)
     // Standalone and SDL builds have no target MMC contract and must not expose host `/`.
     assert(!SettingsStorageModel::read().valid);
+    assert(!SettingsStorageModel::read_internal().valid);
 #endif
 }

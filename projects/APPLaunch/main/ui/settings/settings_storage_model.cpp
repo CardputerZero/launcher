@@ -139,37 +139,20 @@ SettingsMmcDeviceType native_device_type_probe(const std::string &device_name)
 
 } // namespace
 
-SettingsStorageInfo SettingsStorageModel::read() noexcept
-{
-#if defined(CONFIG_APPLAUNCH_TARGET_SD_MMC_STORAGE) && defined(__linux__)
-    try {
-        std::ifstream mounts("/proc/self/mounts");
-        if (!mounts) return {};
-        std::ostringstream contents;
-        contents << mounts.rdbuf();
-        if (!mounts.good() && !mounts.eof()) return {};
-        return read_from_mount_table(
-            contents.str(), native_space_probe, native_device_type_probe);
-    } catch (...) {
-        return {};
-    }
-#else
-    return {};
-#endif
-}
+namespace {
 
-SettingsStorageInfo SettingsStorageModel::read_from_mount_table(
-    std::string_view mount_table,
-    const SpaceProbe &space_probe,
-    const DeviceTypeProbe &device_type_probe) noexcept
+SettingsStorageInfo select_mount(std::string_view mount_table,
+                                 SettingsMmcDeviceType wanted_type,
+                                 bool prefer_root,
+                                 const SettingsStorageModel::SpaceProbe &space_probe,
+                                 const SettingsStorageModel::DeviceTypeProbe &device_type_probe) noexcept
 {
     if (!space_probe || !device_type_probe) return {};
 
     try {
         SettingsStorageInfo best;
         for (const MountEntry &mount : mmc_mounts(mount_table)) {
-            if (device_type_probe(mount.device_name) != SettingsMmcDeviceType::Sd)
-                continue;
+            if (device_type_probe(mount.device_name) != wanted_type) continue;
             std::uintmax_t capacity = 0;
             std::uintmax_t available = 0;
             if (!space_probe(mount.path, capacity, available) || capacity == 0 ||
@@ -182,6 +165,7 @@ SettingsStorageInfo SettingsStorageModel::read_from_mount_table(
                 available,
                 mount.path,
             };
+            if (prefer_root && mount.path == "/") return candidate;
             if (!best.valid || candidate.total_bytes > best.total_bytes ||
                 (candidate.total_bytes == best.total_bytes &&
                  candidate.available_bytes > best.available_bytes))
@@ -191,6 +175,59 @@ SettingsStorageInfo SettingsStorageModel::read_from_mount_table(
     } catch (...) {
         return {};
     }
+}
+
+SettingsStorageInfo read_platform(bool internal) noexcept
+{
+#if defined(CONFIG_APPLAUNCH_TARGET_SD_MMC_STORAGE) && defined(__linux__)
+    try {
+        std::ifstream mounts("/proc/self/mounts");
+        if (!mounts) return {};
+        std::ostringstream contents;
+        contents << mounts.rdbuf();
+        if (!mounts.good() && !mounts.eof()) return {};
+        return internal
+            ? SettingsStorageModel::read_internal_from_mount_table(
+                  contents.str(), native_space_probe, native_device_type_probe)
+            : SettingsStorageModel::read_from_mount_table(
+                  contents.str(), native_space_probe, native_device_type_probe);
+    } catch (...) {
+        return {};
+    }
+#else
+    (void)internal;
+    return {};
+#endif
+}
+
+} // namespace
+
+SettingsStorageInfo SettingsStorageModel::read() noexcept
+{
+    return read_platform(false);
+}
+
+SettingsStorageInfo SettingsStorageModel::read_internal() noexcept
+{
+    return read_platform(true);
+}
+
+SettingsStorageInfo SettingsStorageModel::read_from_mount_table(
+    std::string_view mount_table,
+    const SpaceProbe &space_probe,
+    const DeviceTypeProbe &device_type_probe) noexcept
+{
+    return select_mount(
+        mount_table, SettingsMmcDeviceType::Sd, false, space_probe, device_type_probe);
+}
+
+SettingsStorageInfo SettingsStorageModel::read_internal_from_mount_table(
+    std::string_view mount_table,
+    const SpaceProbe &space_probe,
+    const DeviceTypeProbe &device_type_probe) noexcept
+{
+    return select_mount(
+        mount_table, SettingsMmcDeviceType::Mmc, true, space_probe, device_type_probe);
 }
 
 std::string SettingsStorageModel::format_bytes(std::uintmax_t bytes)

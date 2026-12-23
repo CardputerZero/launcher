@@ -382,16 +382,23 @@ std::unique_ptr<DComponens::LvglComponensBase> settings_storage_page_factory(
     const NodeIter &page_node,
     std::function<void()> on_back)
 {
-    const SettingsStorageInfo storage = SettingsStorageModel::read();
+    const bool cardputer_q =
+        launcher_board_info::board_type() == launcher_board_info::BoardType::CardputerQ;
+    SettingsStorageInfo storage = SettingsStorageModel::read();
+    std::string label = "SD card";
+    if (!storage.valid && cardputer_q) {
+        storage = SettingsStorageModel::read_internal();
+        label = "Internal storage";
+    }
     settings_t12b::about_help::Content content{"Storage", {}};
     if (storage.valid) {
         content.lines = {
-            "SD card",
+            label,
             "Total: " + SettingsStorageModel::format_bytes(storage.total_bytes),
             "Available: " + SettingsStorageModel::format_bytes(storage.available_bytes),
         };
     } else {
-        content.lines = {"SD card information unavailable."};
+        content.lines = {label + " information unavailable."};
     }
     return std::make_unique<LvSettingStaticInfoPage3>(
         parent, page_node, std::move(on_back), std::move(content));
@@ -404,6 +411,7 @@ std::unique_ptr<DComponens::LvglComponensBase> settings_board_page_factory(
 {
     settings_t12b::about_help::Content content{"Board", launcher_board_info::cached_compatible_lines()};
     if (content.lines.empty()) content.lines = {"Board information unavailable."};
+    content.lines.push_back(launcher_board_info::board_name());
     return std::make_unique<LvSettingStaticInfoPage3>(
         parent, page_node, std::move(on_back), std::move(content));
 }
