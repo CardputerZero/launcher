@@ -12,6 +12,7 @@
 #include "first_boot_policy.h"
 #include "service_handoff.h"
 #include "timezone_setup.h"
+#include "wizard_platform.h"
 
 #if __has_include("global_config.h")
 #include "global_config.h"
@@ -55,13 +56,35 @@ extern char **environ;
 #endif
 
 namespace launch_wizard {
+namespace {
+
+#if defined(CONFIG_V9_5_LV_USE_SDL) || \
+    (defined(LAUNCH_WIZARD_DRY_RUN) && LAUNCH_WIZARD_DRY_RUN)
+// Dry-run tests and the SDL preview may select the product platform with
+// LAUNCH_WIZARD_PLATFORM. Production builds never install this provider, so
+// the environment is ignored on a real device.
+const char *dry_run_platform_environment()
+{
+    return getenv("LAUNCH_WIZARD_PLATFORM");
+}
+
+struct PlatformEnvironmentRegistrar {
+    PlatformEnvironmentRegistrar()
+    {
+        set_platform_environment_provider(&dry_run_platform_environment);
+    }
+};
+
+const PlatformEnvironmentRegistrar g_platform_environment_registrar;
+#endif
+
+}  // namespace
 
 constexpr uid_t kDefaultUserUid = 1000;
 constexpr const char *kFirstBootWizardUser = "rpi-first-boot-wizard";
-// Factory account baked into every image by pi-gen (build.yml FIRST_USER_NAME /
-// FIRST_USER_PASS). Keep in sync with the pi-gen workflow configuration.
-constexpr const char *kFactoryDefaultUser = "pi";
-constexpr const char *kFactoryDefaultPassword = "raspberry";
+// Factory accounts are platform-specific (see wizard_platform.cpp): pi-gen
+// bakes pi/raspberry into CardputerZero images (build.yml FIRST_USER_NAME /
+// FIRST_USER_PASS); CardputerQ images carry the fixed arduino/arduino account.
 #if LAUNCH_WIZARD_DRY_RUN
 constexpr const char *kAccountJournalDir = "/tmp/LaunchWizard-dry-run";
 constexpr const char *kAccountJournalPath =
@@ -356,11 +379,13 @@ bool uid_exists(uid_t uid)
 #endif
 }
 
-// Name of the existing UID 1000 user (pi-gen always pre-creates one, e.g. "pi").
+// Name of the existing UID 1000 user. Dry-run builds return the platform's
+// factory user ("arduino" on CardputerQ, "pi" on CardputerZero) so handoff and
+// skip-path tests exercise the right account without touching the host.
 std::string current_first_user()
 {
 #if LAUNCH_WIZARD_DRY_RUN
-    return "pi";
+    return platform_profile().factory_username;
 #else
     struct passwd *pw = getpwuid(kDefaultUserUid);
     return (pw && pw->pw_name) ? std::string(pw->pw_name) : std::string();
@@ -370,7 +395,7 @@ std::string current_first_user()
 std::string current_first_group()
 {
 #if LAUNCH_WIZARD_DRY_RUN
-    return "pi";
+    return platform_profile().factory_username;
 #else
     struct group *gr = getgrgid(kDefaultUserUid);
     return (gr && gr->gr_name) ? std::string(gr->gr_name) : std::string();
@@ -397,21 +422,23 @@ bool first_user_has_password()
 #endif
 }
 
-// True while the UID 1000 user is still named after the pi-gen factory
-// default. userconf/Imager renames the user in passwd, so a different name
-// alone proves the device was provisioned.
+// True while the UID 1000 user is still named after the platform's factory
+// default ("pi" on CardputerZero, "arduino" on CardputerQ). userconf/Imager
+// renames the user in passwd, so a different name alone proves the device was
+// provisioned.
 bool first_user_has_factory_name()
 {
 #if LAUNCH_WIZARD_DRY_RUN
     return true;
 #else
+    const char *factory_user = platform_profile().factory_username;
     struct passwd *pw = getpwuid(kDefaultUserUid);
-    return pw && pw->pw_name && strcmp(pw->pw_name, kFactoryDefaultUser) == 0;
+    return pw && pw->pw_name && strcmp(pw->pw_name, factory_user) == 0;
 #endif
 }
 
-// True while the UID 1000 account still carries the factory credentials that
-// pi-gen bakes into the image (FIRST_USER_NAME=pi / FIRST_USER_PASS=raspberry).
+// True while the UID 1000 account still carries the platform factory
+// credentials: pi/raspberry on CardputerZero, arduino/arduino on CardputerQ.
 // Verification follows crypt(5): hash the candidate with the stored hash as
 // the setting string; a byte-identical result means the password matches. Any
 // crypt failure yields NULL or a "*" failure token that never compares equal,
@@ -421,8 +448,10 @@ bool first_user_has_factory_credentials()
 #if LAUNCH_WIZARD_DRY_RUN
     return false;
 #else
+    const WizardPlatform &platform = platform_profile();
     struct passwd *pw = getpwuid(kDefaultUserUid);
-    if (!pw || !pw->pw_name || strcmp(pw->pw_name, kFactoryDefaultUser) != 0)
+    if (!pw || !pw->pw_name ||
+        strcmp(pw->pw_name, platform.factory_username) != 0)
         return false;
     struct spwd *sp = getspnam(pw->pw_name);
     if (!sp || !sp->sp_pwdp || sp->sp_pwdp[0] != '$')
@@ -431,7 +460,7 @@ bool first_user_has_factory_credentials()
     // called once from the single-threaded startup path.
     static struct crypt_data data;
     memset(&data, 0, sizeof(data));
-    const char *hash = crypt_r(kFactoryDefaultPassword, sp->sp_pwdp, &data);
+    const char *hash = crypt_r(platform.factory_password, sp->sp_pwdp, &data);
     return hash && hash[0] == '$' && strcmp(hash, sp->sp_pwdp) == 0;
 #endif
 }
@@ -640,14 +669,38 @@ bool clear_account_record(std::string &error)
     return true;
 }
 
-// Provision the owner account. pi-gen always pre-creates the UID 1000 user
-// (default "pi", --disabled-login). Mirroring the official userconf tool we
-// rename that existing user to the chosen name and set its password instead of
-// running useradd (which would collide on UID 1000). Returns the account UID, or
-// 0 on failure with `error` populated.
+// Provision the owner account. CardputerZero's pi-gen image always pre-creates
+// the UID 1000 user (default "pi", --disabled-login); mirroring the official
+// userconf tool we rename that existing user to the chosen name and set its
+// password instead of running useradd (which would collide on UID 1000).
+// CardputerQ's UNO Q image already ships the fixed UID 1000 "arduino" account,
+// so only its password and aging metadata are updated. Returns the account UID,
+// or 0 on failure with `error` populated.
 uid_t configure_account(const std::string &new_user, const std::string &password,
                         std::string &error)
 {
+    const WizardPlatform &platform = platform_profile();
+    if (platform.device == DevicePlatform::CardputerQ) {
+        if (new_user != platform.default_username) {
+            error = std::string(platform.brand) + " account name is fixed to " +
+                    platform.default_username;
+            return 0;
+        }
+        // The Q account already exists at UID 1000: never rename it, move its
+        // home, create a migration journal, or touch the Zero pi sudoers file.
+        if (!set_user_password(new_user, password, error))
+            return 0;
+        // CardputerQ's RTC/boot clock can be earlier than the image build date,
+        // which would make a freshly set password look expired or force a
+        // change at login. Pin the aging metadata to a fixed early day and
+        // disable expiry/inactivity checks so root-driven setup works on any
+        // boot clock.
+        if (!command_ok({"chage", "-d", "1", "-M", "99999", "-I", "-1",
+                         "-E", "-1", new_user},
+                        error))
+            return 0;
+        return kDefaultUserUid;
+    }
 #if LAUNCH_WIZARD_DRY_RUN
     std::string input = new_user + ":" + password + "\n";
     run_command({"chpasswd"}, &input);
@@ -762,6 +815,13 @@ uid_t configure_account(const std::string &new_user, const std::string &password
 // skip path. See first_boot_desktop.h for the cleanup and verification rules.
 std::string configure_desktop_startup(const std::string &user)
 {
+    // CardputerQ has no LightDM/raspi-config desktop first-boot stack (and no
+    // piwiz/userconfig/99-cardputerzero files), so the Zero finalization is
+    // intentionally skipped there. The apply step and skip path still report
+    // their normal progress and handoff.
+    if (platform_is_cardputerq())
+        return {};
+
     std::string target_user = user;
 #if !LAUNCH_WIZARD_DRY_RUN
     // Always configure the real UID 1000 account, not a stale model value.
@@ -841,6 +901,36 @@ std::string WizardService::set_manual_time(const std::string &date,
 
 std::string apply_ssh(bool enabled)
 {
+    if (platform_is_cardputerq()) {
+        // CardputerQ images have no raspi-config. Manage ssh.service directly
+        // with systemd and verify both the enabled and active states.
+        std::string error;
+        if (enabled) {
+            if (!command_ok({"systemctl", "enable", "ssh.service"}, error) ||
+                !command_ok({"systemctl", "start", "ssh.service"}, error))
+                return "Failed to configure SSH: " + error;
+            const CommandResult state = run_command(
+                {"systemctl", "is-active", "--quiet", "ssh.service"});
+            if (state.code != 0)
+                return state.output.empty()
+                    ? std::string("SSH was enabled but did not become active")
+                    : std::string("SSH was enabled but did not become active: ") +
+                          state.output;
+            return {};
+        }
+        if (!command_ok({"systemctl", "disable", "--now", "ssh.service"}, error))
+            return "Failed to configure SSH: " + error;
+        const CommandResult enabled_state = run_command(
+            {"systemctl", "is-enabled", "--quiet", "ssh.service"});
+        if (enabled_state.code == 0)
+            return "SSH remained enabled after it was disabled";
+        const CommandResult active_state = run_command(
+            {"systemctl", "is-active", "--quiet", "ssh.service"});
+        if (active_state.code == 0)
+            return "SSH remained active after it was disabled";
+        return {};
+    }
+
     CommandResult configured = run_command(
         {"raspi-config", "nonint", "do_ssh", enabled ? "0" : "1"});
     if (configured.code != 0)
@@ -865,6 +955,11 @@ std::string apply_ssh(bool enabled)
 // ---------------------------------------------------------------------------
 bool root_expansion_enabled()
 {
+    // CardputerQ images do not use raspi-config's first-boot root expansion,
+    // so the apply pipeline skips the expansion step on Q (the step label and
+    // count stay stable).
+    if (platform_is_cardputerq())
+        return false;
 #if LAUNCH_WIZARD_DRY_RUN
     // The SDL preview has no card to repartition, but the step still prints the
     // command it would run so the dry-run log stays representative.
@@ -988,6 +1083,10 @@ std::string apply_root_expansion()
 // ---------------------------------------------------------------------------
 bool launch_wizard::WizardService::expand_rootfs_for_skipped_boot()
 {
+    // CardputerQ has no raspi-config root expansion; the skip path must not
+    // rewrite its partition table or reboot for resize2fs_once.
+    if (platform_is_cardputerq())
+        return false;
 #if !LAUNCH_WIZARD_DRY_RUN
     if (geteuid() != 0) {
         fprintf(stderr,
@@ -1238,13 +1337,16 @@ std::string WizardService::apply(
         best_effort("Configuring SSH...", [ssh_enabled] {
             return apply_ssh(ssh_enabled);
         }),
-        // The account migration has its own sub-step journal. The outer
-        // checkpoint advances only after that migration is fully complete.
+        // On CardputerZero the account migration has its own sub-step journal;
+        // CardputerQ only updates the fixed arduino password/aging metadata.
+        // The outer checkpoint advances only after this step is fully complete.
         {"Configuring user account...", [username, password] {
             std::string error;
             return configure_account(username, password, error) == 0 ? error : std::string{};
         }},
         {"Configuring desktop login...", [username] {
+            // CardputerQ has no LightDM desktop stack; the step remains in the
+            // 9-step progress list but performs no work.
             return configure_desktop_startup(username);
         }},
         {"Enabling APPLaunch service...", [username] {
@@ -1256,6 +1358,8 @@ std::string WizardService::apply(
         // service. The image gets one attempt only: it is recorded before
         // raspi-config runs, so a failure or an interrupted apply never retries
         // it automatically (run the command manually if it failed).
+        // CardputerQ images do not use raspi-config expansion, so this step is
+        // a no-op there as well.
         best_effort("Expanding root filesystem...", apply_root_expansion),
         {"Finalizing configuration...", [] {
             // Drop and sync the OOBE markers before disabling the unit: if
@@ -1304,28 +1408,36 @@ std::string WizardService::reboot()
 bool launch_wizard::WizardService::should_run()
 {
 #if LAUNCH_WIZARD_DRY_RUN
-    // In the SDL emulator always show the OOBE so it can be developed/previewed.
+    // In dry-run/SDL builds always show the OOBE so it can be developed or
+    // previewed; LAUNCH_WIZARD_PLATFORM only selects the Q or Zero defaults.
     return true;
 #else
+    const WizardPlatform &platform = platform_profile();
     FirstBootState state;
     // APPLaunch's "Run Setup Wizard" settings entry drops this file and
     // reboots, letting an already-configured device replay the OOBE on demand.
     // apply_all() clears it on completion, so the wizard still runs exactly
     // once.
     state.rearm_marker = access(kRearmOobeMarker, F_OK) == 0;
-    // pi-gen bakes the factory marker into every image. It must only trigger
-    // the OOBE while the account is exactly in factory state: still named
-    // "pi", with no password or the baked "raspberry" default. A renamed user
-    // or a user-chosen password means Raspberry Pi Imager provisioned the
-    // device, so first boot skips straight to the launcher
-    // (finish_configured_system() expands the card once and reboots while the
-    // factory marker is still present, then removes the marker).
+    // Every image bakes the factory marker. It must only trigger the OOBE while
+    // the account is exactly in platform factory state: still named after the
+    // factory user ("pi" or "arduino"), with no password or the platform's
+    // baked default password ("raspberry" / "arduino"). On CardputerZero a
+    // renamed user or user-chosen password means Raspberry Pi Imager
+    // provisioned the device, and on CardputerQ any changed password means the
+    // account was already configured, so first boot skips straight to the
+    // launcher (finish_configured_system() hands off or expands/reboots Zero
+    // cards once while the factory marker is still present, then removes it).
     state.factory_marker = access(kFactoryOobeMarker, F_OK) == 0;
     state.factory_username = first_user_has_factory_name();
     state.user_has_password = first_user_has_password();
     state.factory_credentials = first_user_has_factory_credentials();
+    // Legacy piwiz/LightDM autologin is a CardputerZero-only first-boot
+    // signal; CardputerQ has no LightDM desktop and ignores it.
     state.legacy_piwiz_active =
-        lightdm_autologin_user() == kFirstBootWizardUser && piwiz_autostart_enabled();
+        platform.legacy_piwiz_signal &&
+        lightdm_autologin_user() == kFirstBootWizardUser &&
+        piwiz_autostart_enabled();
     return should_run_wizard(state);
 #endif
 }
@@ -1351,6 +1463,15 @@ void launch_wizard::WizardService::run_keyboard_guide()
     // silently (bug #262). Drop to the first user with runuser and point it at
     // the user's session runtime dir; the user is in the video/input groups,
     // exactly like APPLaunch, so rendering and input keep working.
+    // Keyboard-Guide v1.0.1 defaults to CardputerZero's I2C by-path
+    // (platform-3f804000.i2c-event) and its I2C modifier_state attribute. On
+    // CardputerQ that node does not exist: the TCA8418 keyboard is exposed at
+    // platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event and
+    // the guide's evdev modifier fallback is used, so only Q receives the
+    // verified Q by-path through KEYBOARD_GUIDE_KEYBOARD_DEVICE. Zero keeps the
+    // binary's built-in path and default behavior.
+    const DevicePlatform device = platform_profile().device;
+    const char *guide_device = keyboard_guide_device_for(device);
     std::vector<std::string> args;
     struct passwd *pw = getpwuid(kDefaultUserUid);
     if (pw && pw->pw_name) {
@@ -1380,14 +1501,44 @@ void launch_wizard::WizardService::run_keyboard_guide()
             fprintf(stderr,
                     "LaunchWizard: %s not ready; keyboard guide may be silent\n",
                     pulse_socket.c_str());
-        args = {"/usr/sbin/runuser", "-u", username, "--", "/usr/bin/env",
-                "-u", "PULSE_SERVER", "-u", "PULSE_RUNTIME_PATH",
-                "XDG_RUNTIME_DIR=" + runtime_dir, kKeyboardGuideBinary,
-                kKeyboardGuideExitLogoArgument};
+        std::vector<std::string> env_args = {
+            "-u", "PULSE_SERVER", "-u", "PULSE_RUNTIME_PATH",
+            "XDG_RUNTIME_DIR=" + runtime_dir,
+        };
+        if (guide_device)
+            env_args.push_back(std::string(kKeyboardGuideKeyboardDeviceEnv) + "=" +
+                               guide_device);
+        args = {"/usr/sbin/runuser", "-u", username, "--", "/usr/bin/env"};
+        args.insert(args.end(), env_args.begin(), env_args.end());
+        args.push_back(kKeyboardGuideBinary);
+        args.push_back(kKeyboardGuideExitLogoArgument);
     } else {
         fprintf(stderr,
                 "LaunchWizard: UID 1000 user missing; running guide as root\n");
-        args = {kKeyboardGuideBinary, kKeyboardGuideExitLogoArgument};
+        if (guide_device) {
+            args = {"/usr/bin/env",
+                    std::string(kKeyboardGuideKeyboardDeviceEnv) + "=" + guide_device,
+                    kKeyboardGuideBinary, kKeyboardGuideExitLogoArgument};
+        } else {
+            args = {kKeyboardGuideBinary, kKeyboardGuideExitLogoArgument};
+        }
+    }
+
+    if (device == DevicePlatform::CardputerQ) {
+        // CardputerQ images keep the per-user APPLaunch unit enabled and linger
+        // on (Stage 27 policy), so starting user@1000 above for audio can bring
+        // APPLaunch back up while we wait for pipewire-pulse. Stop it
+        // best-effort after that wait and before the guide draws, so the guide
+        // never overlaps APPLaunch; the later wizard or configured-skip handoff
+        // is the only APPLaunch starter. A stop failure is logged and the guide
+        // still runs. On CardputerZero first_boot_entry already stops APPLaunch
+        // before the guide and the factory image does not pre-enable the unit.
+        const std::string stop_error = stop_applaunch_for_oobe();
+        if (!stop_error.empty())
+            fprintf(stderr,
+                    "LaunchWizard: could not stop APPLaunch before keyboard guide: "
+                    "%s; continuing\n",
+                    stop_error.c_str());
     }
 
     printf("LaunchWizard: starting keyboard guide\n");
@@ -1471,13 +1622,15 @@ int launch_wizard::WizardService::finish_configured_system()
         return 3;
     }
 
-    // Finish the Zero desktop first-boot state before the skip-path expansion
-    // reboot and again (idempotently) before the APPLaunch handoff below.
-    // Doing it before the reboot removes the legacy piwiz/99-cardputerzero
-    // autologin state, so the next boot neither treats it as an unfinished
-    // first boot nor logs in as rpi-first-boot-wizard; if the expansion skips
-    // or fails and falls back to an immediate handoff, the desktop is already
-    // configured.
+    // On CardputerZero, finish the Zero desktop first-boot state before the
+    // skip-path expansion reboot and again (idempotently) before the APPLaunch
+    // handoff below. Doing it before the reboot removes the legacy
+    // piwiz/99-cardputerzero autologin state, so the next boot neither treats
+    // it as an unfinished first boot nor logs in as rpi-first-boot-wizard; if
+    // the expansion skips or fails and falls back to an immediate handoff, the
+    // desktop is already configured. CardputerQ has no desktop stack or
+    // raspi-config expansion, so both helpers are no-ops there and the Q skip
+    // path goes straight to the APPLaunch handoff.
     const std::string desktop_error = configure_desktop_startup(user);
     if (!desktop_error.empty()) {
         fprintf(stderr,

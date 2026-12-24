@@ -1,8 +1,8 @@
 # LaunchWizard
 
-LaunchWizard is the CardputerZero first-boot setup application. Its own code uses
-a conventional C++ project layout; the hardware GUI is integrated through the
-repository SDK's SCons component system.
+LaunchWizard is the first-boot setup application for CardputerZero and
+CardputerQ. Its own code uses a conventional C++ project layout; the hardware
+GUI is integrated through the repository SDK's SCons component system.
 
 ## Layout
 
@@ -30,7 +30,52 @@ Consumers can link the `LaunchWizard::core` target through `add_subdirectory`
 or an installed `find_package(LaunchWizard CONFIG REQUIRED)` package.
 The CTest suite covers the apply/skip pipelines, the handoff command ordering,
 the first-boot policy, the first-boot entry/exit behaviour, and the desktop
-first-boot finalization described below.
+first-boot finalization described below, plus the CardputerQ platform defaults,
+fixed account, apply/skip paths and handoff.
+
+## CardputerZero and CardputerQ
+
+The runtime platform comes from `/etc/applaunch/platform`: only the exact
+content `cardputerq` (optionally followed by one newline) selects CardputerQ; a
+missing marker or any other content keeps CardputerZero. Dry-run/test and SDL
+builds additionally accept `LAUNCH_WIZARD_PLATFORM=cardputerq` or
+`cardputerzero`; production builds never read that environment variable.
+
+| | CardputerZero | CardputerQ |
+| --- | --- | --- |
+| Brand / default hostname | `CardputerZero` | `CardputerQ` |
+| Default account | `pi` / `pi` (editable username) | `arduino` / `arduino` (fixed username) |
+| Factory account | `pi` / `raspberry` | `arduino` / `arduino` |
+| First-boot stack | pi-gen, LightDM, `raspi-config`, `piwiz`/`userconfig` | UNO Q, no LightDM/`raspi-config`; systemd `ssh.service` |
+
+On CardputerQ the wizard applies the `CardputerQ`/`arduino` defaults and starts
+the account form on PASSWORD; USERNAME is fixed and keyboard focus skips it.
+The account step only changes the existing UID 1000 `arduino` password with
+`chpasswd`; it never renames the user/group, moves the home directory, writes
+an account migration journal, or edits the Zero pi sudoers file. It then runs
+`chage -d 1 -M 99999 -I -1 -E -1 arduino` so a device RTC/boot clock earlier
+than the image build date cannot mark the fresh password expired or force a
+password change.
+
+The apply pipeline keeps the same 9 steps and labels on both products, but Q
+skips the Zero desktop finalization (`piwiz`, `userconfig`,
+`99-cardputerzero-firstboot.conf`, LightDM) and the `raspi-config
+--expand-rootfs` step, and configures SSH directly through `systemctl`
+(`enable`/`start` plus `is-active`, or `disable --now` plus `is-enabled` and
+`is-active` verification). The configured-skip path
+(`finish_configured_system()`) on Q likewise skips desktop finalization and
+root expansion, still installs sample files best effort, hands off to APPLaunch
+for `arduino` (linger, `user@1000`, user-scoped `APPLaunch.service`), removes
+both OOBE markers, and disables `LaunchWizard.service` without `--now`.
+
+Before the keyboard guide, Q passes `KEYBOARD_GUIDE_KEYBOARD_DEVICE` with
+`/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event`
+because Keyboard-Guide v1.0.1 defaults to CardputerZero's I2C by-path; Q uses
+the TCA8418 SPI node and the guide's evdev modifier fallback (no modifier I2C
+environment is set). Because Q images pre-enable the per-user APPLaunch unit
+and linger, `run_keyboard_guide()` also stops APPLaunch best-effort after
+starting `user@1000` for audio and before spawning the guide, logging a failure
+but continuing, so the guide cannot overlap APPLaunch.
 
 ## GUI application
 
@@ -102,6 +147,9 @@ APPLaunch's "Run Setup Again" re-applies the hostname step, which repairs
 devices provisioned by older images.
 
 ## Root filesystem expansion
+
+This section applies to CardputerZero; CardputerQ has no `raspi-config` root
+expansion and skips the step.
 
 On the first boot the wizard grows the root filesystem just before it finishes.
 The expansion is the second-to-last step of the apply pipeline: it runs after

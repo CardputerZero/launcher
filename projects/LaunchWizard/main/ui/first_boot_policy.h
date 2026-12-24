@@ -17,26 +17,29 @@ struct FirstBootState {
     bool rearm_marker = false;
     // /var/lib/LaunchWizard/run-oobe: baked into every factory image by pi-gen.
     bool factory_marker = false;
-    // The UID 1000 user is still named after the factory default ("pi"). A
-    // rename can only come from provisioning (Imager/userconf), so a changed
-    // name alone means the device was configured.
+    // The UID 1000 user is still named after the platform factory default
+    // ("pi" on CardputerZero, "arduino" on CardputerQ). A rename can only come
+    // from provisioning (Imager/userconf), so a changed name alone means the
+    // device was configured.
     bool factory_username = false;
     // The UID 1000 user's shadow entry holds a real "$..." hash, meaning the
     // account was configured (Raspberry Pi Imager, a finished OOBE, ...).
     bool user_has_password = false;
-    // The stored hash still verifies against the factory default password that
-    // pi-gen bakes into the image ("raspberry"), so an existing password does
-    // NOT mean the user configured the device.
+    // The stored hash still verifies against the platform factory default
+    // password baked into the image ("raspberry" on CardputerZero, "arduino" on
+    // CardputerQ), so an existing password does NOT mean the user configured
+    // the device.
     bool factory_credentials = false;
-    // Legacy piwiz/lightdm first-boot autologin is still armed.
+    // Legacy piwiz/lightdm first-boot autologin is still armed. CardputerZero
+    // only: CardputerQ has no LightDM desktop and ignores this signal.
     bool legacy_piwiz_active = false;
 };
 
 // A user-requested re-run always shows the wizard. The factory marker shows it
-// only while the account is exactly in factory state: default username with
-// either no password at all or the baked default password. A changed username
-// or a user-chosen password both mean the device was provisioned (Raspberry Pi
-// Imager), so first boot skips straight to the launcher.
+// only while the account is exactly in platform factory state: default
+// username with either no password at all or the baked default password. A
+// changed username or a user-chosen password both mean the device was
+// provisioned, so first boot skips straight to the launcher.
 bool should_run_wizard(const FirstBootState &state);
 
 // Expanding the root filesystem is a first-boot operation: it rewrites the

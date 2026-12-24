@@ -22,6 +22,7 @@ add_library(launch_wizard_core
     main/ui/service_handoff.cpp
     main/ui/timezone_setup.cpp
     main/ui/wizard_model.cpp
+    main/ui/wizard_platform.cpp
 )
 add_library(LaunchWizard::core ALIAS launch_wizard_core)
 set_target_properties(launch_wizard_core PROPERTIES EXPORT_NAME core)
@@ -102,6 +103,10 @@ if(BUILD_TESTING)
         target_link_libraries(launch_wizard_apply_pipeline_tests PRIVATE LaunchWizard::core)
         target_compile_definitions(launch_wizard_apply_pipeline_tests PRIVATE LAUNCH_WIZARD_DRY_RUN=1)
         add_test(NAME launch_wizard.apply_pipeline COMMAND launch_wizard_apply_pipeline_tests)
+        # These regression tests pin the CardputerZero path even when the host
+        # carrying the test build has a CardputerQ product marker.
+        set_tests_properties(launch_wizard.apply_pipeline PROPERTIES
+            ENVIRONMENT "LAUNCH_WIZARD_PLATFORM=cardputerzero")
 
         # The skip path (Imager-provisioned device) must expand and reboot; the
         # next boot must hand off without expanding again.
@@ -112,6 +117,8 @@ if(BUILD_TESTING)
         target_link_libraries(launch_wizard_skipped_boot_tests PRIVATE LaunchWizard::core)
         target_compile_definitions(launch_wizard_skipped_boot_tests PRIVATE LAUNCH_WIZARD_DRY_RUN=1)
         add_test(NAME launch_wizard.skipped_boot COMMAND launch_wizard_skipped_boot_tests)
+        set_tests_properties(launch_wizard.skipped_boot PROPERTIES
+            ENVIRONMENT "LAUNCH_WIZARD_PLATFORM=cardputerzero")
 
         # Desktop first-boot finalization: LightDM/userconfig/piwiz/99 cleanup,
         # last-sorted autologin config, lite fallback, verification and retry.
@@ -130,6 +137,16 @@ if(BUILD_TESTING)
         target_link_libraries(launch_wizard_entry_tests PRIVATE
             LaunchWizard::core Threads::Threads)
         add_test(NAME launch_wizard.first_boot_entry COMMAND launch_wizard_entry_tests)
+
+        # CardputerQ first boot: platform defaults, fixed arduino account,
+        # systemd SSH, skips Zero desktop/expansion work, and the Q handoff.
+        add_executable(launch_wizard_cardputerq_first_boot_tests
+            tests/test_cardputerq_first_boot.cpp
+            main/ui/wizard_service.cpp
+        )
+        target_link_libraries(launch_wizard_cardputerq_first_boot_tests PRIVATE LaunchWizard::core)
+        target_compile_definitions(launch_wizard_cardputerq_first_boot_tests PRIVATE LAUNCH_WIZARD_DRY_RUN=1)
+        add_test(NAME launch_wizard.cardputerq_first_boot COMMAND launch_wizard_cardputerq_first_boot_tests)
     endif()
 endif()
 
