@@ -107,7 +107,7 @@ python3 scripts/debian_packager.py
 cd projects/APPLaunch && bear -- scons -j$(nproc)
 ```
 
-Dependency install is documented in the "编译程序" (Build) section of [`README_ZH.md`](README_ZH.md): `python3 python3-pip build-essential pkg-config libffi-dev libsdl2-dev libfreetype6-dev` plus `pip3 install parse scons requests tqdm setuptools-rust paramiko scp`.
+Dependency install is documented in the "编译程序" (Build) section of [`README_ZH.md`](README_ZH.md): `python3 python3-pip build-essential pkg-config libffi-dev libsdl2-dev libfreetype6-dev` plus `pip3 install parse scons requests tqdm setuptools-rust paramiko scp`. `libglib2.0-dev` (provides `gio-2.0`) is also required for the local `ext_components/cp0_lvgl` test runner (Bluetooth/rfkill tests).
 
 ---
 

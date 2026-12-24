@@ -20,6 +20,7 @@
 #include <functional>
 #include <list>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -28,6 +29,14 @@ namespace sdl_bluetooth_settings {
 namespace {
 
 std::atomic_bool simulated_bt_discoverable{false};
+std::mutex simulated_rfkill_mutex;
+SimulatedRfkill simulated_rfkill;
+
+SimulatedRfkill snapshot_simulated_rfkill()
+{
+    std::lock_guard<std::mutex> lock(simulated_rfkill_mutex);
+    return simulated_rfkill;
+}
 
 class BluetoothSettings
 {
@@ -50,6 +59,14 @@ public:
                 simulated_bt_discoverable.store(false, std::memory_order_release);
                 const int on_result = hal_bt_set_power(1);
                 return {off_result == 0 ? on_result : off_result, {}};
+            }
+            if (request.command == Command::RfkillStatus) {
+                const SimulatedRfkill value = snapshot_simulated_rfkill();
+                return {value.status_code, value.status_data};
+            }
+            if (request.command == Command::RfkillUnblock) {
+                const SimulatedRfkill value = snapshot_simulated_rfkill();
+                return {value.unblock_code, value.unblock_data};
             }
             if (request.command == Command::Power) {
                 const int result = hal_bt_set_power(request.value);
@@ -156,6 +173,17 @@ void register_api()
                     std::function<void(int, std::string)> callback) {
             bluetooth->api_call(args, callback);
         });
+}
+
+void set_simulated_rfkill(const SimulatedRfkill &value)
+{
+    std::lock_guard<std::mutex> lock(simulated_rfkill_mutex);
+    simulated_rfkill = value;
+}
+
+void reset_simulated_rfkill()
+{
+    set_simulated_rfkill(SimulatedRfkill{});
 }
 
 } // namespace sdl_bluetooth_settings

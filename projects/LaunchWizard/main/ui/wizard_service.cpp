@@ -8,6 +8,7 @@
 #include "account_migration.h"
 #include "apply_checkpoint.h"
 #include "command_runner.h"
+#include "first_boot_desktop.h"
 #include "first_boot_policy.h"
 #include "service_handoff.h"
 #include "timezone_setup.h"
@@ -20,7 +21,6 @@
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
-#include <glob.h>
 #include <grp.h>
 #include <fcntl.h>
 #include <pwd.h>
@@ -104,19 +104,40 @@ void print_command(const std::vector<std::string> &args, const std::string *stdi
 
 void remove_oobe_markers(std::string *first_error = nullptr)
 {
+    // The re-arm marker is dropped first. Stop on the first failure so a
+    // partial cleanup is reported instead of being masked; when the re-arm
+    // marker is absent (the normal first boot), a factory-marker failure leaves
+    // the next boot on the skip path.
     static const char *marker_paths[] = {kRearmOobeMarker, kFactoryOobeMarker};
     for (const char *path : marker_paths) {
 #if LAUNCH_WIZARD_DRY_RUN
         // The SDL preview must never modify the host; announce the removal a
         // real run would perform instead of unlinking the markers.
+        (void)first_error;
         print_command({"rm", "-f", path}, nullptr);
 #else
-        if (remove(path) != 0 && errno != ENOENT && first_error &&
-            first_error->empty())
-            *first_error = std::string("Failed to remove OOBE marker: ") +
-                           strerror(errno);
+        if (remove(path) != 0 && errno != ENOENT) {
+            if (first_error && first_error->empty())
+                *first_error = std::string("Failed to remove OOBE marker ") + path +
+                               ": " + strerror(errno);
+            break;
+        }
 #endif
     }
+}
+
+std::string clear_oobe_markers_durably()
+{
+    std::string error;
+    remove_oobe_markers(&error);
+    if (!error.empty())
+        return error;
+#if !LAUNCH_WIZARD_DRY_RUN
+    // Persist the marker removals before the caller disables LaunchWizard or
+    // exits, so a power loss cannot leave a stale first-boot marker behind.
+    sync();
+#endif
+    return {};
 }
 
 void print_command(const std::vector<std::string> &args, const std::string *stdin_text)
@@ -156,12 +177,49 @@ CommandResult run_command(const std::vector<std::string> &args,
 {
 #if LAUNCH_WIZARD_DRY_RUN
     print_command(args, stdin_text);
+    // Dry-run-only test seam: let entry/handoff regression tests inject an
+    // early command failure without touching the host. Production builds do
+    // not compile this branch.
+    const char *fail_match = getenv("LAUNCH_WIZARD_DRY_RUN_FAIL_COMMAND");
+    if (fail_match && fail_match[0]) {
+        std::string joined;
+        for (const std::string &arg : args) {
+            if (!joined.empty())
+                joined += " ";
+            joined += arg;
+        }
+        if (joined.find(fail_match) != std::string::npos) {
+            const char *fail_code = getenv("LAUNCH_WIZARD_DRY_RUN_FAIL_CODE");
+            const int code = fail_code && atoi(fail_code) != 0 ? atoi(fail_code) : 1;
+            return CommandResult{code, std::string("dry-run injected failure: ") +
+                                           fail_match};
+        }
+    }
     return {};
 #else
     CommandOptions options;
     options.cancelled = command_cancelled;
     return run_command_process(args, stdin_text, options);
 #endif
+}
+
+std::string desktop_finalize_root()
+{
+#if LAUNCH_WIZARD_DRY_RUN
+    // Tests and dry-run diagnostics can redirect the desktop finalization to a
+    // temporary root so they never inspect or modify the host's /etc.
+    return resolve_desktop_finalize_root(true, getenv("LAUNCH_WIZARD_DESKTOP_ROOT"));
+#else
+    // The test/dry-run override is compiled out of production builds; the
+    // environment variable is never consulted there.
+    return resolve_desktop_finalize_root(false, nullptr);
+#endif
+}
+
+DesktopCommandResult run_desktop_command(const std::vector<std::string> &args)
+{
+    const CommandResult result = run_command(args);
+    return DesktopCommandResult{result.code, result.output};
 }
 
 std::string trim_copy(const std::string &value)
@@ -175,46 +233,16 @@ std::string trim_copy(const std::string &value)
     return value.substr(start, end - start);
 }
 
-void read_lightdm_autologin_file(const char *path, std::string &autologin_user)
-{
-    FILE *fp = fopen(path, "r");
-    if (!fp)
-        return;
-
-    char buffer[512];
-    while (fgets(buffer, sizeof(buffer), fp)) {
-        std::string line = trim_copy(buffer);
-        if (line.empty() || line[0] == '#' || line[0] == ';')
-            continue;
-        size_t comment = line.find_first_of("#;");
-        if (comment != std::string::npos)
-            line = trim_copy(line.substr(0, comment));
-        size_t sep = line.find('=');
-        if (sep == std::string::npos)
-            continue;
-        std::string key = trim_copy(line.substr(0, sep));
-        if (key == "autologin-user")
-            autologin_user = trim_copy(line.substr(sep + 1));
-    }
-    fclose(fp);
-}
-
 std::string lightdm_autologin_user()
 {
 #if LAUNCH_WIZARD_DRY_RUN
     return kFirstBootWizardUser;
 #else
-    std::string autologin_user;
-    read_lightdm_autologin_file("/etc/lightdm/lightdm.conf", autologin_user);
-
-    glob_t matches;
-    memset(&matches, 0, sizeof(matches));
-    if (glob("/etc/lightdm/lightdm.conf.d/*.conf", 0, nullptr, &matches) == 0) {
-        for (size_t i = 0; i < matches.gl_pathc; ++i)
-            read_lightdm_autologin_file(matches.gl_pathv[i], autologin_user);
-    }
-    globfree(&matches);
-    return autologin_user;
+    // Use LightDM's real precedence (conf.d directories in load order, then
+    // /etc/lightdm/lightdm.conf last) instead of the old main-then-conf.d
+    // order, which could hide an active override in the main file.
+    const LightdmAutologinConfig config = read_lightdm_autologin_config("/");
+    return config.found ? config.user : std::string();
 #endif
 }
 
@@ -730,83 +758,31 @@ uid_t configure_account(const std::string &new_user, const std::string &password
 #endif
 }
 
-std::string disable_piwiz(const std::string &user)
-{
-    std::string error;
-    CommandResult killed = run_command({"pkill", "-x", "piwiz"});
-    if (killed.code != 0 && killed.code != 1)
-        return killed.output.empty() ? "Failed to stop piwiz" : killed.output;
-    if (!command_ok({"rm", "-f",
-                     "/etc/xdg/autostart/piwiz.desktop.dpkg-new",
-                     "/etc/xdg/autostart/piwiz.desktop.dpkg-dist",
-                     "/etc/xdg/autostart/piwiz.desktop.dpkg-old"}, error) ||
-        !command_ok({"install", "-d", "-m", "0755", "/etc/xdg/autostart"}, error))
-        return error;
-    const std::string hidden_entry =
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=piwiz\n"
-        "Hidden=true\n";
-    CommandResult written = run_command(
-        {"tee", "/etc/xdg/autostart/piwiz.desktop"}, &hidden_entry);
-    if (written.code != 0)
-        return written.output.empty() ? "Failed to disable piwiz autostart" : written.output;
-    if (!command_ok({"chmod", "0644", "/etc/xdg/autostart/piwiz.desktop"}, error))
-        return error;
-
-    const std::string user_autostart = "/home/" + user + "/.config/autostart";
-    const std::string user_piwiz = user_autostart + "/piwiz.desktop";
-    if (!command_ok({"install", "-d", "-m", "0755", "-o", user, "-g", user,
-                     user_autostart}, error))
-        return error;
-    written = run_command({"tee", user_piwiz}, &hidden_entry);
-    if (written.code != 0)
-        return written.output.empty() ? "Failed to disable user piwiz autostart" : written.output;
-    if (!command_ok({"chown", user + ":" + user, user_piwiz}, error) ||
-        !command_ok({"chmod", "0644", user_piwiz}, error))
-        return error;
-    return {};
-}
-
+// Shared Zero desktop first-boot finalization for apply step 6 and the Imager
+// skip path. See first_boot_desktop.h for the cleanup and verification rules.
 std::string configure_desktop_startup(const std::string &user)
 {
-    std::string warning;
+    std::string target_user = user;
+#if !LAUNCH_WIZARD_DRY_RUN
+    // Always configure the real UID 1000 account, not a stale model value.
+    const std::string actual_user = current_first_user();
+    if (actual_user.empty() || actual_user == "root")
+        return "UID 1000 account not found for desktop login";
+    if (!target_user.empty() && actual_user != target_user)
+        return "UID 1000 account is " + actual_user + ", not " + target_user;
+    target_user = actual_user;
+#endif
 
-    warning = disable_piwiz(user);
-    if (!warning.empty()) return warning;
-
-    if (!command_ok({"systemctl", "set-default", "graphical.target"}, warning))
-        return warning;
-
-    CommandResult raspi_config = run_command({"raspi-config", "nonint", "do_boot_behaviour", "B4"});
-    if (raspi_config.code != 0) {
-        warning = "raspi-config desktop autologin failed";
-        if (!raspi_config.output.empty())
-            warning += ": " + raspi_config.output;
-        return warning;
-    }
-
-    if (!command_ok({"install", "-d", "-m", "0755", "/etc/lightdm/lightdm.conf.d"},
-                    warning))
-        return warning;
-    const std::string lightdm_conf =
-        "[Seat:*]\n"
-        "autologin-user=" + user + "\n"
-        "autologin-user-timeout=0\n";
-    CommandResult write_conf = run_command(
-        {"tee", "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"},
-        &lightdm_conf);
-    if (write_conf.code != 0) {
-        warning = "LightDM autologin config failed";
-        if (!write_conf.output.empty())
-            warning += ": " + write_conf.output;
-        return warning;
-    }
-    if (!command_ok({"chmod", "0644",
-                     "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"}, warning))
-        return warning;
-
-    return warning;
+    DesktopFinalizeOptions options;
+    options.root = desktop_finalize_root();
+    options.apply_user_ownership = !LAUNCH_WIZARD_DRY_RUN;
+    options.log = [](const std::string &message) {
+        printf("LaunchWizard: %s\n", message.c_str());
+        fflush(stdout);
+    };
+    const DesktopFinalizeResult result =
+        finalize_first_boot_desktop(target_user, run_desktop_command, options);
+    return result.error;
 }
 
 HandoffCommandResult run_handoff_command(const std::vector<std::string> &args)
@@ -1276,12 +1252,20 @@ std::string WizardService::apply(
         }},
         // Expansion rewrites the partition table and only takes effect on the
         // reboot that ends the OOBE, so it runs after every other configuration
-        // step and before the final step disables the service and drops the
-        // markers. The image gets one attempt only: it is recorded before
+        // step and before the final step drops the markers and disables the
+        // service. The image gets one attempt only: it is recorded before
         // raspi-config runs, so a failure or an interrupted apply never retries
         // it automatically (run the command manually if it failed).
         best_effort("Expanding root filesystem...", apply_root_expansion),
         {"Finalizing configuration...", [] {
+            // Drop and sync the OOBE markers before disabling the unit: if
+            // anything fails or the device loses power in between, a stale
+            // marker can never remain on a boot where LaunchWizard is already
+            // disabled.
+            std::string error = clear_oobe_markers_durably();
+            if (!error.empty())
+                return error;
+
             CommandResult disabled =
                 run_command({"systemctl", "disable", "LaunchWizard.service"});
             if (disabled.code != 0)
@@ -1289,14 +1273,7 @@ std::string WizardService::apply(
                     ? std::string("Failed to disable LaunchWizard.service")
                     : disabled.output;
 
-            std::string error;
-            remove_oobe_markers(&error);
-            if (!error.empty())
-                return error;
-
 #if !LAUNCH_WIZARD_DRY_RUN
-            sync();
-            sync();
             sync();
 #endif
             return std::string{};
@@ -1484,9 +1461,39 @@ int launch_wizard::WizardService::finish_configured_system()
 #if !LAUNCH_WIZARD_DRY_RUN
     if (geteuid() != 0) {
         fprintf(stderr, "LaunchWizard: configured-system finish must run as root\n");
-        return 1;
+        return 3;
     }
 #endif
+
+    std::string user = current_first_user();
+    if (user.empty() || user == "root") {
+        fprintf(stderr, "LaunchWizard: UID 1000 user not found; cannot start APPLaunch\n");
+        return 3;
+    }
+
+    // Finish the Zero desktop first-boot state before the skip-path expansion
+    // reboot and again (idempotently) before the APPLaunch handoff below.
+    // Doing it before the reboot removes the legacy piwiz/99-cardputerzero
+    // autologin state, so the next boot neither treats it as an unfinished
+    // first boot nor logs in as rpi-first-boot-wizard; if the expansion skips
+    // or fails and falls back to an immediate handoff, the desktop is already
+    // configured.
+    const std::string desktop_error = configure_desktop_startup(user);
+    if (!desktop_error.empty()) {
+        fprintf(stderr,
+                "LaunchWizard: desktop first-boot finalization failed: %s\n",
+                desktop_error.c_str());
+        if (WizardService::applaunch_is_active()) {
+            fprintf(stderr,
+                    "LaunchWizard: APPLaunch is active; exiting without falling back to the OOBE\n");
+            return 2;
+        }
+        fprintf(stderr,
+                "LaunchWizard: configured-system desktop finalization failed; "
+                "exiting without falling back to the OOBE; "
+                "LaunchWizard.service remains enabled for the next boot\n");
+        return 3;
+    }
 
     // A factory card can skip the OOBE when the account was already configured
     // (Raspberry Pi Imager). The apply pipeline then never runs, so grow the
@@ -1494,23 +1501,33 @@ int launch_wizard::WizardService::finish_configured_system()
     if (expand_rootfs_for_skipped_boot())
         return 0;
 
-    std::string user = current_first_user();
-    if (user.empty() || user == "root") {
-        fprintf(stderr, "LaunchWizard: UID 1000 user not found; cannot start APPLaunch\n");
-        return 1;
-    }
-
     install_sample_files_best_effort(user);
-    std::string service_warning =
-        handoff_to_applaunch(user, kDefaultUserUid, run_handoff_command);
+    // The marker cleanup runs after APPLaunch is confirmed active and before
+    // LaunchWizard.service is disabled, so the process is never stopped by a
+    // self-issued `--now` before the markers are removed and synced.
+    bool applaunch_active = false;
+    std::string service_warning = handoff_to_applaunch(
+        user, kDefaultUserUid, run_handoff_command, [] {
+            return clear_oobe_markers_durably();
+        }, &applaunch_active);
     if (!service_warning.empty()) {
         fprintf(stderr, "LaunchWizard: %s\n", service_warning.c_str());
-        return 1;
+        if (applaunch_active || WizardService::applaunch_is_active()) {
+            // APPLaunch already owns the display. Keep LaunchWizard.service
+            // enabled (the disable step did not complete) so the next boot
+            // retries, but exit without entering the LVGL wizard so the two
+            // UIs never draw over each other.
+            fprintf(stderr,
+                    "LaunchWizard: APPLaunch is active; exiting without drawing the wizard; "
+                    "LaunchWizard.service remains enabled for retry\n");
+            return 2;
+        }
+        fprintf(stderr,
+                "LaunchWizard: configured-system handoff failed; exiting without drawing the wizard; "
+                "LaunchWizard.service remains enabled for the next boot\n");
+        return 3;
     }
 
-    // The device counts as configured (Imager provisioning or a finished
-    // OOBE), so drop any leftover factory marker to keep future boots clean.
-    remove_oobe_markers();
 #if !LAUNCH_WIZARD_DRY_RUN
     sync();
 #endif
@@ -1519,4 +1536,47 @@ int launch_wizard::WizardService::finish_configured_system()
            user.c_str());
     fflush(stdout);
     return 0;
+}
+
+bool launch_wizard::WizardService::applaunch_is_active()
+{
+#if LAUNCH_WIZARD_DRY_RUN
+    // Tests/dry-run never inspect the host. They can opt into an "already
+    // active" boot with a dry-run-only environment switch.
+    const char *dry_run_active = getenv("LAUNCH_WIZARD_DRY_RUN_APPLAUNCH_ACTIVE");
+    return dry_run_active && dry_run_active[0] != '\0' &&
+           strcmp(dry_run_active, "0") != 0;
+#else
+    const std::string user = current_first_user();
+    if (user.empty() || user == "root")
+        return false;
+    return applaunch_service_is_active(user, kDefaultUserUid,
+                                       run_handoff_command, nullptr);
+#endif
+}
+
+std::string launch_wizard::WizardService::stop_applaunch_for_oobe()
+{
+#if LAUNCH_WIZARD_DRY_RUN
+    // Dry-run/SDL previews never touch the host's user services.
+    return {};
+#else
+    const std::string user = current_first_user();
+    if (user.empty() || user == "root")
+        return "UID 1000 user not found; cannot stop APPLaunch.service";
+    // Lingering/rearm boots can race the user manager startup; wait for it so
+    // an APPLaunch that is about to start is still stopped before drawing.
+    const bool user_manager_expected =
+        access(("/var/lib/systemd/linger/" + user).c_str(), F_OK) == 0 ||
+        access(("/run/user/" + std::to_string(kDefaultUserUid)).c_str(), F_OK) == 0;
+    const AppLaunchStopResult result = stop_applaunch_service_for_oobe(
+        user, kDefaultUserUid, run_handoff_command,
+        [] {
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(kAppLaunchStopPollMs));
+        },
+        kAppLaunchStopRounds, kAppLaunchStopVerifyAttempts,
+        user_manager_expected);
+    return result.error;
+#endif
 }

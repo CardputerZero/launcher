@@ -68,10 +68,15 @@ int main()
     std::vector<std::function<void(int, std::string)>> delayed;
     std::function<void(int, std::string)> reset_done;
     bool fail_stop = true;
+    int rfkill_code = 0;
+    std::string rfkill_data = "unblocked";
+    int status_code = 0;
+    std::string status_data = "1\t11:22:33:44:55:66\t0\tTest";
     cp0_signal_bt_api.append([&](std::list<std::string> args, auto done) {
         std::lock_guard<std::mutex> lock(mutex);
         calls.push_back(args.front());
-        if (args.front() == "BtStatus") done(0, "1\t11:22:33:44:55:66\t0\tTest");
+        if (args.front() == "BtStatus") done(status_code, status_data);
+        else if (args.front() == "BtRfkillStatus") done(rfkill_code, rfkill_data);
         else if (args.front() == "BtDiscoveryStop") done(fail_stop ? -1 : 0, {});
         else if (args.front() == "BtReset") reset_done = std::move(done);
         else if (args.front() == "BtPair") delayed.push_back(std::move(done));
@@ -97,7 +102,7 @@ int main()
         calls.clear();
         key(KEY_R);
         drain();
-        assert((calls == std::vector<std::string>{"BtStatus", "BtDiscoveryStop"}));
+        assert((calls == std::vector<std::string>{"BtRfkillStatus", "BtStatus", "BtDiscoveryStop"}));
 
         // B must interrupt pending work, rather than being gated by action flags.
         page.request_api({"BtPair"}, [&](int, std::string) { assert(false); },
@@ -179,6 +184,51 @@ int main()
         assert(!page.suppress_next_navigation_key_);
         native_key(page, LV_KEY_RIGHT);
         assert(!page.suppress_next_navigation_key_);
+    }
+    // CardputerQ status page: read-only rfkill probes display hard, soft and
+    // mixed blocks without ever issuing BtRfkillUnblock.
+    {
+        auto drain_page = [](LvSettingBluetoothPage3 &target) {
+            for (int i = 0; i < 5; ++i) {
+                target.api_tasks_.join_all();
+                target.api_result_timer_cb(target.api_timer_);
+            }
+        };
+        auto expect_block = [&](const char *rfkill, const char *status, auto expected_state) {
+            calls.clear();
+            rfkill_code = 0;
+            rfkill_data = rfkill;
+            status_code = 0;
+            status_data = status;
+            LvSettingBluetoothPage3 blocked_page;
+            blocked_page.create_ui(lv_screen_active());
+            drain_page(blocked_page);
+            assert(blocked_page.rfkill_sample_.state == expected_state);
+            assert(blocked_page.status_known_);
+            assert(blocked_page.warning_active_);
+            assert(!blocked_page.powered_);
+            for (const auto &call : calls)
+                assert(call != "BtRfkillUnblock");
+            assert(calls.size() >= 2 && calls[0] == "BtRfkillStatus" && calls[1] == "BtStatus");
+        };
+        expect_block("hard", "0\t\t0\t", launcher_bluetooth_rfkill::RfkillState::Hard);
+        expect_block("soft", "0\t11:22:33:44:55:66\t0\tTest",
+                     launcher_bluetooth_rfkill::RfkillState::Soft);
+        expect_block("mixed", "0\t11:22:33:44:55:66\t0\tTest",
+                     launcher_bluetooth_rfkill::RfkillState::Mixed);
+        // An unblocked but powered-off adapter keeps the legacy warning.
+        rfkill_code = 0;
+        rfkill_data = "unblocked";
+        status_code = 0;
+        status_data = "0\t11:22:33:44:55:66\t0\tTest";
+        calls.clear();
+        LvSettingBluetoothPage3 off_page;
+        off_page.create_ui(lv_screen_active());
+        drain_page(off_page);
+        assert(off_page.rfkill_sample_.state == launcher_bluetooth_rfkill::RfkillState::Unblocked);
+        assert(off_page.status_known_ && off_page.warning_active_ && !off_page.powered_);
+        for (const auto &call : calls)
+            assert(call != "BtRfkillUnblock");
     }
     lv_display_delete(display);
     lv_deinit();

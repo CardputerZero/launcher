@@ -383,6 +383,20 @@ exit 0
 
 注意: アンインストールすると `/var/cache/APPLaunch` が削除されます。そこに保存された実行時キャッシュや app-store キャッシュも削除されます。
 
+### 7.4 CardputerQ プラットフォーム識別子、ADB、更新ロック
+
+共有 `applaunch` パッケージは CardputerZero と CardputerQ の両方で使用します。製品差はイメージが書き込むプラットフォーム識別子で判定し、アカウント名・UID・デスクトップ有無・デバイスツリーからは判定しません。
+
+- 識別子ファイルは `/etc/applaunch/platform`（通常ファイル、シンボリックリンク不可、`root:root`、`0644`、親 `/etc/applaunch` は root 所有でグループ/その他書き込み不可、内容は厳密に 1 行の `cardputerq`。末尾 LF 1 個は許容、CR/NUL は不可）。判定は次の 3 方針になります。
+  - **CardputerZero**: 識別子がなく、信頼できる UNO Q buildinfo 由来情報もない場合。従来の Zero 既定動作を維持します。
+  - **CardputerQ**: 有効な識別子、または識別子なしで `/etc/buildinfo` に信頼できる UNO Q 由来キー（`PIPELINE=unoq-image-pipeline`、`PRODUCT=unoq-product`、`CPQ_*`。ファイルと親ディレクトリも root 所有 `0644` が必要）がある場合。旧 Q イメージ向けの限定フォールバックです。buildinfo は CRLF を許容し、値は最初の `=` 以降の完全な文字列で照合します。
+  - **Invalid / conflict（fail-closed）**: 識別子がシンボリックリンク/通常ファイル以外/誤った所有者・権限/不安全な親ディレクトリ/誤った内容、または信頼できる buildinfo との矛盾（例: `PRODUCT=cardputerzero*`、`PIPELINE` が `unoq-image-pipeline` 以外）。Zero として黙って扱わず、更新ページを明示的な invalid/conflict 表示でロックし、Bluetooth ページ表示時の自動 unblock や起動時復元などの自動動作を行わず、`postinst` は ADB 移行をスキップ、updater は非ゼロ終了、インストール時の tmpfiles 自動適用もスキップします。理由は `marker-invalid-symlink`、`marker-invalid-owner-or-mode`、`marker-invalid-parent-directory`、`marker-invalid-content`、`buildinfo-conflict` などの固定トークンでプロセスごとに最大 1 回記録します。`launcher_platform::product_is_cardputerq()` は信頼できる Q/Legacy Q のみ true のままなので、fail-closed が必要な呼び出し側は `inspect_product_platform()` の `policy`/`reason`（`ProductPlatformPolicy::{CardputerZero,CardputerQ,FailClosed}`）を使います。
+- CardputerQ（旧 Q の buildinfo フォールバックを含む）と Invalid/conflict では `postinst` が `cardputer-adb migrate` をスキップし、`cardputer-adb-hotplug.service` のインストール/有効化、`adbd.service` の再起動、`/adb_keys` の変更を行いません。CardputerZero は従来の Pi ADB 移行を実行します。
+- 画面消灯時の省電力権限用 tmpfiles は、CardputerQ ではイメージ管理の `/etc/tmpfiles.d/applaunch-power.conf`（`gpiod` グループ）を優先し、欠落/使用不可時はパッケージ内 `/usr/lib/tmpfiles.d/applaunch-power.conf` にフォールバックしてログを出力します。CardputerZero は `/usr/lib/tmpfiles.d/applaunch-power.conf` のままです。Invalid/conflict では製品ルールを推測せず、インストール時の自動適用を理由付きでスキップし、起動時の systemd-tmpfiles 優先順位に委ねます。
+- **CardputerQ Phase 1 更新ロック（OTA 未開放）**: CardputerQ と Invalid/conflict の Settings → System → Software は完全イメージ更新のみの説明を表示し（Invalid/conflict では識別子が無効/矛盾している旨も表示）、アプリ内更新入口や更新チェック、`applaunch-updater.service` / `applaunch-apps-updater.service` の起動を行いません。パッケージ内 `applaunch-updater.service` には `ConditionPathExists=!/etc/applaunch/platform` を付け、`applaunch-updater` スクリプトはダウンロード/インストール前にプラットフォームを再検証して Q/Invalid/conflict では非ゼロ終了します。Q イメージ側で unit の mask と `apt-mark hold applaunch` を担当します。共有パッケージは `applaunch-apps-updater.service`、AppStore timer、`applaunch-apt-update.service`/通常の APT 更新を無効化しません。`X-APPLaunch-CardputerQ` と OTA 互換検証は Phase 2 の範囲で未実装です。CardputerZero の更新 UI と updater は従来どおりです。
+
+関連テスト: `projects/APPLaunch/tests/test_launcher_platform.cpp`、`test_cardputerq_platform.py`、`test_update_lock_contract.py`、`test_settings_system_update_model.cpp`。
+
 ## 8. systemd サービスファイル
 
 デフォルトの `--service-scope user` では、スクリプトは次を生成します。

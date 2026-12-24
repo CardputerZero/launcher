@@ -512,9 +512,19 @@ def _postinst_text(config: PackageConfig, appstore_units_present: bool = False) 
     if config.app_name == APP_NAME:
         adb_migration = f"""
 ADB_HELPER=/{_posix_path(config.install_prefix / 'adb/cardputer-adb')}
-if [ -x "$ADB_HELPER" ]; then
-    "$ADB_HELPER" migrate
-fi
+case "$APPLAUNCH_PLATFORM" in
+    cardputerq|legacy-cardputerq)
+        applaunch_log "CardputerQ platform (${{APPLAUNCH_PLATFORM_SOURCE}}); skipping CardputerZero ADB migration and hotplug setup"
+        ;;
+    invalid)
+        applaunch_log "invalid platform identity (${{APPLAUNCH_PLATFORM_SOURCE}}); failing closed: skipping CardputerZero ADB migration to preserve Arduino ADB"
+        ;;
+    *)
+        if [ -x "$ADB_HELPER" ]; then
+            "$ADB_HELPER" migrate
+        fi
+        ;;
+esac
 """
     if config.service_scope == "system":
         return f"""#!/bin/sh
@@ -774,6 +784,9 @@ def _updater_service_text() -> str:
 Description=APPLaunch trusted package updater
 After=network-online.target
 Wants=network-online.target
+# CardputerQ images own /etc/applaunch/platform and use whole-image upgrades;
+# the updater script also enforces the platform marker before any change.
+ConditionPathExists=!/etc/applaunch/platform
 
 [Service]
 Type=oneshot
@@ -812,13 +825,219 @@ z /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor     0664 root gpio -
 """
 
 
+def _platform_detection_shell() -> str:
+    return r"""# --- CardputerQ product platform identity -----------------------------------
+# The image writes /etc/applaunch/platform (root:root 0644) with the single
+# line "cardputerq".  A missing marker with no UNO Q buildinfo provenance keeps
+# the CardputerZero path; a damaged marker or a trusted buildinfo conflict is
+# handled fail-closed and never guessed as CardputerZero.  Old UNO Q images
+# without the marker are recognised only from trusted /etc/buildinfo UNO Q
+# provenance; accounts, UID, desktop state and the device tree are never used.
+# Buildinfo lines tolerate a trailing CR (CRLF); the marker does not.
+APPLAUNCH_PLATFORM_MARKER=/etc/applaunch/platform
+APPLAUNCH_PLATFORM_BUILDINFO=/etc/buildinfo
+APPLAUNCH_TMPFILES_ETC=/etc/tmpfiles.d/applaunch-power.conf
+APPLAUNCH_TMPFILES_LIB=/usr/lib/tmpfiles.d/applaunch-power.conf
+APPLAUNCH_PLATFORM=zero
+APPLAUNCH_PLATFORM_SOURCE=platform-default
+
+applaunch_log() {
+    echo "applaunch: $*" >&2
+}
+
+applaunch_secure_regular_file() {
+    _ar_file=$1
+    [ -f "$_ar_file" ] && [ ! -L "$_ar_file" ] || return 1
+    _ar_info=$(stat -c '%u:%g:%a' -- "$_ar_file" 2>/dev/null) || return 1
+    [ "$_ar_info" = "0:0:644" ] || return 1
+    return 0
+}
+
+applaunch_secure_directory() {
+    _ad_dir=$1
+    [ -d "$_ad_dir" ] && [ ! -L "$_ad_dir" ] || return 1
+    _ad_info=$(stat -c '%u:%g:%a' -- "$_ad_dir" 2>/dev/null) || return 1
+    _ad_uid=${_ad_info%%:*}
+    _ad_rest=${_ad_info#*:}
+    _ad_gid=${_ad_rest%%:*}
+    _ad_mode=${_ad_rest#*:}
+    [ "$_ad_uid" = "0" ] && [ "$_ad_gid" = "0" ] || return 1
+    case "$_ad_mode" in ''|*[!0-7]*) return 1 ;; esac
+    [ $((0$_ad_mode & 0022)) -eq 0 ] || return 1
+    return 0
+}
+
+applaunch_parent_secure() {
+    _ap_path=$1
+    case "$_ap_path" in
+        */*) _ap_parent=${_ap_path%/*} ;;
+        *) _ap_parent=. ;;
+    esac
+    [ -n "$_ap_parent" ] || _ap_parent=/
+    applaunch_secure_directory "$_ap_parent"
+}
+
+applaunch_file_content() {
+    _af_file=$1
+    _af_size=$(wc -c <"$_af_file" 2>/dev/null | tr -d '[:space:]') || return 1
+    case "$_af_size" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_af_size" -le 65536 ] || return 1
+    # Shell variables cannot carry NUL bytes; reject them explicitly so a
+    # NUL-padded marker/buildinfo cannot pass the exact content comparison.
+    _af_clean_size=$(LC_ALL=C tr -d '\000' <"$_af_file" 2>/dev/null | wc -c | tr -d '[:space:]') || return 1
+    [ "$_af_clean_size" = "$_af_size" ] || return 1
+    _af_content=$(cat -- "$_af_file" 2>/dev/null; printf x) || return 1
+    printf '%s' "$_af_content"
+}
+
+applaunch_marker_content_valid() {
+    _am_content=$(applaunch_file_content "$1") || return 1
+    _am_expected=$(printf 'cardputerq\nx')
+    [ "$_am_content" = "cardputerqx" ] || [ "$_am_content" = "$_am_expected" ]
+}
+
+applaunch_buildinfo_unoq_evidence() {
+    LC_ALL=C awk '
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            pos = index(line, "=")
+            if (pos == 0) next
+            key = substr(line, 1, pos - 1)
+            val = substr(line, pos + 1)
+            if (key == "PIPELINE" && val == "unoq-image-pipeline") found = 1
+            if (key == "PRODUCT" && val == "unoq-product") found = 1
+            if (key ~ /^CPQ_(REPO|COMMIT|KVERS|PATCHES|EFI_DTB|EFI_ENTRY|BOOT_TIMEOUT|STOCK_ENTRY)$/ && val != "") found = 1
+        }
+        END { exit found ? 0 : 1 }
+    ' "$1" 2>/dev/null
+}
+
+applaunch_buildinfo_conflicts_cardputerq() {
+    LC_ALL=C awk '
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            pos = index(line, "=")
+            if (pos == 0) next
+            key = substr(line, 1, pos - 1)
+            val = substr(line, pos + 1)
+            if (key == "PIPELINE" && val != "" && val != "unoq-image-pipeline") conflict = 1
+            if (key == "PRODUCT" && tolower(val) ~ /^cardputerzero/) conflict = 1
+        }
+        END { exit conflict ? 0 : 1 }
+    ' "$1" 2>/dev/null
+}
+
+applaunch_detect_platform() {
+    APPLAUNCH_PLATFORM=zero
+    APPLAUNCH_PLATFORM_SOURCE=platform-default
+    _ap_marker=$APPLAUNCH_PLATFORM_MARKER
+    _ap_buildinfo=$APPLAUNCH_PLATFORM_BUILDINFO
+    if [ -e "$_ap_marker" ] || [ -L "$_ap_marker" ]; then
+        if applaunch_secure_regular_file "$_ap_marker" &&
+           applaunch_parent_secure "$_ap_marker" &&
+           applaunch_marker_content_valid "$_ap_marker"; then
+            if [ -f "$_ap_buildinfo" ] && [ ! -L "$_ap_buildinfo" ] &&
+               applaunch_secure_regular_file "$_ap_buildinfo" &&
+               applaunch_parent_secure "$_ap_buildinfo" &&
+               applaunch_buildinfo_conflicts_cardputerq "$_ap_buildinfo"; then
+                APPLAUNCH_PLATFORM=invalid
+                APPLAUNCH_PLATFORM_SOURCE=buildinfo-conflict
+                applaunch_log "platform marker $_ap_marker conflicts with $_ap_buildinfo (buildinfo-conflict); failing closed"
+                return 0
+            fi
+            APPLAUNCH_PLATFORM=cardputerq
+            APPLAUNCH_PLATFORM_SOURCE=platform-marker
+            return 0
+        fi
+        _ap_reason=marker-invalid-content
+        if [ -L "$_ap_marker" ]; then
+            _ap_reason=marker-invalid-symlink
+        elif [ ! -f "$_ap_marker" ]; then
+            _ap_reason=marker-invalid-not-regular
+        elif ! applaunch_secure_regular_file "$_ap_marker"; then
+            _ap_reason=marker-invalid-owner-or-mode
+        elif ! applaunch_parent_secure "$_ap_marker"; then
+            _ap_reason=marker-invalid-parent-directory
+        fi
+        APPLAUNCH_PLATFORM=invalid
+        APPLAUNCH_PLATFORM_SOURCE=$_ap_reason
+        applaunch_log "invalid platform marker $_ap_marker ($_ap_reason); failing closed"
+        return 0
+    fi
+    if [ -f "$_ap_buildinfo" ] || [ -e "$_ap_buildinfo" ] || [ -L "$_ap_buildinfo" ]; then
+        if applaunch_secure_regular_file "$_ap_buildinfo" &&
+           applaunch_parent_secure "$_ap_buildinfo" &&
+           applaunch_buildinfo_unoq_evidence "$_ap_buildinfo"; then
+            if applaunch_buildinfo_conflicts_cardputerq "$_ap_buildinfo"; then
+                APPLAUNCH_PLATFORM=invalid
+                APPLAUNCH_PLATFORM_SOURCE=buildinfo-conflict
+                applaunch_log "conflicting UNO Q buildinfo $_ap_buildinfo (buildinfo-conflict); failing closed"
+                return 0
+            fi
+            APPLAUNCH_PLATFORM=legacy-cardputerq
+            APPLAUNCH_PLATFORM_SOURCE=platform-buildinfo-fallback
+            applaunch_log "platform marker $_ap_marker missing; using UNO Q buildinfo provenance $_ap_buildinfo (platform-buildinfo-fallback)"
+            return 0
+        fi
+        applaunch_log "ignoring insecure or unrecognized buildinfo $_ap_buildinfo (platform-buildinfo-ignored); using CardputerZero default"
+    fi
+    return 0
+}
+
+applaunch_apply_tmpfiles() {
+    _at_conf=
+    case "$APPLAUNCH_PLATFORM" in
+        cardputerq|legacy-cardputerq)
+            if applaunch_secure_regular_file "$APPLAUNCH_TMPFILES_ETC"; then
+                _at_conf=$APPLAUNCH_TMPFILES_ETC
+            elif applaunch_secure_regular_file "$APPLAUNCH_TMPFILES_LIB"; then
+                _at_conf=$APPLAUNCH_TMPFILES_LIB
+                applaunch_log "CardputerQ tmpfiles rule $APPLAUNCH_TMPFILES_ETC missing or unusable; falling back to $APPLAUNCH_TMPFILES_LIB"
+            else
+                applaunch_log "no usable applaunch-power tmpfiles rule found; skipping"
+                return 0
+            fi
+            ;;
+        invalid)
+            applaunch_log "invalid or conflicting platform identity ($APPLAUNCH_PLATFORM_SOURCE); failing closed: skipping applaunch-power tmpfiles auto-apply"
+            return 0
+            ;;
+        *)
+            if applaunch_secure_regular_file "$APPLAUNCH_TMPFILES_LIB"; then
+                _at_conf=$APPLAUNCH_TMPFILES_LIB
+            elif applaunch_secure_regular_file "$APPLAUNCH_TMPFILES_ETC"; then
+                _at_conf=$APPLAUNCH_TMPFILES_ETC
+                applaunch_log "tmpfiles rule $APPLAUNCH_TMPFILES_LIB missing or unusable; falling back to $APPLAUNCH_TMPFILES_ETC"
+            else
+                return 0
+            fi
+            ;;
+    esac
+    [ -n "$_at_conf" ] || return 0
+    if command -v systemd-tmpfiles >/dev/null 2>&1; then
+        if ! systemd-tmpfiles --create "$_at_conf" >/dev/null 2>&1; then
+            applaunch_log "systemd-tmpfiles --create $_at_conf failed; continuing"
+        fi
+    else
+        applaunch_log "systemd-tmpfiles unavailable; skipping $_at_conf"
+    fi
+    return 0
+}
+"""
+
+
 def _postinst_tmpfiles_snippet() -> str:
-    return """# Apply the screen-off power staging permissions right away (normally done
-# by systemd-tmpfiles-setup at boot).  Only the APPLaunch package ships the
-# conf; other packages reusing this builder simply skip the block.
-if [ -f /usr/lib/tmpfiles.d/applaunch-power.conf ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
-    systemd-tmpfiles --create /usr/lib/tmpfiles.d/applaunch-power.conf >/dev/null 2>&1 || true
-fi
+    return _platform_detection_shell() + """
+# Apply the screen-off power staging permissions right away (normally done
+# by systemd-tmpfiles-setup at boot).  CardputerQ prefers its image-managed
+# /etc/tmpfiles.d override (gpiod); CardputerZero keeps the package rule in
+# /usr/lib/tmpfiles.d.  An invalid/conflicting platform identity fails closed
+# and skips install-time auto-apply.  Other packages reusing this builder
+# simply skip the block.
+applaunch_detect_platform
+applaunch_apply_tmpfiles
 """
 
 
@@ -862,6 +1081,22 @@ polkit.addRule(function(action, subject) {
 def _updater_script_text() -> str:
     return r"""#!/bin/sh
 set -eu
+
+""" + _platform_detection_shell() + r"""
+# CardputerQ Phase 1: in-app updates stay locked.  The image also masks this
+# unit and holds the package; this guard also protects older Q images through
+# the buildinfo fallback and direct invocations of the helper.
+applaunch_detect_platform
+case "$APPLAUNCH_PLATFORM" in
+    cardputerq|legacy-cardputerq)
+        echo "applaunch-updater: CardputerQ platform (${APPLAUNCH_PLATFORM_SOURCE}); in-app updates are disabled" >&2
+        exit 3
+        ;;
+    invalid)
+        echo "applaunch-updater: invalid platform identity (${APPLAUNCH_PLATFORM_SOURCE}); refusing to update" >&2
+        exit 3
+        ;;
+esac
 
 # dpkg replaces this package's files during the transaction.  Re-exec from a
 # private runtime copy so replacing /usr/libexec/applaunch-updater cannot alter

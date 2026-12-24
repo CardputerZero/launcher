@@ -93,6 +93,12 @@ public:
     // every key, so the page underneath cannot be used.
     void show_blocked_warning(const char *title_text, const char *message_text);
 
+    // Optional LVGL-thread poll that surfaces an asynchronous notice (for
+    // example a failed Bluetooth power toggle) as a modal.  It is paused
+    // while a warning is open or a third-level page is in front.
+    using NoticePoll = std::function<bool(std::string &title, std::string &message)>;
+    void set_notice_poll(NoticePoll poll);
+
     void set_compact_mode(bool enabled);
 
     void update_arrow_visibility();
@@ -111,6 +117,8 @@ private:
     static void set_status_error(lv_obj_t *icon_obj);
 
     static void direct_status_timer_cb(lv_timer_t *timer);
+
+    static void notice_timer_cb(lv_timer_t *timer);
 
     void stop_direct_status_poll();
 
@@ -162,7 +170,9 @@ private:
     lv_obj_t *parent_          = nullptr;
     lv_obj_t *ui_APP_Container = nullptr;
     lv_timer_t *direct_status_timer_ = nullptr;
+    lv_timer_t *notice_timer_        = nullptr;
     std::function<bool()> direct_status_poll_;
+    NoticePoll notice_poll_;
     NodeIter parent_node_;
     uint32_t item_count_ = 0;
     std::unique_ptr<DComponens::LvglComponensBase> roller3_;

@@ -15,6 +15,8 @@ add_library(launch_wizard_core
     main/ui/account_migration.cpp
     main/ui/apply_checkpoint.cpp
     main/ui/command_runner.cpp
+    main/ui/first_boot_desktop.cpp
+    main/ui/first_boot_entry.cpp
     main/ui/first_boot_policy.cpp
     main/ui/manual_datetime_validation.cpp
     main/ui/service_handoff.cpp
@@ -110,6 +112,24 @@ if(BUILD_TESTING)
         target_link_libraries(launch_wizard_skipped_boot_tests PRIVATE LaunchWizard::core)
         target_compile_definitions(launch_wizard_skipped_boot_tests PRIVATE LAUNCH_WIZARD_DRY_RUN=1)
         add_test(NAME launch_wizard.skipped_boot COMMAND launch_wizard_skipped_boot_tests)
+
+        # Desktop first-boot finalization: LightDM/userconfig/piwiz/99 cleanup,
+        # last-sorted autologin config, lite fallback, verification and retry.
+        add_executable(launch_wizard_desktop_tests
+            tests/test_first_boot_desktop.cpp
+        )
+        target_link_libraries(launch_wizard_desktop_tests PRIVATE LaunchWizard::core)
+        add_test(NAME launch_wizard.first_boot_desktop COMMAND launch_wizard_desktop_tests)
+
+        # Entry/main flow: skip failures never fall back to the full OOBE,
+        # APPLaunch-active retries exit without drawing the wizard, and the
+        # bounded retry plus actual main() exit behaviour stay covered.
+        add_executable(launch_wizard_entry_tests
+            tests/test_first_boot_entry.cpp
+        )
+        target_link_libraries(launch_wizard_entry_tests PRIVATE
+            LaunchWizard::core Threads::Threads)
+        add_test(NAME launch_wizard.first_boot_entry COMMAND launch_wizard_entry_tests)
     endif()
 endif()
 

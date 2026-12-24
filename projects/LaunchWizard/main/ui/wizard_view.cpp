@@ -1619,6 +1619,16 @@ int launch_wizard_finish_configured_system(void)
     return launch_wizard::WizardService::finish_configured_system();
 }
 
+bool launch_wizard_applaunch_is_active(void)
+{
+    return launch_wizard::WizardService::applaunch_is_active();
+}
+
+std::string launch_wizard_stop_applaunch_for_oobe(void)
+{
+    return launch_wizard::WizardService::stop_applaunch_for_oobe();
+}
+
 void launch_wizard_run_keyboard_guide(void)
 {
     launch_wizard::WizardService::run_keyboard_guide();

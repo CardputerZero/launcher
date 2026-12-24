@@ -69,6 +69,10 @@ void LvSettingRollerPage2::LeaveNextPage()
 LvSettingRollerPage2::~LvSettingRollerPage2()
 {
     stop_direct_status_poll();
+    if (notice_timer_) {
+        lv_timer_delete(notice_timer_);
+        notice_timer_ = nullptr;
+    }
     cancel_async_tasks();
     if (power_warning_) {
         if (lv_group_t *group = ComponensObj ? lv_obj_get_group(ComponensObj) : nullptr)
@@ -327,6 +331,39 @@ void LvSettingRollerPage2::show_blocked_warning(const char *title_text, const ch
 void LvSettingRollerPage2::show_power_warning()
 {
     show_blocked_warning("Bluetooth power is off", "Turn on Power before continuing.");
+}
+
+void LvSettingRollerPage2::set_notice_poll(NoticePoll poll)
+{
+    notice_poll_ = std::move(poll);
+    if (!notice_poll_) {
+        if (notice_timer_) {
+            lv_timer_delete(notice_timer_);
+            notice_timer_ = nullptr;
+        }
+        return;
+    }
+    if (!notice_timer_)
+        notice_timer_ = lv_timer_create(notice_timer_cb, 100, this);
+}
+
+void LvSettingRollerPage2::notice_timer_cb(lv_timer_t *timer)
+{
+    auto *self = timer ? static_cast<LvSettingRollerPage2 *>(lv_timer_get_user_data(timer)) : nullptr;
+    if (!self || timer != self->notice_timer_ || self->power_warning_ || self->roller3_ ||
+        self->page3_transitioning_ || !self->notice_poll_)
+        return;
+    std::string title;
+    std::string message;
+    bool show = false;
+    try {
+        show = self->notice_poll_(title, message);
+    } catch (...) {
+        return;
+    }
+    if (!show || (title.empty() && message.empty()))
+        return;
+    self->show_blocked_warning(title.empty() ? "Notice" : title.c_str(), message.c_str());
 }
 
 void LvSettingRollerPage2::set_compact_mode(bool enabled)

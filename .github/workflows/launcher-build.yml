@@ -324,7 +324,7 @@ jobs:
     - name: Install test dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y libxkbcommon-dev libsdl2-dev libfreetype-dev
+        sudo apt-get install -y libxkbcommon-dev libsdl2-dev libfreetype-dev libglib2.0-dev
 
     - name: Pre-download eventpp headers (pinned to the revision scons resolves)
       run: |

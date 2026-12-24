@@ -280,6 +280,19 @@ void api_call(std::list<std::string> args, std::function<void(int, std::string)>
         report(callback, 0, encode_status(cp0_bluetooth_backend::status()));
         return;
     }
+    if (request.command == Command::RfkillStatus) {
+        cp0_zmq_log("bt", "rfkill status requested");
+        cp0_bluez_dbus::rfkill_status_async(std::move(callback));
+        return;
+    }
+    if (request.command == Command::RfkillUnblock) {
+        cp0_zmq_log("bt", "rfkill unblock requested");
+        cp0_bluez_dbus::rfkill_unblock_async(
+            [callback = std::move(callback)](int code, const std::string &data) {
+                report(callback, code, code == 0 ? std::string() : data);
+            });
+        return;
+    }
     if (request.command == Command::List || request.command == Command::ConnectedList) {
         const bool connected_only = request.command == Command::ConnectedList;
         const auto reply = load_devices(request.max_count,

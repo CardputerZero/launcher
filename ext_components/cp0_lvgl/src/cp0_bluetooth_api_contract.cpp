@@ -89,6 +89,14 @@ bool parse_request(const std::list<std::string> &arguments, Request &request)
         request.command = Command::Reset;
         return arguments.size() == 1;
     }
+    if (command == "BtRfkillStatus") {
+        request.command = Command::RfkillStatus;
+        return arguments.size() == 1;
+    }
+    if (command == "BtRfkillUnblock") {
+        request.command = Command::RfkillUnblock;
+        return arguments.size() == 1;
+    }
     if (command == "BtStatus" || command == "BtDiscoveryStart" ||
         command == "BtDiscoveryStop") {
         if (arguments.size() != 1) return false;

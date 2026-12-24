@@ -18,6 +18,7 @@ enum class Command {
     ConnectedListInit, ConnectedListGet, ConnectedListDeinit,
     ScanOn, ScanOff,
     Status, Power, Alias, Discoverable, Scan, DiscoveryStart, DiscoveryStop,
+    RfkillStatus, RfkillUnblock,
     List, ConnectedList, Pair, CancelPairing, Connect, Disconnect, Remove, Reset,
 };
 

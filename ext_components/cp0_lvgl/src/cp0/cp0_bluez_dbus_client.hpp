@@ -40,6 +40,8 @@ int list(cp0_bt_device_t *out, int max_devices, bool connected_only);
 
 void set_power_async(int enabled, Completion completion);
 void reset_async(Completion completion);
+void rfkill_status_async(Completion completion);
+void rfkill_unblock_async(Completion completion);
 void set_alias_async(const char *alias, Completion completion);
 void set_discoverable_async(int enabled, Completion completion);
 void start_discovery_async(Completion completion);
@@ -49,6 +51,19 @@ void cancel_pairing_async(const char *address, Completion completion);
 void connect_async(const char *address, Completion completion);
 void disconnect_async(const char *address, Completion completion);
 void remove_async(const char *address, Completion completion);
+
+#ifdef CP0_BLUETOOTH_TEST_HOOKS
+struct RfkillTestConfig {
+    std::string sysfs_root = "/sys/class/rfkill";
+    std::string command = "/usr/sbin/rfkill";
+    std::string device_node = "/dev/rfkill";
+    int timeout_ms = 3000;
+};
+
+// Test-only override so worker/reset tests can use fixture sysfs trees and
+// fake commands without touching the host's rfkill state.
+void set_rfkill_environment_for_test(const RfkillTestConfig &config);
+#endif
 
 int set_power(int enabled);
 int set_alias(const char *alias);

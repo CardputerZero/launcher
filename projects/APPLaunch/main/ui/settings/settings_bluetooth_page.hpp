@@ -31,6 +31,7 @@
 #include "hal_lvgl_bsp.h"
 #include "input_keys.h"
 #include "keyboard_input.h"
+#include "../model/bluetooth_rfkill_policy.hpp"
 #include "settings_tree_types.hpp"
 
 #define LVGL_COMPONENTS_ROLLER1_ONLY
@@ -132,6 +133,10 @@ private:
 
     void request_status();
 
+    void request_rfkill_status();
+
+    void request_adapter_status();
+
     static void status_retry_timer_cb(lv_timer_t *timer) noexcept;
 
     void refresh_devices();
@@ -191,6 +196,8 @@ private:
     bool status_known_ = false;
     bool powered_ = false;
     bool status_pending_ = false;
+    bool rfkill_pending_ = false;
+    launcher_bluetooth_rfkill::RfkillSample rfkill_sample_{};
     bool list_pending_ = false;
     bool loading_ = false;
     bool action_pending_ = false;

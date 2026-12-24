@@ -24,6 +24,11 @@ python3 "$test_root/test_volume_kv_cache_contract.py"
 python3 "$test_root/test_preinstalled_app_packaging.py"
 python3 "$test_root/test_settings_storage_build_contract.py"
 python3 "$test_root/test_settings_software_page_contract.py"
+# CardputerQ platform marker, postinst ADB/tmpfiles and update lock (task-2)
+python3 "$test_root/test_update_lock_contract.py"
+python3 "$test_root/test_cardputerq_platform.py"
+# CardputerQ rfkill/Bluetooth policy and UI contracts (task-3)
+python3 "$test_root/test_bluetooth_rfkill_contract.py"
 python3 "$test_root/test_static_resource_staging.py"
 python3 "$test_root/test_lockscreen_contract.py"
 python3 "$test_root/test_power_contract.py"
@@ -159,6 +164,18 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_bluetooth_power_restore.cpp" \
     -o "$build_dir/test_bluetooth_power_restore"
 "$build_dir/test_bluetooth_power_restore"
+# CardputerQ rfkill/Bluetooth power policy (task-3)
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    "$test_root/test_bluetooth_rfkill_policy.cpp" \
+    -o "$build_dir/test_bluetooth_rfkill_policy"
+"$build_dir/test_bluetooth_rfkill_policy"
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+    -I"$test_root/../main/include" \
+    -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/github_source/eventpp/include" \
+    "$test_root/test_bluetooth_platform_policy.cpp" \
+    -o "$build_dir/test_bluetooth_platform_policy"
+"$build_dir/test_bluetooth_platform_policy"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$settings_ui_root" \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \

@@ -92,6 +92,27 @@ trap 'rm -f "$binary" "$init_plan_object" "$esc_state_object" "$keymap_object" "
     "$root/tests/test_bluetooth_recovery.cpp" -o "$binary"
 "$binary"
 
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/src/cp0" -I"$root/tests" \
+    "$root/tests/test_bluetooth_rfkill.cpp" \
+    "$root/src/cp0/cp0_rfkill.cpp" \
+    "$root/src/cp0/cp0_lvgl_log.cpp" -o "$binary"
+"$binary"
+
+"${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -pthread \
+    -I"$root/include" -I"$root/src" -I"$root/src/sdl" \
+    -I"$root/../../SDK/github_source/eventpp/include" \
+    "$root/tests/test_sdl_bluetooth_rfkill.cpp" \
+    "$root/src/sdl/sdl_bluetooth_settings.cpp" \
+    "$root/src/cp0_bluetooth_api_contract.cpp" -o "$binary"
+"$binary"
+
+python3 "$root/tests/test_bluetooth_rfkill_contract.py"
+
+if [ "$(uname -s)" = "Linux" ]; then
+    sh "$root/tests/run_bluetooth_reset_test.sh"
+fi
+
 "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror \
     -I"$root/src" "$root/tests/test_pointer_lifecycle.cpp" -o "$binary"
 "$binary"

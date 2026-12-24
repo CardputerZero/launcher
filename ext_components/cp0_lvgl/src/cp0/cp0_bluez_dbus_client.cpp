@@ -8,6 +8,7 @@
 #include "cp0_bluetooth_error_policy.hpp"
 #include "cp0_bluetooth_recovery.hpp"
 #include "cp0_lvgl_log.h"
+#include "cp0_rfkill.hpp"
 
 #include <gio/gio.h>
 
@@ -786,6 +787,10 @@ private:
     {
         resetting_ = true;
         ++command_generation_;
+        // Rfkill commands run on an independent executor and never reach the
+        // adapter gate below.  A BlueZ reset still cancels in-flight and queued
+        // rfkill unblock requests and blocks new ones until reset completes.
+        cp0::rfkill::shared_executor().begin_reset();
         g_cancellable_cancel(command_cancellable_);
         g_clear_object(&command_cancellable_);
         command_cancellable_ = g_cancellable_new();
@@ -795,25 +800,37 @@ private:
         cp0_zmq_log("bt", "reset: canceled previous transactions");
         if (!connection_ || !snapshot_.adapter) {
             resetting_ = false;
+            cp0::rfkill::shared_executor().end_reset();
             finish(request, -1, "Bluetooth adapter unavailable.");
             return;
         }
-        cp0::bluetooth::recovery::restart(
-            [this](bool enabled, cp0::bluetooth::recovery::Completion complete) {
-                if (!connection_ || !snapshot_.adapter || snapshot_.adapter_path.empty()) {
-                    complete(-1, "Bluetooth adapter unavailable.");
-                    return;
-                }
-                auto *power = new CommandRequest{"power", enabled ? "1" : "0", std::move(complete)};
-                power->generation = command_generation_.load();
-                // Internal reset stages bypass the gate on external commands.
-                set_property("Powered", g_variant_new_boolean(enabled), power);
-            },
-            [this, request](int code, std::string message) {
+        auto completed = std::make_shared<bool>(false);
+        try {
+            cp0::bluetooth::recovery::restart(
+                [this](bool enabled, cp0::bluetooth::recovery::Completion complete) {
+                    if (!connection_ || !snapshot_.adapter || snapshot_.adapter_path.empty()) {
+                        complete(-1, "Bluetooth adapter unavailable.");
+                        return;
+                    }
+                    auto *power = new CommandRequest{"power", enabled ? "1" : "0", std::move(complete)};
+                    power->generation = command_generation_.load();
+                    // Internal reset stages bypass the gate on external commands.
+                    set_property("Powered", g_variant_new_boolean(enabled), power);
+                },
+                [this, request, completed](int code, std::string message) {
+                    resetting_ = false;
+                    cp0::rfkill::shared_executor().end_reset();
+                    *completed = true;
+                    cp0_zmq_logf("bt", "reset complete code=%d message=%s", code, message.c_str());
+                    finish(request, code, message.empty() ? "ok" : message.c_str());
+                });
+        } catch (...) {
+            if (!*completed) {
                 resetting_ = false;
-                cp0_zmq_logf("bt", "reset complete code=%d message=%s", code, message.c_str());
-                finish(request, code, message.empty() ? "ok" : message.c_str());
-            });
+                cp0::rfkill::shared_executor().end_reset();
+                finish(request, -1, "Bluetooth reset failed.");
+            }
+        }
     }
 
     void set_property(const char *property, GVariant *value, CommandRequest *request)
@@ -1257,8 +1274,18 @@ void command(const char *kind, const char *value, cp0_bluez_dbus::Completion com
 
 namespace cp0_bluez_dbus {
 
-void initialize() { worker().start(); }
-void shutdown() { worker().stop(); }
+void initialize()
+{
+    // Construct the independent rfkill executor first so it outlives the BlueZ
+    // worker during static destruction; reset callbacks may still reference it.
+    cp0::rfkill::shared_executor();
+    worker().start();
+}
+void shutdown()
+{
+    worker().stop();
+    cp0::rfkill::shared_executor().stop();
+}
 void subscribe(SnapshotListener listener) { worker().subscribe(std::move(listener)); }
 void set_agent_listener(AgentListener listener) { worker().set_agent_listener(std::move(listener)); }
 void agent_reply(uint64_t id, bool accepted, const std::string &text) { worker().agent_reply(id, accepted, text); }
@@ -1267,6 +1294,22 @@ int list(cp0_bt_device_t *out, int max_devices, bool connected_only) { return wo
 
 void set_power_async(int enabled, Completion completion) { command("power", enabled ? "1" : "0", std::move(completion)); }
 void reset_async(Completion completion) { command("reset", nullptr, std::move(completion)); }
+void rfkill_status_async(Completion completion)
+{
+    cp0::rfkill::shared_executor().status(
+        [completion = std::move(completion)](int code, const std::string &data) {
+            if (completion)
+                completion(code, data);
+        });
+}
+void rfkill_unblock_async(Completion completion)
+{
+    cp0::rfkill::shared_executor().unblock(
+        [completion = std::move(completion)](int code, const std::string &data) {
+            if (completion)
+                completion(code, data);
+        });
+}
 void set_alias_async(const char *alias, Completion completion) { command("alias", alias, std::move(completion)); }
 void set_discoverable_async(int enabled, Completion completion) { command("discoverable", enabled ? "1" : "0", std::move(completion)); }
 void start_discovery_async(Completion completion) { command("start", nullptr, std::move(completion)); }
@@ -1286,5 +1329,17 @@ int pair(const char *address) { pair_async(address, {}); return 0; }
 int connect(const char *address) { connect_async(address, {}); return 0; }
 int disconnect(const char *address) { disconnect_async(address, {}); return 0; }
 int remove(const char *address) { remove_async(address, {}); return 0; }
+
+#ifdef CP0_BLUETOOTH_TEST_HOOKS
+void set_rfkill_environment_for_test(const RfkillTestConfig &config)
+{
+    cp0::rfkill::Config runtime;
+    runtime.sysfs_root = config.sysfs_root;
+    runtime.command = config.command;
+    runtime.device_node = config.device_node;
+    runtime.timeout_ms = config.timeout_ms;
+    cp0::rfkill::shared_executor().configure(runtime);
+}
+#endif
 
 } // namespace cp0_bluez_dbus
