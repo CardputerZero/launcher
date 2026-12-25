@@ -109,10 +109,10 @@ void request_rfkill_status(const std::shared_ptr<RestoreAsyncState> &async, uint
         async->rfkill_in_flight = true;
         async->rfkill_ready     = false;
     }
-    const std::weak_ptr<RestoreAsyncState> weak = async;
+    const std::weak_ptr<RestoreAsyncState> weak_state = async;
     try {
-        cp0_signal_bt_api({"BtRfkillStatus"}, [weak, generation](int code, std::string data) {
-            auto state = weak.lock();
+        cp0_signal_bt_api({"BtRfkillStatus"}, [weak_state, generation](int code, std::string data) {
+            auto state = weak_state.lock();
             if (!state) return;
             std::lock_guard<std::mutex> lock(state->mutex);
             state->rfkill_in_flight = false;
@@ -135,10 +135,10 @@ void request_rfkill_unblock(const std::shared_ptr<RestoreAsyncState> &async, uin
         async->unblock_in_flight    = true;
         async->unblock_result_ready = false;
     }
-    const std::weak_ptr<RestoreAsyncState> weak = async;
+    const std::weak_ptr<RestoreAsyncState> weak_state = async;
     try {
-        cp0_signal_bt_api({"BtRfkillUnblock"}, [weak, generation](int code, std::string data) {
-            auto state = weak.lock();
+        cp0_signal_bt_api({"BtRfkillUnblock"}, [weak_state, generation](int code, std::string data) {
+            auto state = weak_state.lock();
             if (!state) return;
             std::lock_guard<std::mutex> lock(state->mutex);
             state->unblock_in_flight = false;
