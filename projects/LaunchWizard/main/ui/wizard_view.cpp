@@ -13,6 +13,7 @@
 #include "lvgl/lvgl.h"
 #include "manual_datetime_validation.h"
 #include "wizard_model.h"
+#include "wizard_platform.h"
 #include "wizard_input_context.hpp"
 #include "wizard_fonts.h"
 #include "wizard_key_sound.h"
@@ -104,6 +105,11 @@ UiRuntime ui;
 launch_wizard::WizardFonts fonts;
 
 const Timezone &current_timezone() { return g.current_timezone(); }
+const char *platform_brand() { return launch_wizard::platform_profile().brand; }
+const char *platform_default_hostname()
+{
+    return launch_wizard::platform_profile().default_hostname;
+}
 
 const lv_font_t *font_xs() { return fonts.xs(); }
 const lv_font_t *font_sm() { return fonts.sm(); }
@@ -156,7 +162,7 @@ lv_obj_t *add_rect(lv_obj_t *parent, int x, int y, int w, int h, uint32_t bg,
     return box;
 }
 
-// SETUP mode tag + CardputerZero brand + top divider + progress bar.
+// SETUP mode tag + product brand + top divider + progress bar.
 void add_chrome(uint32_t accent, int progress_fill, bool show_progress = true)
 {
     lv_obj_t *p = ui.screen_obj;
@@ -167,7 +173,7 @@ void add_chrome(uint32_t accent, int progress_fill, bool show_progress = true)
     lv_obj_t *setup_label = add_label(tag, "SETUP", font_xs(), 0xffffff, 0, 0);
     lv_obj_align(setup_label, LV_ALIGN_CENTER, 0, 0);
 
-    add_label(p, "CardputerZero", font_sm(), kColorBrand, 120, 7);
+    add_label(p, platform_brand(), font_sm(), kColorBrand, 120, 7);
     add_rect(p, 8, 33, 304, 1, kColorDivider, 0, 0, 0);
 
     if (show_progress) {
@@ -265,7 +271,9 @@ void render_welcome()
 {
     add_chrome(kAccentWelcome, 8);
     add_label(ui.screen_obj, "First Setup", font_xl(), 0xffffff, 34, 50);
-    add_label(ui.screen_obj, "Set up CardputerZero in a few steps.", font_sm(),
+    const std::string subtitle =
+        std::string("Set up ") + platform_brand() + " in a few steps.";
+    add_label(ui.screen_obj, subtitle.c_str(), font_sm(),
               kColorMuted, 36, 100);
     add_key_hint(132, "OK", 156, "START", kAccentWelcome);
 }
@@ -324,7 +332,9 @@ void render_hostname()
     add_label(ui.screen_obj, "HOSTNAME", font_sm(), kAccentHostname, 36, 47);
     add_text_field(ui.screen_obj, 36, 66, 248, 31, g.hostname, true,
                    kAccentHostname, false, font_lg());
-    add_label(ui.screen_obj, "Default: CardputerZero", font_sm(), kColorMuted, 38, 104);
+    const std::string default_hostname =
+        std::string("Default: ") + platform_default_hostname();
+    add_label(ui.screen_obj, default_hostname.c_str(), font_sm(), kColorMuted, 38, 104);
 
     add_key_hint(14, "ESC", 38, "BACK", kAccentHostname);
     add_key_hint(132, "OK", 156, "CONFIRM", kAccentHostname);
@@ -336,7 +346,7 @@ void render_account()
 
     add_label(ui.screen_obj, "USERNAME", font_xs(), kAccentAccount, 37, 51);
     add_text_field(ui.screen_obj, 36, 67, 92, 24, g.username,
-                   g.account_focus == 0, kAccentAccount);
+                   !g.username_locked && g.account_focus == 0, kAccentAccount);
 
     add_label(ui.screen_obj, "PASSWORD", font_xs(), kAccentAccount, 143, 51);
     add_text_field(ui.screen_obj, 142, 67, 142, 24, g.password,
@@ -760,6 +770,8 @@ std::string *active_text_field()
     case Screen::Hostname:
         return &g.hostname;
     case Screen::Account:
+        if (g.username_locked && g.account_focus == 0)
+            return nullptr;
         return g.account_focus == 0 ? &g.username
              : g.account_focus == 1 ? &g.password
                                     : &g.confirm;
@@ -1020,6 +1032,20 @@ void handle_back()
     }
 }
 
+void move_account_focus(int delta)
+{
+    // CardputerQ fixes the account name, so keyboard focus cycles only
+    // between PASSWORD and CONFIRM PASSWORD and never enters USERNAME.
+    const int first = g.username_locked ? 1 : 0;
+    const int count = g.username_locked ? 2 : 3;
+    int focus = g.account_focus;
+    if (focus < first || focus > 2)
+        focus = first;
+    g.account_focus = first + ((focus - first + delta + count) % count);
+    g.form_error.clear();
+    render();
+}
+
 void move_focus(int delta)
 {
     switch (g.screen) {
@@ -1039,9 +1065,7 @@ void move_focus(int delta)
         break;
     }
     case Screen::Account:
-        g.account_focus = (g.account_focus + delta + 3) % 3;
-        g.form_error.clear();
-        render();
+        move_account_focus(delta);
         break;
     case Screen::Network:
         g.network_focus = (g.network_focus + delta + 3) % 3;
@@ -1100,7 +1124,16 @@ void confirm_manual_time()
 bool validate_account_fields()
 {
     std::string error;
-    if (!launch_wizard::validate_username(g.username, error)) {
+    if (g.username_locked &&
+        g.username != launch_wizard::platform_profile().default_username) {
+        g.form_error = std::string(platform_brand()) +
+                       " account name is fixed to " +
+                       launch_wizard::platform_profile().default_username;
+        g.account_focus = 1;
+        render();
+        return false;
+    }
+    if (!g.username_locked && !launch_wizard::validate_username(g.username, error)) {
         g.form_error = error;
         g.account_focus = 0;
         render();
@@ -1144,7 +1177,7 @@ void handle_enter()
     case Screen::Hostname: {
         std::string error;
         if (g.hostname.empty())
-            g.hostname = "CardputerZero";
+            g.hostname = platform_default_hostname();
         if (!launch_wizard::validate_hostname(g.hostname, error)) {
             ui.input_cue = WizardSoundCue::Error;
             return;
@@ -1155,7 +1188,8 @@ void handle_enter()
     }
     case Screen::Account:
         if (g.account_focus < 2) {
-            ++g.account_focus;
+            g.account_focus =
+                (g.username_locked && g.account_focus < 1) ? 1 : g.account_focus + 1;
             g.form_error.clear();
             render();
             return;
@@ -1262,9 +1296,7 @@ void handle_tab()
 {
     switch (g.screen) {
     case Screen::Account:
-        g.account_focus = (g.account_focus + 1) % 3;
-        g.form_error.clear();
-        render();
+        move_account_focus(1);
         break;
     case Screen::Network:
         g.network_focus = (g.network_focus + 1) % 3;
@@ -1619,6 +1651,16 @@ int launch_wizard_finish_configured_system(void)
     return launch_wizard::WizardService::finish_configured_system();
 }
 
+bool launch_wizard_applaunch_is_active(void)
+{
+    return launch_wizard::WizardService::applaunch_is_active();
+}
+
+std::string launch_wizard_stop_applaunch_for_oobe(void)
+{
+    return launch_wizard::WizardService::stop_applaunch_for_oobe();
+}
+
 void launch_wizard_run_keyboard_guide(void)
 {
     launch_wizard::WizardService::run_keyboard_guide();
@@ -1631,6 +1673,7 @@ void launch_wizard_register_event(void)
 
 bool launch_wizard_ui_setup(void)
 {
+    launch_wizard::apply_platform_defaults(g);
     cp0_keyboard_set_lvgl_keypad_intercept(0);
     ui.key_sound.start();
     fonts.init();

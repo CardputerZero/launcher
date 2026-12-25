@@ -7,6 +7,8 @@
 #ifndef LAUNCH_WIZARD_APPLICATION_H
 #define LAUNCH_WIZARD_APPLICATION_H
 
+#include <string>
+
 int lvgl_main(void);
 void launch_wizard_register_event(void);
 bool launch_wizard_ui_setup(void);
@@ -18,6 +20,8 @@ void launch_wizard_ui_teardown(void);
 // configured (e.g. CardputerZero Lite flashed with Raspberry Pi Imager).
 bool launch_wizard_should_run(void);
 int launch_wizard_finish_configured_system(void);
+bool launch_wizard_applaunch_is_active(void);
+std::string launch_wizard_stop_applaunch_for_oobe(void);
 
 // Shows the keyboard tutorial before the OOBE decision when pi-gen's one-shot
 // marker is present.

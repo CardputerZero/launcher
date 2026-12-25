@@ -117,8 +117,9 @@ launcher/
 
 ```bash
 sudo apt update
-sudo apt install python3 python3-pip build-essential pkg-config libffi-dev libsdl2-dev libfreetype6-dev
+sudo apt install python3 python3-pip build-essential pkg-config libffi-dev libsdl2-dev libfreetype6-dev libglib2.0-dev
 sudo apt install libcurl4-openssl-dev
+# libglib2.0-dev 提供 gio-2.0，运行 ext_components/cp0_lvgl 的 Bluetooth/rfkill 测试需要
 
 pip3 install parse scons requests tqdm
 pip3 install setuptools-rust paramiko scp

@@ -50,7 +50,20 @@ public:
     // exit; false when the caller should continue with the normal APPLaunch
     // handoff (already expanded, already attempted, or expansion failed).
     static bool expand_rootfs_for_skipped_boot();
+    // Skip-path handoff to APPLaunch. Returns 0 on success, 2 when APPLaunch is
+    // active (desktop/handoff failed with APPLaunch already running), and 3 for
+    // any other configured-skip failure. Callers must exit without drawing the
+    // full OOBE for 2/3; LaunchWizard.service remains enabled for the next boot
+    // to retry. The return value never selects the full wizard fallback.
     static int finish_configured_system();
+    // Queries UID 1000's user-mode APPLaunch.service. Dry-run/test builds use
+    // the LAUNCH_WIZARD_DRY_RUN_APPLAUNCH_ACTIVE hook and never touch systemd.
+    static bool applaunch_is_active();
+    // Full-OOBE pre-draw guard: best-effort stop and verify inactive of UID
+    // 1000 user-mode APPLaunch.service so the keyboard guide and wizard never
+    // draw over the running launcher. Returns empty on success/inactive, or a
+    // diagnostic when APPLaunch remains active after bounded retries.
+    static std::string stop_applaunch_for_oobe();
     // Consumes pi-gen's one-shot marker and runs the keyboard tutorial before
     // the OOBE decision. Returns once the guide exits or fails to start.
     static void run_keyboard_guide();

@@ -5,11 +5,15 @@
  */
 
 #include "application.h"
+#include "first_boot_entry.h"
 #include "wizard_key_sound.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <thread>
 
 int main(int argc, char *argv[])
 {
@@ -43,22 +47,23 @@ int main(int argc, char *argv[])
     if (force)
         printf("LaunchWizard: test mode, bypassing first-boot detection\n");
 
-    // Consume and show the keyboard tutorial first when pi-gen's one-shot
-    // marker is present, whether the OOBE itself is shown or skipped.
-    if (!force)
-        launch_wizard_run_keyboard_guide();
-
-    if (!force && !launch_wizard_should_run()) {
-        printf("LaunchWizard: first-boot desktop is not active\n");
-        // On a factory card this expands the root filesystem and reboots; on an
-        // already-expanded card it hands off to APPLaunch.
-        const int handoff_result = launch_wizard_finish_configured_system();
-        if (handoff_result == 0) return 0;
-
-        fprintf(stderr,
-                "LaunchWizard: APPLaunch handoff failed; keeping the wizard visible\n");
-        return lvgl_main();
-    }
-
-    return lvgl_main();
+    launch_wizard::FirstBootEntryOps ops;
+    ops.run_keyboard_guide = [] { launch_wizard_run_keyboard_guide(); };
+    ops.should_run_wizard = [] { return launch_wizard_should_run(); };
+    ops.finish_configured_system = [] {
+        return launch_wizard_finish_configured_system();
+    };
+    ops.applaunch_is_active = [] { return launch_wizard_applaunch_is_active(); };
+    ops.stop_applaunch_for_oobe = [] {
+        return launch_wizard_stop_applaunch_for_oobe();
+    };
+    ops.run_wizard = [] { return lvgl_main(); };
+    ops.log = [](const std::string &message) {
+        fprintf(stderr, "LaunchWizard: %s\n", message.c_str());
+    };
+    ops.sleep_before_retry = [] {
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(launch_wizard::kConfiguredSkipRetryDelayMs));
+    };
+    return launch_wizard::run_first_boot_entry(force, ops);
 }

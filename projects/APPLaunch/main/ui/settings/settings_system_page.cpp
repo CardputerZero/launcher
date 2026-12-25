@@ -11,6 +11,8 @@
 #include "hal_lvgl_bsp.h"
 #include "input_keys.h"
 #include "keyboard_input.h"
+#include "launcher_platform.hpp"
+#include "sample_log.h"
 #include "settings_about_info_model.hpp"
 #include "settings_software_model.hpp"
 #include "settings_http_worker.hpp"
@@ -1000,6 +1002,8 @@ enum class SoftwareDialogOption
 struct LvSettingUpdatePage3::State
 {
     settings_system::UpdateAction action = settings_system::UpdateAction::UpdateLauncher;
+    settings_system::UpdateEntryAccess update_access =
+        settings_system::UpdateEntryAccess::Available;
     uint64_t generation = 1;
     bool request_pending = false;
     bool poll_pending = false;
@@ -1374,7 +1378,9 @@ void render_update_page(LvSettingUpdatePage3 *page)
 
     std::string summary = "APPLaunch " + std::string(launcher_version());
     uint32_t summary_color = 0xECECEC;
-    if (state->check.launcher_available) {
+    const auto update_access = state->update_access;
+    if (settings_system::update_entry_allows_launcher_update(update_access) &&
+        state->check.launcher_available) {
         const std::string installed = state->check.launcher_installed.empty()
             ? std::string(launcher_version()) : state->check.launcher_installed;
         summary = "APPLaunch " + installed + " -> " + state->check.launcher_version;
@@ -1384,7 +1390,7 @@ void render_update_page(LvSettingUpdatePage3 *page)
     set_label_color(state->summary, summary_color);
 
     if (state->hint) {
-        const char *hint = "ENTER: check   ESC: back";
+        const char *hint = settings_system::update_entry_hint(update_access);
         if (state->dialog_open)
             hint = "";
         else if (state->request_pending || state->update_pending)
@@ -2141,6 +2147,11 @@ void start_software_check(LvSettingUpdatePage3 *page)
 {
     if (!page || !page->state_) return;
     auto *state = page->state_.get();
+    if (!settings_system::update_entry_allows_check(state->update_access)) {
+        state->status = settings_system::update_entry_status(state->update_access);
+        render_update_page(page);
+        return;
+    }
     if (state->request_pending || state->update_pending || state->leaving) return;
 
     close_dialog(page);
@@ -2248,6 +2259,11 @@ void start_launcher_update(LvSettingUpdatePage3 *page)
 {
     if (!page || !page->state_) return;
     auto *state = page->state_.get();
+    if (!settings_system::update_entry_allows_launcher_update(state->update_access)) {
+        state->status = settings_system::update_entry_status(state->update_access);
+        render_update_page(page);
+        return;
+    }
     if (state->request_pending || state->update_pending || state->leaving) return;
 
     page->advance_async_generation();
@@ -2316,6 +2332,11 @@ void start_apps_update(LvSettingUpdatePage3 *page)
 {
     if (!page || !page->state_) return;
     auto *state = page->state_.get();
+    if (!settings_system::update_entry_allows_app_update(state->update_access)) {
+        state->status = settings_system::update_entry_status(state->update_access);
+        render_update_page(page);
+        return;
+    }
     if (state->request_pending || state->update_pending || state->leaving) return;
 
     close_dialog(page);
@@ -2565,6 +2586,20 @@ void update_key_event(LvSettingUpdatePage3 *page, lv_event_t *event)
     auto *state = page->state_.get();
     if (!state) return;
 
+    if (!settings_system::update_entry_allows_check(state->update_access)) {
+        if (key == LV_KEY_ESC || key == LV_KEY_LEFT) {
+            cancel_update(page, true);
+        } else if (key == LV_KEY_UP) {
+            scroll_body_by(page, LvSettingUpdatePage3::metric(
+                                       LvSettingUpdatePage3::LayoutMetric::ScrollStep));
+        } else if (key == LV_KEY_DOWN) {
+            scroll_body_by(page, -LvSettingUpdatePage3::metric(
+                                        LvSettingUpdatePage3::LayoutMetric::ScrollStep));
+        }
+        lv_event_stop_processing(event);
+        return;
+    }
+
     if (state->dialog_open) {
         if (state->progress_bar || state->apps_updating || state->launcher_update) {
             if (key == LV_KEY_ESC) cancel_update(page, false);
@@ -2604,6 +2639,15 @@ LvSettingUpdatePage3::LvSettingUpdatePage3(lv_obj_t *parent,
     : state_(std::make_unique<State>())
 {
     state_->action = action;
+    const launcher_platform::ProductPlatformInspection platform =
+        launcher_platform::inspect_product_platform();
+    state_->update_access = settings_system::update_entry_access_for_platform(
+        platform.policy == launcher_platform::ProductPlatformPolicy::CardputerQ,
+        launcher_platform::product_platform_is_fail_closed(platform.policy));
+    std::string platform_log;
+    if (launcher_platform::product_platform_log_issue_once(platform, &platform_log)) {
+        SLOGW("[PLATFORM] %s", platform_log.c_str());
+    }
     if (page_node.node &&
         (page_node->label == "System update" || page_node->label == "Check system"))
         state_->action = settings_system::UpdateAction::CheckSystem;
@@ -2658,6 +2702,10 @@ void LvSettingUpdatePage3::create_ui(lv_obj_t *parent)
 {
     if (!parent || !state_) return;
     using LayoutMetric = LvSettingUpdatePage3::LayoutMetric;
+    const bool updates_locked =
+        !settings_system::update_entry_allows_check(state_->update_access);
+    if (updates_locked)
+        state_->status = settings_system::update_entry_status(state_->update_access);
     ComponensObj = lv_obj_create(parent);
     if (!ComponensObj) return;
     configure_page(ComponensObj,
@@ -2738,40 +2786,48 @@ void LvSettingUpdatePage3::create_ui(lv_obj_t *parent)
             lv_obj_remove_flag(separator, LV_OBJ_FLAG_SCROLLABLE);
         }
 
-        add_text("Installed software", settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD),
-                 0x58A6FF, false);
+        if (updates_locked) {
+            add_text("Software updates",
+                     settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD),
+                     0x58A6FF, false);
+            add_text(settings_system::update_entry_body(state_->update_access),
+                     settings_fonts::sans(12), 0xF2F2F2, true);
+        } else {
+            add_text("Installed software", settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD),
+                     0x58A6FF, false);
 
-        const std::vector<settings_software::InstalledApp> apps =
-            settings_software::read_installed_apps();
-        for (const settings_software::InstalledApp &app : apps) {
-            State::AppRow row;
-            row.package = app.package;
-            row.short_name = app.short_name;
-            row.version = app.version;
-            row.installed = app.installed;
-            row.name = lv_label_create(state_->scroll_body);
-            if (row.name) {
-                lv_obj_set_width(row.name, LvSettingUpdatePage3::metric(LayoutMetric::TextW));
-                lv_label_set_long_mode(row.name, LV_LABEL_LONG_SCROLL_CIRCULAR);
-                lv_label_set_text(row.name, (app.short_name + " " + app.version).c_str());
-                lv_obj_set_style_text_font(
-                    row.name, settings_fonts::sans(13, LV_FREETYPE_FONT_STYLE_BOLD),
-                    LV_PART_MAIN);
-                lv_obj_set_style_text_color(row.name, lv_color_hex(0xF2F2F2), LV_PART_MAIN);
-                lv_obj_set_style_pad_top(row.name, 3, LV_PART_MAIN);
+            const std::vector<settings_software::InstalledApp> apps =
+                settings_software::read_installed_apps();
+            for (const settings_software::InstalledApp &app : apps) {
+                State::AppRow row;
+                row.package = app.package;
+                row.short_name = app.short_name;
+                row.version = app.version;
+                row.installed = app.installed;
+                row.name = lv_label_create(state_->scroll_body);
+                if (row.name) {
+                    lv_obj_set_width(row.name, LvSettingUpdatePage3::metric(LayoutMetric::TextW));
+                    lv_label_set_long_mode(row.name, LV_LABEL_LONG_SCROLL_CIRCULAR);
+                    lv_label_set_text(row.name, (app.short_name + " " + app.version).c_str());
+                    lv_obj_set_style_text_font(
+                        row.name, settings_fonts::sans(13, LV_FREETYPE_FONT_STYLE_BOLD),
+                        LV_PART_MAIN);
+                    lv_obj_set_style_text_color(row.name, lv_color_hex(0xF2F2F2), LV_PART_MAIN);
+                    lv_obj_set_style_pad_top(row.name, 3, LV_PART_MAIN);
+                }
+                row.description = lv_label_create(state_->scroll_body);
+                if (row.description) {
+                    lv_obj_set_width(row.description,
+                                     LvSettingUpdatePage3::metric(LayoutMetric::TextW));
+                    lv_label_set_long_mode(row.description, LV_LABEL_LONG_WRAP);
+                    lv_label_set_text(row.description, app.description.c_str());
+                    lv_obj_set_style_text_font(row.description, settings_fonts::sans(12),
+                                               LV_PART_MAIN);
+                    lv_obj_set_style_text_color(row.description, lv_color_hex(0xAAAAAA),
+                                                LV_PART_MAIN);
+                }
+                state_->app_rows.push_back(std::move(row));
             }
-            row.description = lv_label_create(state_->scroll_body);
-            if (row.description) {
-                lv_obj_set_width(row.description,
-                                 LvSettingUpdatePage3::metric(LayoutMetric::TextW));
-                lv_label_set_long_mode(row.description, LV_LABEL_LONG_WRAP);
-                lv_label_set_text(row.description, app.description.c_str());
-                lv_obj_set_style_text_font(row.description, settings_fonts::sans(12),
-                                           LV_PART_MAIN);
-                lv_obj_set_style_text_color(row.description, lv_color_hex(0xAAAAAA),
-                                            LV_PART_MAIN);
-            }
-            state_->app_rows.push_back(std::move(row));
         }
         lv_obj_update_layout(state_->scroll_body);
     }

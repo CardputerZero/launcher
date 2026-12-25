@@ -14,6 +14,7 @@ $cc -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
     "$root/tests/bluetooth_backend_smoke.cpp" \
     "$root/src/cp0/cp0_bluez_dbus_client.cpp" \
     "$root/src/cp0/cp0_bluetooth_error_policy.cpp" \
+    "$root/src/cp0/cp0_rfkill.cpp" \
     "$root/src/cp0/cp0_lvgl_log.cpp" \
     $pkg_flags -o "$out"
 printf '%s\n' "$out"

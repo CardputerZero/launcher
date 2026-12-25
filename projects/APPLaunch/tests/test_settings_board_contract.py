@@ -91,9 +91,27 @@ def test_board_page_renders_from_kv_only():
     assert 'Content content{"Board"' in factory
     assert "launcher_board_info::cached_compatible_lines()" in factory
     assert '"Board information unavailable."' in factory
+    assert "content.lines.push_back(launcher_board_info::board_name());" in factory
+    assert factory.index("cached_compatible_lines()") < factory.index(
+        "board_name()"
+    )
+    assert factory.index('"Board information unavailable."') < factory.index(
+        "board_name()"
+    )
     assert "kCompatiblePath" not in factory
     assert "ifstream" not in factory
     assert "cache_compatible" not in factory
+
+
+def test_board_name_maps_board_type():
+    assert "std::string board_name();" in HEADER
+    body = normalized(function_body(MODEL, "std::string board_name()"))
+    assert "switch (board_type())" in body
+    assert "case BoardType::CardputerZero:" in body
+    assert 'return "CardputerZero";' in body
+    assert "case BoardType::CardputerQ:" in body
+    assert 'return "Cardputer.Q";' in body
+    assert 'return "PowerM5stack";' in body
 
 
 def test_board_is_second_system_entry_after_software():
@@ -108,5 +126,6 @@ if __name__ == "__main__":
     test_board_model_path_key_and_kv_helpers()
     test_startup_caches_board_compatible_before_ui_creation()
     test_board_page_renders_from_kv_only()
+    test_board_name_maps_board_type()
     test_board_is_second_system_entry_after_software()
     print("settings board contract tests passed")

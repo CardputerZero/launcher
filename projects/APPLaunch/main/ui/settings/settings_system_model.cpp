@@ -333,6 +333,7 @@ std::string update_job_label(UpdateAction action,
             return "Update verification failed";
         if (stage == "rollback-unavailable") return "Update blocked: no rollback";
         if (stage == "apt-update") return "System check failed";
+        if (stage == "platform-unsupported") return "Updates unavailable on this device";
     }
     return "Launcher update failed";
 }
@@ -380,6 +381,68 @@ std::string backend_error_label(int result_code, const std::string &payload)
 std::string password_unsupported_label()
 {
     return "Password changes are not supported";
+}
+
+UpdateEntryAccess update_entry_access(bool cardputerq)
+{
+    return cardputerq ? UpdateEntryAccess::WholeImageUpgradeOnly
+                      : UpdateEntryAccess::Available;
+}
+
+UpdateEntryAccess update_entry_access_for_platform(bool cardputerq, bool fail_closed)
+{
+    if (fail_closed) return UpdateEntryAccess::PlatformIdentityInvalid;
+    return update_entry_access(cardputerq);
+}
+
+bool update_entry_allows_check(UpdateEntryAccess access)
+{
+    return access == UpdateEntryAccess::Available;
+}
+
+bool update_entry_allows_launcher_update(UpdateEntryAccess access)
+{
+    return access == UpdateEntryAccess::Available;
+}
+
+bool update_entry_allows_app_update(UpdateEntryAccess access)
+{
+    return access == UpdateEntryAccess::Available;
+}
+
+const char *update_entry_status(UpdateEntryAccess access)
+{
+    switch (access) {
+    case UpdateEntryAccess::WholeImageUpgradeOnly:
+        return "Updates unavailable; use a full system image upgrade";
+    case UpdateEntryAccess::PlatformIdentityInvalid:
+        return "Platform identity invalid; updates locked";
+    case UpdateEntryAccess::Available:
+        break;
+    }
+    return "Press ENTER to check for updates";
+}
+
+const char *update_entry_hint(UpdateEntryAccess access)
+{
+    return access == UpdateEntryAccess::Available
+        ? "ENTER: check   ESC: back"
+        : "ESC: back";
+}
+
+const char *update_entry_body(UpdateEntryAccess access)
+{
+    switch (access) {
+    case UpdateEntryAccess::WholeImageUpgradeOnly:
+        return "In-app updates are unavailable on this device.\n"
+               "Use a full system image upgrade to update APPLaunch.";
+    case UpdateEntryAccess::PlatformIdentityInvalid:
+        return "The platform marker is invalid or conflicts with the image "
+               "buildinfo.\nIn-app updates are refused; use a full system image upgrade.";
+    case UpdateEntryAccess::Available:
+        break;
+    }
+    return "";
 }
 
 } // namespace settings_system

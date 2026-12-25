@@ -86,4 +86,50 @@ int main()
     assert(!legacy_stage.terminal);
     assert(legacy_stage.stage == "recovering");
     assert(legacy_stage.progress == static_cast<int>(UpdateStatusInfo::Progress::Unknown));
+
+    // CardputerQ Phase 1 update lock: the Software page keeps the Zero
+    // behavior by default, while CardputerQ only allows whole-image upgrades.
+    assert(update_entry_access(false) == UpdateEntryAccess::Available);
+    assert(update_entry_access(true) == UpdateEntryAccess::WholeImageUpgradeOnly);
+    assert(update_entry_access_for_platform(false, false) == UpdateEntryAccess::Available);
+    assert(update_entry_access_for_platform(true, false) ==
+           UpdateEntryAccess::WholeImageUpgradeOnly);
+    assert(update_entry_access_for_platform(false, true) ==
+           UpdateEntryAccess::PlatformIdentityInvalid);
+    assert(update_entry_access_for_platform(true, true) ==
+           UpdateEntryAccess::PlatformIdentityInvalid);
+    assert(update_entry_allows_check(UpdateEntryAccess::Available));
+    assert(update_entry_allows_launcher_update(UpdateEntryAccess::Available));
+    assert(update_entry_allows_app_update(UpdateEntryAccess::Available));
+    assert(!update_entry_allows_check(UpdateEntryAccess::WholeImageUpgradeOnly));
+    assert(!update_entry_allows_launcher_update(
+        UpdateEntryAccess::WholeImageUpgradeOnly));
+    assert(!update_entry_allows_app_update(UpdateEntryAccess::WholeImageUpgradeOnly));
+    assert(!update_entry_allows_check(UpdateEntryAccess::PlatformIdentityInvalid));
+    assert(!update_entry_allows_launcher_update(
+        UpdateEntryAccess::PlatformIdentityInvalid));
+    assert(!update_entry_allows_app_update(
+        UpdateEntryAccess::PlatformIdentityInvalid));
+    assert(std::string(update_entry_status(UpdateEntryAccess::Available)) ==
+           "Press ENTER to check for updates");
+    assert(std::string(update_entry_hint(UpdateEntryAccess::Available)) ==
+           "ENTER: check   ESC: back");
+    assert(std::string(update_entry_body(UpdateEntryAccess::Available)).empty());
+    assert(std::string(update_entry_status(UpdateEntryAccess::WholeImageUpgradeOnly))
+               .find("full system image") != std::string::npos);
+    assert(std::string(update_entry_hint(UpdateEntryAccess::WholeImageUpgradeOnly)) ==
+           "ESC: back");
+    assert(std::string(update_entry_body(UpdateEntryAccess::WholeImageUpgradeOnly))
+               .find("full system image") != std::string::npos);
+    assert(std::string(update_entry_status(UpdateEntryAccess::PlatformIdentityInvalid))
+               .find("invalid") != std::string::npos);
+    assert(std::string(update_entry_hint(UpdateEntryAccess::PlatformIdentityInvalid)) ==
+           "ESC: back");
+    assert(std::string(update_entry_body(UpdateEntryAccess::PlatformIdentityInvalid))
+               .find("invalid or conflicts") != std::string::npos);
+    assert(std::string(update_entry_body(UpdateEntryAccess::PlatformIdentityInvalid))
+               .find("full system image") != std::string::npos);
+    assert(update_job_label(UpdateAction::UpdateLauncher, 1,
+                            "failed:platform-unsupported:1") ==
+           "Updates unavailable on this device");
 }

@@ -15,6 +15,17 @@ int main()
     assert(cp0::bluetooth::parse_request({"BtReset"}, request));
     assert(request.command == cp0::bluetooth::Command::Reset);
     assert(!cp0::bluetooth::parse_request({"BtReset", "1"}, request));
+    assert(cp0::bluetooth::parse_request({"BtRfkillStatus"}, request));
+    assert(request.command == cp0::bluetooth::Command::RfkillStatus);
+    assert(!cp0::bluetooth::parse_request({"BtRfkillStatus", "1"}, request));
+    assert(!cp0::bluetooth::parse_request({"BtRfkillStatus", "bluetooth"}, request));
+    assert(cp0::bluetooth::parse_request({"BtRfkillUnblock"}, request));
+    assert(request.command == cp0::bluetooth::Command::RfkillUnblock);
+    assert(!cp0::bluetooth::parse_request({"BtRfkillUnblock", "bluetooth"}, request));
+    assert(!cp0::bluetooth::parse_request({"BtRfkillUnblock", "1"}, request));
+    assert(!cp0::bluetooth::parse_request({"BtRfkillUnblock", ""}, request));
+    assert(!cp0::bluetooth::parse_request({"BtRfkillUnblock", "wlan"}, request));
+    assert(!cp0::bluetooth::parse_request({"BtRfkillUnblock", "bluetooth", "extra"}, request));
     assert(cp0::bluetooth::parse_request({"BtStatus"}, request));
     assert(!cp0::bluetooth::parse_request({"BtStatus", "junk"}, request));
     assert(cp0::bluetooth::parse_request({"BtPower", "0"}, request));

@@ -148,6 +148,7 @@ struct WizardModel {
     std::string username = "pi";
     std::string password = "pi";
     std::string confirm = "pi";
+    bool username_locked = false;
     int account_focus = 0;
     bool account_password_visible = false;
     bool account_warning_visible = false;
@@ -211,6 +212,10 @@ bool validate_username(const std::string &name, std::string &error);
 bool validate_password(const std::string &password, std::string &error);
 bool validate_hostname(const std::string &name, std::string &error);
 bool validate_wifi_ssid(const std::string &ssid, std::string &error);
+// Applies the detected device platform's brand/hostname/account defaults.
+// CardputerZero keeps the historical CardputerZero/pi/pi defaults; CardputerQ
+// uses CardputerQ/arduino/arduino, locks the username and starts on PASSWORD.
+void apply_platform_defaults(WizardModel &model);
 WifiSecurity classify_wifi_security(const std::string &security);
 bool validate_wifi_credentials(const std::string &ssid,
                                const std::string &security,

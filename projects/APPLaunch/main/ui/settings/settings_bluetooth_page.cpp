@@ -725,6 +725,36 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
 {
         if (status_pending_ || leaving_ || reset_pending_) return;
         status_pending_ = true;
+        // Read rfkill first so the adapter status callback can distinguish a
+        // hardware/software block from a powered-off or not-yet-present adapter.
+        request_rfkill_status();
+    }
+
+
+    void LvSettingBluetoothPage3::request_rfkill_status()
+    {
+        if (rfkill_pending_) return;
+        rfkill_pending_ = true;
+        request_api({"BtRfkillStatus"}, [this](int code, std::string data) {
+            rfkill_pending_ = false;
+            rfkill_sample_ = launcher_bluetooth_rfkill::decode_rfkill_status(code, data);
+            request_adapter_status();
+        }, [this](int, std::string) {
+            rfkill_pending_ = false;
+            status_pending_ = false;
+            if (!leaving_ && !reset_pending_ && !status_known_ && ComponensObj)
+                request_status();
+        });
+    }
+
+
+    void LvSettingBluetoothPage3::request_adapter_status()
+    {
+        if (leaving_ || reset_pending_ || !ComponensObj) {
+            status_pending_ = false;
+            return;
+        }
+        status_pending_ = true;
         request_api(settings_bluetooth_com::status_request(), [this](int code, std::string data) {
             status_pending_ = false;
             const bool decoded = code == 0 && decode_status(data, powered_, adapter_address_);
@@ -745,8 +775,13 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
             // A powered-off adapter still has a stable address. An empty
             // address means the adapter/object manager is not ready yet, so
             // keep the page in a retrying state instead of showing a false
-            // "power is off" warning.
-            if (!powered_ && adapter_address_.empty()) {
+            // "power is off" warning.  Known rfkill blocks are not an
+            // "adapter unavailable" retry loop: they are reported explicitly.
+            const auto rfkill = rfkill_sample_.state;
+            const bool rfkill_blocked = rfkill == launcher_bluetooth_rfkill::RfkillState::Hard ||
+                                        rfkill == launcher_bluetooth_rfkill::RfkillState::Soft ||
+                                        rfkill == launcher_bluetooth_rfkill::RfkillState::Mixed;
+            if (!powered_ && adapter_address_.empty() && !rfkill_blocked) {
                 ++generation_;
                 status_known_ = false;
                 devices_.clear();
@@ -777,6 +812,8 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
                 refresh_devices();
         }, [this](int, std::string) {
             status_pending_ = false;
+            if (!leaving_ && !reset_pending_ && !status_known_ && ComponensObj)
+                request_status();
         });
     }
 
@@ -945,6 +982,10 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
     void LvSettingBluetoothPage3::restart_bluetooth()
     {
         if (leaving_ || reset_pending_) return;
+        // BtReset cancels in-flight rfkill/power work in the worker.  Make the
+        // shared operation generation stale as well so no late callback can
+        // overwrite the post-reset state.
+        launcher_bluetooth_rfkill::invalidate_power_operations();
         reset_pending_ = true;
         reset_generation_ = ++generation_;
         {
@@ -960,6 +1001,7 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
         cancel_action();
         warning_active_ = false;
         status_pending_ = false;
+        rfkill_pending_ = false;
         scan_start_pending_ = false;
         scan_stop_pending_ = false;
         ++scan_stop_request_id_;
@@ -1351,8 +1393,19 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
             ? "Scan"
             : "Paired Devices";
         title += ": ";
+        using launcher_bluetooth_rfkill::RfkillState;
+        const RfkillState rfkill = rfkill_sample_.state;
+        const bool hard_blocked = rfkill == RfkillState::Hard;
+        const bool soft_blocked = rfkill == RfkillState::Soft;
+        const bool mixed_blocked = rfkill == RfkillState::Mixed;
         if (!status_known_)
             title += "Checking...";
+        else if (hard_blocked)
+            title += "Hard-blocked";
+        else if (soft_blocked)
+            title += "Soft-blocked";
+        else if (mixed_blocked)
+            title += "Mixed block";
         else
             title += powered_ ? "On" : "Off";
         if (!adapter_address_.empty()) {
@@ -1394,6 +1447,12 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
                     : error_message_;
             else if (!error_message_.empty())
                 message = error_message_;
+            else if (hard_blocked)
+                message = "Bluetooth is hard-blocked (rfkill).";
+            else if (mixed_blocked)
+                message = "Bluetooth controllers disagree (rfkill mixed).";
+            else if (soft_blocked)
+                message = "Bluetooth is soft-blocked (rfkill). Turn on Power to unblock.";
             else if (!powered_)
                 message = "Bluetooth is off. Enable Power first.";
             else if (devices_.empty())
@@ -1418,6 +1477,8 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
                 !status_pending_ && !scan_start_pending_ && !scan_stop_pending_) {
                 hint = "R:retry  B:reset  ESC:back";
             }
+            if ((hard_blocked || soft_blocked || mixed_blocked) && !action_pending_)
+                hint = "B:reset  ESC:back";
 
             if (mode_ == LvSettingBluetoothListMode::Scan) {
                 create_label(ComponensObj,
@@ -1845,9 +1906,22 @@ LvSettingBluetoothPage3::~LvSettingBluetoothPage3()
         lv_obj_set_style_pad_all(dialog, 0, LV_PART_MAIN);
         lv_obj_clear_flag(dialog, LV_OBJ_FLAG_SCROLLABLE);
 
-        create_label(dialog, "Bluetooth power is off", 12, 10, 250,
+        const char *title = "Bluetooth power is off";
+        const char *message = "Turn on Power before continuing.";
+        if (rfkill_sample_.state == launcher_bluetooth_rfkill::RfkillState::Hard) {
+            title = "Bluetooth is hard-blocked";
+            message = "Blocked by hardware or driver.";
+        } else if (rfkill_sample_.state == launcher_bluetooth_rfkill::RfkillState::Mixed) {
+            title = "Bluetooth rfkill state is mixed";
+            message = "Controllers disagree; unblock disabled.";
+        } else if (rfkill_sample_.state == launcher_bluetooth_rfkill::RfkillState::Soft) {
+            title = "Bluetooth is soft-blocked";
+            message = "Return and turn on Power to unblock.";
+        }
+
+        create_label(dialog, title, 12, 10, 250,
                      0xFFAA00, settings_fonts::sans(14, LV_FREETYPE_FONT_STYLE_BOLD));
-        create_label(dialog, "Turn on Power before continuing.", 12, 36, 250,
+        create_label(dialog, message, 12, 36, 250,
                      0xCCCCCC, settings_fonts::sans(12));
         create_label(dialog, "OK", 246, 68, 28,
                      0x58A6FF, settings_fonts::sans(12));

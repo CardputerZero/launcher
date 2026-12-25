@@ -63,4 +63,10 @@ BoardType board_type();
  * Simulator builds override this in home_base and always show "ZERO". */
 std::string home_title();
 
+/* Product name appended to the Settings -> System -> Board page:
+ *   CardputerZero -> "CardputerZero"
+ *   CardputerQ    -> "Cardputer.Q"
+ *   anything else -> "PowerM5stack" */
+std::string board_name();
+
 } // namespace launcher_board_info

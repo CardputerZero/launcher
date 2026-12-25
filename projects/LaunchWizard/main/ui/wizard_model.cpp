@@ -5,6 +5,7 @@
  */
 
 #include "wizard_model.h"
+#include "wizard_platform.h"
 
 #include <arpa/inet.h>
 #include <cctype>
@@ -190,6 +191,19 @@ std::string validate_ethernet_config(const WizardModel &model)
     if (!valid_ipv4(model.ethernet_gateway)) return "Invalid gateway";
     if (!model.ethernet_dns.empty() && !valid_ipv4(model.ethernet_dns)) return "Invalid DNS";
     return {};
+}
+
+void apply_platform_defaults(WizardModel &model)
+{
+    const WizardPlatform &platform = platform_profile();
+    model.hostname = platform.default_hostname;
+    model.username = platform.default_username;
+    model.password = platform.default_password;
+    model.confirm = platform.default_password;
+    model.username_locked = platform.username_locked;
+    // CardputerQ's account name is fixed, so its account form starts on the
+    // editable PASSWORD field; CardputerZero keeps starting on USERNAME.
+    model.account_focus = platform.username_locked ? 1 : 0;
 }
 
 }  // namespace launch_wizard

@@ -383,6 +383,20 @@ exit 0
 
 注意：卸载会删除 `/var/cache/APPLaunch`，其中若存有运行时缓存或应用商店缓存，会一并清除。
 
+### 7.4 CardputerQ 平台标识、ADB 与更新锁定
+
+共享 `applaunch` 包同时服务 CardputerZero 与 CardputerQ。产品差异由镜像写入的平台标识决定，不通过账号、UID、桌面或设备树推断：
+
+- 平台标识文件为 `/etc/applaunch/platform`，由镜像在安装 deb 前写入，要求普通文件、非符号链接、`root:root`、`0644`，内容精确为单行 `cardputerq`（允许单个尾换行，不允许 CR/NUL）。父目录 `/etc/applaunch` 必须为 root 所有且组/其他不可写。平台判定分为三种策略：
+  - **CardputerZero**：标识缺失且没有可信的 UNO Q buildinfo 来源。保持 Zero 默认行为。
+  - **CardputerQ**：标识有效，或标识缺失但 `/etc/buildinfo` 具有可信的 UNO Q 来源键（`PIPELINE=unoq-image-pipeline`、`PRODUCT=unoq-product` 或 `CPQ_*` 构建键，文件与父目录同样需 root 所有、`0644`）。该分支仅用于受控的旧 Q 镜像回退。buildinfo 行允许 CRLF；值按第一个 `=` 之后的完整内容匹配。
+  - **Invalid / conflict（fail-closed）**：标识为软链、非常规文件、属主/权限不符、父目录不安全、内容错误，或标识与可信 buildinfo 冲突（例如 `PRODUCT=cardputerzero*`、`PIPELINE` 非 `unoq-image-pipeline`）。此时不再静默按 Zero 处理：更新页同样锁定并明确提示 invalid/conflict；蓝牙页打开/启动恢复等自动动作不执行（不自动 unblock，显式开关按 Q 安全策略处理）；`postinst` 跳过 ADB 迁移，updater 直接非零拒绝，tmpfiles 跳过安装时自动应用。原因按固定 token 限频记录一次，例如 `marker-invalid-symlink`、`marker-invalid-owner-or-mode`、`marker-invalid-parent-directory`、`marker-invalid-content`、`buildinfo-conflict`。运行时 `launcher_platform::product_is_cardputerq()` 仍只对可信 Q/Legacy Q 返回真；需要 fail-closed 的调用方应使用 `inspect_product_platform()` 的 `policy`/`reason`（`ProductPlatformPolicy::{CardputerZero,CardputerQ,FailClosed}`）。
+- `postinst` 在 CardputerQ（含旧 Q 的 buildinfo 回退）和 Invalid/conflict 上跳过 `cardputer-adb migrate`，因此不会安装/启用 `cardputer-adb-hotplug.service`，也不会触发 `adbd.service` 重启或改动 `/adb_keys`；CardputerZero 继续执行原有 Pi ADB 迁移。
+- 息屏省电权限的 tmpfiles 规则：CardputerQ 优先执行镜像管理的 `/etc/tmpfiles.d/applaunch-power.conf`（`gpiod` 组）；该覆盖缺失或不可用时回退到包内 `/usr/lib/tmpfiles.d/applaunch-power.conf` 并在 stderr 记录。CardputerZero 继续使用 `/usr/lib/tmpfiles.d/applaunch-power.conf`。Invalid/conflict 时不猜测产品规则，跳过安装时自动应用并记录原因，由 systemd-tmpfiles 启动时按系统优先级处理。
+- **Q 首版更新锁定（Phase 1，不开放 OTA）**：CardputerQ 与 Invalid/conflict 的 Settings → System → Software 均锁定为只读整镜像升级提示，不提供应用内更新入口；进入页面、按 ENTER 或任何内部调用都不会检查更新或启动 `applaunch-updater.service` / `applaunch-apps-updater.service`。Invalid/conflict 页面额外显示平台标识无效/冲突的明确提示。包内 `applaunch-updater.service` 另带 `ConditionPathExists=!/etc/applaunch/platform`，`applaunch-updater` 脚本在任何下载/安装前再次严格校验平台标识（含旧 Q buildinfo 回退与损坏/冲突保护）并以非零退出。Q 镜像负责 mask 该 unit 与 `apt-mark hold applaunch`；共享包不关闭 `applaunch-apps-updater.service`、AppStore timer 或 `applaunch-apt-update.service`/系统 APT 更新。`X-APPLaunch-CardputerQ` 与 OTA 兼容校验属于 Phase 2，本版未实现。CardputerZero 保持原有更新 UI 与 updater 行为。
+
+相关测试：`projects/APPLaunch/tests/test_launcher_platform.cpp`、`test_cardputerq_platform.py`、`test_update_lock_contract.py`、`test_settings_system_update_model.cpp`。
+
 ## 8. systemd 服务文件
 
 默认 `--service-scope user` 时，脚本生成：

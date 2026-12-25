@@ -60,9 +60,22 @@ def test_native_probe_requires_linux_and_sd_sysfs_type():
 
 def test_storage_page_labels_available_capacity_as_available():
     assert '"SD card"' in PAGE
+    assert '"Internal storage"' in PAGE
     assert '"Total: " + SettingsStorageModel::format_bytes' in PAGE
     assert '"Available: " + SettingsStorageModel::format_bytes' in PAGE
     assert '"Free: " + SettingsStorageModel::format_bytes' not in PAGE
+
+
+def test_cardputerq_storage_falls_back_to_internal_storage():
+    assert "SettingsStorageModel::read_internal()" in PAGE
+    assert "launcher_board_info::board_type()" in PAGE
+    assert "BoardType::CardputerQ" in PAGE
+    assert PAGE.index("SettingsStorageModel::read()") < PAGE.index(
+        "SettingsStorageModel::read_internal()"
+    )
+    assert "read_internal_from_mount_table(" in MODEL
+    assert "SettingsMmcDeviceType::Mmc" in MODEL
+    assert "SettingsMmcDeviceType::Sd" in MODEL
 
 
 if __name__ == "__main__":
@@ -70,3 +83,4 @@ if __name__ == "__main__":
     test_storage_macro_is_not_defined_independently_by_sconstruct()
     test_native_probe_requires_linux_and_sd_sysfs_type()
     test_storage_page_labels_available_capacity_as_available()
+    test_cardputerq_storage_falls_back_to_internal_storage()
