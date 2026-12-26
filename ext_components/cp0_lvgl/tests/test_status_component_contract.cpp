@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_status_component_contract.hpp"
 
-#include <cassert>
-
-int main()
+TEST_CASE("status component contract: resources_ready")
 {
     int first = 1;
     int second = 2;
@@ -16,11 +17,11 @@ int main()
     int *partial[] = {&first, nullptr};
     int *single[] = {&first};
 
-    assert(cp0::status::resources_ready<int *>(nullptr, 0));
-    assert(!cp0::status::resources_ready<int *>(nullptr, 1));
-    assert(cp0::status::resources_ready(single, 1));
+    CHECK(cp0::status::resources_ready<int *>(nullptr, 0));
+    CHECK(!cp0::status::resources_ready<int *>(nullptr, 1));
+    CHECK(cp0::status::resources_ready(single, 1));
     single[0] = nullptr;
-    assert(!cp0::status::resources_ready(single, 1));
-    assert(cp0::status::resources_ready(complete, 2));
-    assert(!cp0::status::resources_ready(partial, 2));
+    CHECK(!cp0::status::resources_ready(single, 1));
+    CHECK(cp0::status::resources_ready(complete, 2));
+    CHECK(!cp0::status::resources_ready(partial, 2));
 }

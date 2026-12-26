@@ -4,9 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+// Child shells are forked and their exit status/output are inspected, so keep
+// the default POSIX signal dispositions instead of doctest's handlers.
+#define DOCTEST_CONFIG_NO_POSIX_SIGNALS
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/terminal_shell.hpp"
 
-#include <cassert>
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
@@ -34,16 +39,16 @@ std::string shell_script()
 void write_file(const std::string &path, const std::string &content, mode_t mode)
 {
     const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, mode);
-    assert(fd >= 0);
+    REQUIRE(fd >= 0);
     std::size_t offset = 0;
     while (offset < content.size()) {
         const ssize_t written =
             write(fd, content.data() + offset, content.size() - offset);
-        assert(written > 0);
+        REQUIRE(written > 0);
         offset += static_cast<std::size_t>(written);
     }
-    assert(close(fd) == 0);
-    assert(chmod(path.c_str(), mode) == 0);
+    CHECK(close(fd) == 0);
+    CHECK(chmod(path.c_str(), mode) == 0);
 }
 
 std::string passwd_entry(const std::string &home, const std::string &shell,
@@ -70,7 +75,7 @@ std::string make_temp_root()
     std::vector<char> buffer(pattern.begin(), pattern.end());
     buffer.push_back('\0');
     const char *created = mkdtemp(buffer.data());
-    assert(created);
+    REQUIRE(created != nullptr);
     return created;
 }
 
@@ -97,9 +102,9 @@ RunResult run_shell(const std::string &passwd_path, const std::string &home,
                     const std::string &shell)
 {
     const TerminalShellLaunch launch = terminal_shell_launch(passwd_path);
-    assert(launch.executable == "bash");
-    assert(launch.arguments.size() >= 2);
-    assert(launch.arguments.front() == "-c");
+    REQUIRE(launch.executable == "bash");
+    REQUIRE(launch.arguments.size() >= 2);
+    REQUIRE(launch.arguments.front() == "-c");
 
     std::vector<std::string> argv_storage;
     argv_storage.push_back("/bin/bash");
@@ -114,9 +119,9 @@ RunResult run_shell(const std::string &passwd_path, const std::string &home,
     envp.push_back(nullptr);
 
     int pipe_fds[2] = {-1, -1};
-    assert(pipe(pipe_fds) == 0);
+    REQUIRE(pipe(pipe_fds) == 0);
     const pid_t pid = fork();
-    assert(pid >= 0);
+    REQUIRE(pid >= 0);
     if (pid == 0) {
         close(pipe_fds[0]);
         const int null_fd = open("/dev/null", O_RDONLY);
@@ -148,7 +153,7 @@ RunResult run_shell(const std::string &passwd_path, const std::string &home,
     while (waitpid(pid, &status, 0) < 0) {
         if (errno != EINTR) break;
     }
-    assert(WIFEXITED(status));
+    REQUIRE(WIFEXITED(status));
     result.status = WEXITSTATUS(status);
     return result;
 }
@@ -164,20 +169,20 @@ void assert_runs(const RunResult &result, const std::string &shell,
                  const std::string &args, const std::string &envshell,
                  const std::string &home)
 {
-    assert(result.status == 0);
-    assert(result.output.find(expect_line(shell, args, envshell, home)) !=
-           std::string::npos);
+    CHECK(result.status == 0);
+    CHECK(result.output.find(expect_line(shell, args, envshell, home)) !=
+          std::string::npos);
 }
 
 } // namespace
 
-int main()
+TEST_CASE("terminal_shell_launch selects a usable shell and falls back to bash")
 {
     const TerminalShellLaunch defaults = terminal_shell_launch();
-    assert(defaults.executable == "bash");
-    assert(defaults.arguments.size() == 4);
-    assert(defaults.arguments.front() == "-c");
-    assert(defaults.arguments.back() == "/etc/passwd");
+    CHECK(defaults.executable == "bash");
+    REQUIRE(defaults.arguments.size() == 4);
+    CHECK(defaults.arguments.front() == "-c");
+    CHECK(defaults.arguments.back() == "/etc/passwd");
 
     const std::string root = make_temp_root();
     const std::string bin = root + "/bin";
@@ -185,8 +190,8 @@ int main()
     const std::string passwd_path = root + "/passwd";
     const std::string other_passwd = root + "/other-passwd";
     const std::string missing_passwd = root + "/missing-passwd";
-    assert(mkdir(bin.c_str(), 0755) == 0);
-    assert(mkdir(home.c_str(), 0755) == 0);
+    REQUIRE(mkdir(bin.c_str(), 0755) == 0);
+    REQUIRE(mkdir(home.c_str(), 0755) == 0);
 
     const std::string zsh = bin + "/zsh";
     const std::string bash = bin + "/bash";
@@ -203,17 +208,17 @@ int main()
 
     const RunResult missing_result = run_shell(missing_passwd, home, bin, true, zsh);
     assert_runs(missing_result, bash, "-i", "/bin/bash", home);
-    assert(missing_result.output.find("terminal-shell:") == std::string::npos);
+    CHECK(missing_result.output.find("terminal-shell:") == std::string::npos);
     assert_runs(run_shell(missing_passwd, home, bin, false, ""), bash, "-i", "/bin/bash", home);
     if (geteuid() != 0) {
         const std::string unreadable_passwd = root + "/unreadable-passwd";
         write_passwd(unreadable_passwd, home, zsh);
-        assert(chmod(unreadable_passwd.c_str(), 0) == 0);
+        CHECK(chmod(unreadable_passwd.c_str(), 0) == 0);
         const RunResult unreadable_result =
             run_shell(unreadable_passwd, home, bin, true, zsh);
         assert_runs(unreadable_result, bash, "-i", "/bin/bash", home);
-        assert(unreadable_result.output.find("terminal-shell:") ==
-               std::string::npos);
+        CHECK(unreadable_result.output.find("terminal-shell:") ==
+              std::string::npos);
     }
 
     std::string shell_with_spaces = root + "/term shell";
@@ -228,7 +233,7 @@ int main()
     const RunResult no_shell =
         run_shell(other_passwd, home, bin, false, "");
     assert_runs(no_shell, bash, "-i", "/bin/bash", home);
-    assert(no_shell.output.find("--rcfile") == std::string::npos);
+    CHECK(no_shell.output.find("--rcfile") == std::string::npos);
 
     const std::string bashrc = home + "/.bashrc";
     write_file(bashrc, "true\n", 0);
@@ -236,16 +241,16 @@ int main()
         const RunResult unreadable_rc =
             run_shell(other_passwd, home, bin, false, "");
         assert_runs(unreadable_rc, bash, "-i", "/bin/bash", home);
-        assert(unreadable_rc.output.find("--rcfile") == std::string::npos);
+        CHECK(unreadable_rc.output.find("--rcfile") == std::string::npos);
     }
-    assert(chmod(bashrc.c_str(), 0644) == 0);
+    CHECK(chmod(bashrc.c_str(), 0644) == 0);
     write_file(bashrc, "true\n", 0644);
     const RunResult with_rc = run_shell(other_passwd, home, bin, false, "");
     assert_runs(with_rc, bash, "--rcfile " + bashrc + " -i", "/bin/bash", home);
     write_passwd(passwd_path, home, bash);
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash,
                 "--rcfile " + bashrc + " -i", bash, home);
-    assert(std::filesystem::remove(bashrc));
+    CHECK(std::filesystem::remove(bashrc));
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", bash, home);
 
     const std::string nologin = root + "/nologin";
@@ -267,8 +272,8 @@ int main()
         const RunResult invalid_result =
             run_shell(passwd_path, home, bin, false, "");
         assert_runs(invalid_result, bash, "-i", "/bin/bash", home);
-        assert(invalid_result.output.find("terminal-shell:") ==
-               std::string::npos);
+        CHECK(invalid_result.output.find("terminal-shell:") ==
+              std::string::npos);
     }
     write_passwd(passwd_path, home, nologin);
     assert_runs(run_shell(passwd_path, home, bin, true, zsh), bash, "-i", "/bin/bash", home);
@@ -277,7 +282,7 @@ int main()
     write_file(home + "/local-shell", shell_script(), 0755);
     write_passwd(passwd_path, home, "./local-shell");
     assert_runs(run_shell(passwd_path, home, bin, false, ""), bash, "-i", "/bin/bash", home);
-    assert(std::filesystem::remove(home + "/local-shell"));
+    CHECK(std::filesystem::remove(home + "/local-shell"));
 
     const std::string broken = root + "/broken";
     write_file(broken, "#!/no/such/interpreter\n", 0755);
@@ -289,9 +294,8 @@ int main()
 
     const RunResult missing_home =
         run_shell(passwd_path, root + "/missing-home", bin, false, "");
-    assert(missing_home.status == 1);
-    assert(missing_home.output.find("shell=") == std::string::npos);
+    CHECK(missing_home.status == 1);
+    CHECK(missing_home.output.find("shell=") == std::string::npos);
 
-    assert(std::filesystem::remove_all(root) > 0);
-    return 0;
+    CHECK(std::filesystem::remove_all(root) > 0);
 }

@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_setup_backend.h"
 #include "zclaw_setup_service.h"
 
-#include <cassert>
 #include <string>
 #include <vector>
 
@@ -74,7 +76,7 @@ public:
 
 }  // namespace
 
-int main()
+TEST_CASE("setup service prepares, reconfigures, and reports failures")
 {
     FakeSetupBackend backend;
     std::vector<int> progress;
@@ -85,23 +87,23 @@ int main()
             progress.push_back(update.percent);
         });
 
-    assert(prepared.ok);
-    assert(prepared.pairing_code == "123456");
-    assert(prepared.config.agent_alias == "configured-agent");
-    assert(prepared.config.webhook_url == "http://configured/webhook");
-    assert((backend.calls ==
-            std::vector<std::string>{"install", "config", "start", "pair-code"}));
-    assert(backend.configured_provider.alias == "zclaw");
-    assert(backend.configured_provider.family == "openai");
-    assert(backend.configured_provider.model == "gpt-4.1-mini");
-    assert((progress == std::vector<int>{50, 72, 86, 94}));
+    CHECK(prepared.ok);
+    CHECK(prepared.pairing_code == "123456");
+    CHECK(prepared.config.agent_alias == "configured-agent");
+    CHECK(prepared.config.webhook_url == "http://configured/webhook");
+    CHECK((backend.calls ==
+           std::vector<std::string>{"install", "config", "start", "pair-code"}));
+    CHECK(backend.configured_provider.alias == "zclaw");
+    CHECK(backend.configured_provider.family == "openai");
+    CHECK(backend.configured_provider.model == "gpt-4.1-mini");
+    CHECK((progress == std::vector<int>{50, 72, 86, 94}));
 
     backend.calls.clear();
     config.setup_complete = true;
     const zclaw::PreparedSetup reconfigured =
         zclaw::SetupService(backend).prepare(config, provider, {});
-    assert(reconfigured.ok);
-    assert((backend.calls == std::vector<std::string>{
+    CHECK(reconfigured.ok);
+    CHECK((backend.calls == std::vector<std::string>{
         "install", "config", "restart", "pair-code"}));
 
     FakeSetupBackend failed_backend;
@@ -109,17 +111,16 @@ int main()
     config.setup_complete = false;
     const zclaw::PreparedSetup failed =
         zclaw::SetupService(failed_backend).prepare(config, provider, {});
-    assert(!failed.ok);
-    assert(failed.error == "service failed");
-    assert((failed_backend.calls ==
-            std::vector<std::string>{"install", "config", "start"}));
+    CHECK(!failed.ok);
+    CHECK(failed.error == "service failed");
+    CHECK((failed_backend.calls ==
+           std::vector<std::string>{"install", "config", "start"}));
 
     FakeSetupBackend missing_code_backend;
     missing_code_backend.pairing_code.clear();
     const zclaw::PreparedSetup missing_code =
         zclaw::SetupService(missing_code_backend).prepare(config, provider, {});
-    assert(!missing_code.ok);
-    assert(missing_code.error ==
-           "ZeroClaw started, but pairing code generation failed.");
-    return 0;
+    CHECK(!missing_code.ok);
+    CHECK(missing_code.error ==
+          "ZeroClaw started, but pairing code generation failed.");
 }

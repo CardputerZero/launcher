@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_provider_collection_model.h"
 
-#include <cassert>
 #include <vector>
 
 namespace {
@@ -21,7 +23,7 @@ bool same_provider(const zclaw::ProviderConfig &left,
 
 }  // namespace
 
-int main()
+TEST_CASE("provider collection model activate/replace/erase")
 {
     using zclaw::ProviderConfig;
 
@@ -38,41 +40,40 @@ int main()
     ProviderConfig active = custom;
 
     zclaw::activate_provider_config(&providers, &active, custom);
-    assert(same_provider(active, custom));
+    CHECK(same_provider(active, custom));
     zclaw::activate_provider_config(&providers, &active, openai);
-    assert(same_provider(active, openai));
-    assert(providers.size() == 3);
-    assert(same_provider(providers[0], openai));
+    CHECK(same_provider(active, openai));
+    CHECK(providers.size() == 3);
+    CHECK(same_provider(providers[0], openai));
 
     active.model = "edited-openai";
     zclaw::activate_provider_config(&providers, &active, custom);
     zclaw::activate_provider_config(&providers, &active, openai);
-    assert(active.model == "edited-openai");
+    CHECK(active.model == "edited-openai");
 
     ProviderConfig replacement = ollama;
     replacement.model = "new-local-model";
-    assert(zclaw::replace_provider_config(&providers, &active, 1, replacement));
-    assert(active.family == "openai");
-    assert(providers[1].model == "new-local-model");
-    assert(!zclaw::replace_provider_config(&providers, &active,
-                                           providers.size(), replacement));
-    assert(!zclaw::replace_provider_config(nullptr, &active, 0, replacement));
+    CHECK(zclaw::replace_provider_config(&providers, &active, 1, replacement));
+    CHECK(active.family == "openai");
+    CHECK(providers[1].model == "new-local-model");
+    CHECK(!zclaw::replace_provider_config(&providers, &active,
+                                          providers.size(), replacement));
+    CHECK(!zclaw::replace_provider_config(nullptr, &active, 0, replacement));
 
     const ProviderConfig fallback = {
         "zclaw", "custom", "fallback", "https://fallback.example/v1", ""
     };
-    assert(zclaw::erase_provider_config(&providers, &active, 1, fallback));
-    assert(active.family == "openai");
-    assert(zclaw::erase_provider_config(&providers, &active, 0, fallback));
-    assert(same_provider(active, providers[0]));
+    CHECK(zclaw::erase_provider_config(&providers, &active, 1, fallback));
+    CHECK(active.family == "openai");
+    CHECK(zclaw::erase_provider_config(&providers, &active, 0, fallback));
+    CHECK(same_provider(active, providers[0]));
 
     std::vector<ProviderConfig> only_active = {active};
-    assert(zclaw::erase_provider_config(&only_active, &active, 0, fallback));
-    assert(only_active.empty());
-    assert(same_provider(active, fallback));
-    assert(!zclaw::erase_provider_config(&only_active, &active, 0, fallback));
+    CHECK(zclaw::erase_provider_config(&only_active, &active, 0, fallback));
+    CHECK(only_active.empty());
+    CHECK(same_provider(active, fallback));
+    CHECK(!zclaw::erase_provider_config(&only_active, &active, 0, fallback));
 
     zclaw::activate_provider_config(nullptr, &active, custom);
     zclaw::activate_provider_config(&providers, nullptr, custom);
-    return 0;
 }

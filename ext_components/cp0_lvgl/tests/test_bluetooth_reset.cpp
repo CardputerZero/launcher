@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../src/cp0/cp0_bluez_dbus_client.hpp"
 #include <gio/gio.h>
 #include <cassert>
@@ -100,7 +103,51 @@ void release_held()
 }
 }
 
-int main()
+TEST_CASE("bluez reset cancels pairing, ignores stale cleanup and recovers from failed power-off")
+{
+    cp0_bluez_dbus::initialize();
+    until([] { return cp0_bluez_dbus::status().address[0] != '\0'; });
+    CHECK(await(issue(cp0_bluez_dbus::stop_discovery_async)).first == 0);
+
+    // Reset must cancel a live Pair and ignore its late failure cleanup.
+    auto pair = issue([](auto done) { cp0_bluez_dbus::pair_async("AA:BB:CC:DD:EE:FF", done); });
+    until([] { return !held.empty(); });
+    CHECK(await(issue(cp0_bluez_dbus::reset_async)).first == 0);
+    CHECK(await(std::move(pair)).first != 0);
+    release_held();
+    CHECK((power_requests == std::vector<bool>{false, true}));
+    CHECK(powered);
+    CHECK(cp0_bluez_dbus::status().powered);
+    cp0_bt_device_t device{};
+    CHECK(cp0_bluez_dbus::list(&device, 1, false) == 1);
+    CHECK(device.paired);
+    CHECK(!device.connected);
+    CHECK(await(issue(cp0_bluez_dbus::start_discovery_async)).first == 0);
+
+    // A cleanup already waiting on CancelPairing must not remove a bond after reset.
+    fail_pair = true;
+    pair = issue([](auto done) { cp0_bluez_dbus::pair_async("AA:BB:CC:DD:EE:FF", done); });
+    CHECK(await(std::move(pair)).first != 0);
+    until([] { return !held.empty(); });
+    CHECK(await(issue(cp0_bluez_dbus::reset_async)).first == 0);
+    release_held();
+
+    // A failed power-off must still attempt power-on; another reset can recover.
+    fail_off = true;
+    CHECK(await(issue(cp0_bluez_dbus::reset_async)).first != 0);
+    CHECK((power_requests.back() && powered));
+    fail_off = false;
+    CHECK(await(issue(cp0_bluez_dbus::reset_async)).first == 0);
+    CHECK(await(issue(cp0_bluez_dbus::start_discovery_async)).first == 0);
+    CHECK(removals == 0);
+
+    // Pump the fake service while shutdown unregisters the agent synchronously.
+    auto shutdown = std::async(std::launch::async, cp0_bluez_dbus::shutdown);
+    until([&] { return shutdown.wait_for(0ms) == std::future_status::ready; });
+    shutdown.get();
+}
+
+int main(int argc, char **argv)
 {
     GTestDBus *bus = g_test_dbus_new(G_TEST_DBUS_NONE);
     g_test_dbus_up(bus);
@@ -132,47 +179,15 @@ int main()
                                                                    &vtable, nullptr, nullptr, &error));
         assert(registrations.back() && !error);
     }
-    cp0_bluez_dbus::initialize();
-    until([] { return cp0_bluez_dbus::status().address[0] != '\0'; });
-    assert(await(issue(cp0_bluez_dbus::stop_discovery_async)).first == 0);
 
-    // Reset must cancel a live Pair and ignore its late failure cleanup.
-    auto pair = issue([](auto done) { cp0_bluez_dbus::pair_async("AA:BB:CC:DD:EE:FF", done); });
-    until([] { return !held.empty(); });
-    assert(await(issue(cp0_bluez_dbus::reset_async)).first == 0);
-    assert(await(std::move(pair)).first != 0);
-    release_held();
-    assert((power_requests == std::vector<bool>{false, true}));
-    assert(powered && cp0_bluez_dbus::status().powered);
-    cp0_bt_device_t device{};
-    assert(cp0_bluez_dbus::list(&device, 1, false) == 1);
-    assert(device.paired && !device.connected);
-    assert(await(issue(cp0_bluez_dbus::start_discovery_async)).first == 0);
+    doctest::Context context;
+    context.applyCommandLine(argc, argv);
+    const int res = context.run();
 
-    // A cleanup already waiting on CancelPairing must not remove a bond after reset.
-    fail_pair = true;
-    pair = issue([](auto done) { cp0_bluez_dbus::pair_async("AA:BB:CC:DD:EE:FF", done); });
-    assert(await(std::move(pair)).first != 0);
-    until([] { return !held.empty(); });
-    assert(await(issue(cp0_bluez_dbus::reset_async)).first == 0);
-    release_held();
-
-    // A failed power-off must still attempt power-on; another reset can recover.
-    fail_off = true;
-    assert(await(issue(cp0_bluez_dbus::reset_async)).first != 0);
-    assert(power_requests.back() && powered);
-    fail_off = false;
-    assert(await(issue(cp0_bluez_dbus::reset_async)).first == 0);
-    assert(await(issue(cp0_bluez_dbus::start_discovery_async)).first == 0);
-    assert(removals == 0);
-
-    // Pump the fake service while shutdown unregisters the agent synchronously.
-    auto shutdown = std::async(std::launch::async, cp0_bluez_dbus::shutdown);
-    until([&] { return shutdown.wait_for(0ms) == std::future_status::ready; });
-    shutdown.get();
     for (guint id : registrations) g_dbus_connection_unregister_object(connection, id);
     g_dbus_node_info_unref(node);
     g_object_unref(connection);
     g_test_dbus_down(bus);
     g_object_unref(bus);
+    return res;
 }

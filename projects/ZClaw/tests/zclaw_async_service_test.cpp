@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_async_backend.h"
 #include "zclaw_async_service.h"
 #include "zclaw_ui_task_sink.h"
 
 #include <atomic>
-#include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -123,34 +125,34 @@ public:
 
 }  // namespace
 
-int main()
+TEST_CASE("zclaw async service dispatches completions through the task sink")
 {
     auto tasks = std::make_shared<FakeTaskSink>();
     auto backend = std::make_shared<FakeAsyncBackend>();
     zclaw::AsyncService service(tasks, backend);
 
     bool network_called = false;
-    assert(service.check_network([&network_called](zclaw::NetworkCheckResult result) {
-        assert(result.online);
+    CHECK(service.check_network([&network_called](zclaw::NetworkCheckResult result) {
+        CHECK(result.online);
         network_called = true;
     }));
-    assert(tasks->wait_for_count(1));
-    assert(!network_called);
+    CHECK(tasks->wait_for_count(1));
+    CHECK_FALSE(network_called);
     tasks->drain();
-    assert(network_called);
+    CHECK(network_called);
 
     std::string chat_result;
-    assert(service.send_chat({}, "hello", {},
-                             [&chat_result](zclaw::OperationResult result) {
-                                 chat_result = result.text;
-                             }));
-    assert(tasks->wait_for_count(1));
-    assert(chat_result.empty());
+    CHECK(service.send_chat({}, "hello", {},
+                            [&chat_result](zclaw::OperationResult result) {
+                                chat_result = result.text;
+                            }));
+    CHECK(tasks->wait_for_count(1));
+    CHECK(chat_result.empty());
     tasks->drain();
-    assert(chat_result == "chat:hello");
+    CHECK(chat_result == "chat:hello");
 
     std::vector<std::string> setup_events;
-    assert(service.setup(
+    CHECK(service.setup(
         {}, {},
         [&setup_events](zclaw::SetupProgress progress) {
             setup_events.push_back("progress:" + std::to_string(progress.percent));
@@ -158,36 +160,36 @@ int main()
         [&setup_events](zclaw::OperationResult result) {
             setup_events.push_back(result.text);
         }));
-    assert(tasks->wait_for_count(2));
-    assert(setup_events.empty());
+    CHECK(tasks->wait_for_count(2));
+    CHECK(setup_events.empty());
     tasks->drain();
-    assert((setup_events ==
-            std::vector<std::string>{"progress:50", "setup complete"}));
+    CHECK((setup_events ==
+           std::vector<std::string>{"progress:50", "setup complete"}));
 
-    assert(!service.check_network({}));
-    assert(!service.pair({}, "code", {}));
+    CHECK_FALSE(service.check_network({}));
+    CHECK_FALSE(service.pair({}, "code", {}));
     zclaw::AsyncService missing_tasks(nullptr, backend);
-    assert(!missing_tasks.send_chat({}, "hello", {},
-                                    [](zclaw::OperationResult) {}));
+    CHECK_FALSE(missing_tasks.send_chat({}, "hello", {},
+                                        [](zclaw::OperationResult) {}));
 
     auto lifetime_tasks = std::make_shared<FakeTaskSink>();
     auto lifetime_backend = std::make_shared<FakeAsyncBackend>();
     std::string lifetime_result;
     {
         zclaw::AsyncService transient(lifetime_tasks, lifetime_backend);
-        assert(transient.send_chat(
+        CHECK(transient.send_chat(
             {}, "after-destruction", {},
             [&lifetime_result](zclaw::OperationResult result) {
                 lifetime_result = result.text;
             }));
     }
     lifetime_backend.reset();
-    assert(lifetime_tasks->wait_for_count(1));
+    CHECK(lifetime_tasks->wait_for_count(1));
     lifetime_tasks->drain();
-    assert(lifetime_result == "chat:after-destruction");
+    CHECK(lifetime_result == "chat:after-destruction");
 
     zclaw::AsyncService missing_backend(tasks, nullptr);
-    assert(!missing_backend.check_network([](zclaw::NetworkCheckResult) {}));
+    CHECK_FALSE(missing_backend.check_network([](zclaw::NetworkCheckResult) {}));
 
     auto throwing_tasks = std::make_shared<FakeTaskSink>();
     zclaw::AsyncService throwing_service(
@@ -195,41 +197,43 @@ int main()
     std::vector<std::string> failures;
     zclaw::UiConfig fallback_config;
     fallback_config.agent_alias = "preserved";
-    assert(throwing_service.check_network(
+    CHECK(throwing_service.check_network(
         [&failures](zclaw::NetworkCheckResult result) {
-            assert(!result.online);
+            CHECK_FALSE(result.online);
             failures.push_back(result.error);
         }));
-    assert(throwing_service.send_chat(
+    CHECK(throwing_service.send_chat(
         fallback_config, "hello", {},
         [&failures](zclaw::OperationResult result) {
-            assert(!result.ok && result.config.agent_alias == "preserved");
+            CHECK_FALSE(result.ok);
+            CHECK(result.config.agent_alias == "preserved");
             failures.push_back(result.text);
         }));
-    assert(throwing_service.pair(
+    CHECK(throwing_service.pair(
         fallback_config, "code", [&failures](zclaw::OperationResult result) {
-            assert(!result.ok && result.config.agent_alias == "preserved");
+            CHECK_FALSE(result.ok);
+            CHECK(result.config.agent_alias == "preserved");
             failures.push_back(result.text);
         }));
-    assert(throwing_service.setup(
+    CHECK(throwing_service.setup(
         fallback_config, {}, {},
         [&failures](zclaw::OperationResult result) {
-            assert(!result.ok && result.config.agent_alias == "preserved");
+            CHECK_FALSE(result.ok);
+            CHECK(result.config.agent_alias == "preserved");
             failures.push_back(result.text);
         }));
-    assert(throwing_tasks->wait_for_count(4));
-    assert(failures.empty());
+    CHECK(throwing_tasks->wait_for_count(4));
+    CHECK(failures.empty());
     throwing_tasks->drain();
-    assert(failures.size() == 4);
-    assert(failures[0].find("network exploded") != std::string::npos);
-    assert(failures[1].find("chat exploded") != std::string::npos);
-    assert(failures[2].find("unknown exception") != std::string::npos);
-    assert(failures[3].find("setup exploded") != std::string::npos);
+    REQUIRE(failures.size() == 4);
+    CHECK(failures[0].find("network exploded") != std::string::npos);
+    CHECK(failures[1].find("chat exploded") != std::string::npos);
+    CHECK(failures[2].find("unknown exception") != std::string::npos);
+    CHECK(failures[3].find("setup exploded") != std::string::npos);
     throwing_service.shutdown();
 
     service.shutdown();
     service.shutdown();
-    assert(backend->shutdown_called);
-    assert(!service.check_network([](zclaw::NetworkCheckResult) {}));
-    return 0;
+    CHECK(backend->shutdown_called.load());
+    CHECK_FALSE(service.check_network([](zclaw::NetworkCheckResult) {}));
 }

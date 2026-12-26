@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-#include <cassert>
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../../SDK/components/utilities/include/doctest.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -67,7 +68,7 @@ decltype(cp0_signal_system_play) cp0_signal_system_play;
  * recorded synchronously so expectations do not race it. */
 static void assert_sound(const char *expected)
 {
-    assert(std::strcmp(s_last_sound_asset, expected) == 0);
+    CHECK(std::strcmp(s_last_sound_asset, expected) == 0);
 }
 
 /* Every asset handed to the platform player, in request order.  The lock-screen
@@ -112,12 +113,12 @@ static void key(uint32_t code, int state, bool consumed, const char *utf8 = null
     if (utf8) std::strncpy(item.utf8, utf8, sizeof(item.utf8) - 1);
     const int custom_before = custom_events;
     const int global_before = global_events;
-    assert(cp0_keyboard_queue_push(&item) == 0);
+    CHECK(cp0_keyboard_queue_push(&item) == 0);
     lv_indev_data_t data{};
     test_keyboard_read(nullptr, &data);
-    assert(custom_events == custom_before + (consumed ? 0 : 1));
-    assert(global_events == global_before + (consumed ? 0 : 1));
-    assert(consumed ? data.key == 0 : data.key != 0);
+    CHECK((custom_events == custom_before + (consumed ? 0 : 1)));
+    CHECK((global_events == global_before + (consumed ? 0 : 1)));
+    CHECK((consumed ? data.key == 0 : data.key != 0));
 }
 
 static void lock_key(uint32_t code, int state = KBD_KEY_PRESSED, const char *utf8 = nullptr)
@@ -149,9 +150,9 @@ static void snapshot_if_requested(const char *variable = "BATTERY_UI_SNAPSHOT")
     const char *path = std::getenv(variable);
     if (!path) return;
     auto *buf = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_RGB888);
-    assert(buf);
+    REQUIRE(buf);
     FILE *file = std::fopen(path, "wb");
-    assert(file);
+    REQUIRE(file);
     std::fprintf(file, "P6\n%u %u\n255\n", buf->header.w, buf->header.h);
     for (unsigned y = 0; y < buf->header.h; ++y) {
         const auto *row = buf->data + y * buf->header.stride;
@@ -168,73 +169,73 @@ static void snapshot_if_requested(const char *variable = "BATTERY_UI_SNAPSHOT")
  * unlock, ENTER confirms it and the panel slides away. */
 static void unlock_screensaver()
 {
-    assert(ui_screensaver_is_active());
-    assert(s_lock.state() == LockscreenState::Locked);
+    CHECK(ui_screensaver_is_active());
+    CHECK(s_lock.state() == LockscreenState::Locked);
 
     key(KEY_ESC, KBD_KEY_PRESSED, true);            // (1) -> (2)
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
     key(KEY_ESC, KBD_KEY_RELEASED, true);
     key(KEY_TAB, KBD_KEY_PRESSED, true);            // (2) -> (3)
-    assert(s_lock.state() == LockscreenState::Armed);
+    CHECK(s_lock.state() == LockscreenState::Armed);
     key(KEY_TAB, KBD_KEY_RELEASED, true);
 
     key(KEY_ENTER, KBD_KEY_PRESSED, true);          // (3) -> unlock
-    assert(s_exiting && ui_screensaver_is_active() && !visible());
+    CHECK((s_exiting && ui_screensaver_is_active() && !visible()));
     advance(100);
     lv_anim_refr_now();
-    assert(ui_screensaver_is_active() && !visible());
+    CHECK((ui_screensaver_is_active() && !visible()));
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     advance(400);
     lv_anim_refr_now();
-    assert(!ui_screensaver_is_active());
-    assert(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
+    CHECK(!ui_screensaver_is_active());
+    CHECK(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
 }
 
 /* (2) -> (3) -> unlock, for callers that already reached (2). */
 static void unlock_screensaver_from_pending_unlock()
 {
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
     key(KEY_TAB, KBD_KEY_PRESSED, true);
-    assert(s_lock.state() == LockscreenState::Armed);
+    CHECK(s_lock.state() == LockscreenState::Armed);
     key(KEY_TAB, KBD_KEY_RELEASED, true);
     key(KEY_ENTER, KBD_KEY_PRESSED, true);
-    assert(s_exiting && ui_screensaver_is_active());
+    CHECK((s_exiting && ui_screensaver_is_active()));
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     advance(400);
     lv_anim_refr_now();
-    assert(!ui_screensaver_is_active());
+    CHECK(!ui_screensaver_is_active());
 }
 
 static void test_pin_lock()
 {
     set_battery(80);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
     screensaver_timeout = "0";
     lockscreen_pin_config = make_pin_record("123456");
-    assert(lockscreen_pin::record_valid(lockscreen_pin_config));
+    CHECK(lockscreen_pin::record_valid(lockscreen_pin_config));
     backlight_raw = 128;
     backlight_suspends = 0;
     backlight_restores = 0;
 
     const int reads_before = lockscreen_pin_reads;
     ui_screensaver_init();
-    assert(lockscreen_pin_reads > reads_before);
-    assert(ui_screensaver_is_active());
-    assert(s_lock.pin_required());
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black);
-    assert(s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
-    assert(backlight_raw == 0 && backlight_suspends == 1);
+    CHECK(lockscreen_pin_reads > reads_before);
+    CHECK(ui_screensaver_is_active());
+    CHECK(s_lock.pin_required());
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_panel.black);
+    REQUIRE((s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN)));
+    CHECK((backlight_raw == 0 && backlight_suspends == 1));
     assert_sound("lock.mp3");
 
     const std::string empty_hint = "PIN: ______";
     lock_key(KEY_1, KBD_KEY_PRESSED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
-    assert(s_lock.pin_digits_entered() == 0);
-    assert(!lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
-    assert(std::string(lv_label_get_text(s_hint)) == empty_hint);
-    assert(lv_obj_get_width(s_hint) <= 200);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.pin_digits_entered() == 0);
+    CHECK(!lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK(std::string(lv_label_get_text(s_hint)) == empty_hint);
+    CHECK(lv_obj_get_width(s_hint) <= 200);
     assert_sound("select.mp3");
     lock_key(KEY_1, KBD_KEY_RELEASED);
 
@@ -242,42 +243,42 @@ static void test_pin_lock()
         lock_key(KEY_1 + value - 1);
         lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
     }
-    assert(s_lock.pin_digits_entered() == 5);
-    assert(std::string(lv_label_get_text(s_hint)) == "PIN: *****_");
+    CHECK(s_lock.pin_digits_entered() == 5);
+    CHECK(std::string(lv_label_get_text(s_hint)) == "PIN: *****_");
 
     lock_key(KEY_1, KBD_KEY_REPEATED);
     lock_key(KEY_1, KBD_KEY_RELEASED);
-    assert(s_lock.pin_digits_entered() == 5);
+    CHECK(s_lock.pin_digits_entered() == 5);
 
     lock_key(KEY_BACKSPACE);
     lock_key(KEY_BACKSPACE, KBD_KEY_RELEASED);
-    assert(s_lock.pin_digits_entered() == 4);
-    assert(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
+    CHECK(s_lock.pin_digits_entered() == 4);
+    CHECK(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
     lock_key(KEY_5);
     lock_key(KEY_5, KBD_KEY_RELEASED);
-    assert(s_lock.pin_digits_entered() == 5);
+    CHECK(s_lock.pin_digits_entered() == 5);
 
     lock_key(KEY_DELETE);
     lock_key(KEY_DELETE, KBD_KEY_RELEASED);
-    assert(s_lock.pin_digits_entered() == 4);
-    assert(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
+    CHECK(s_lock.pin_digits_entered() == 4);
+    CHECK(std::string(lv_label_get_text(s_hint)) == "PIN: ****__");
     lock_key(KEY_5);
     lock_key(KEY_5, KBD_KEY_RELEASED);
-    assert(s_lock.pin_digits_entered() == 5);
+    CHECK(s_lock.pin_digits_entered() == 5);
 
     lock_key(KEY_9);
     lock_key(KEY_9, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
-    assert(s_lock.pin_error());
-    assert(s_lock.pin_digits_entered() == 0);
-    assert(std::string(lv_label_get_text(s_hint)) == "Wrong PIN");
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.pin_error());
+    CHECK(s_lock.pin_digits_entered() == 0);
+    CHECK(std::string(lv_label_get_text(s_hint)) == "Wrong PIN");
     assert_sound("blocked.mp3");
 
     lock_key(KEY_1, KBD_KEY_PRESSED, "!");
-    assert(s_lock.state() == LockscreenState::PinEntry);
-    assert(!s_lock.pin_error());
-    assert(s_lock.pin_digits_entered() == 0);
-    assert(std::string(lv_label_get_text(s_hint)) == empty_hint);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(!s_lock.pin_error());
+    CHECK(s_lock.pin_digits_entered() == 0);
+    CHECK(std::string(lv_label_get_text(s_hint)) == empty_hint);
     assert_sound("blocked.mp3");
 
     lock_key(KEY_TAB);
@@ -288,102 +289,102 @@ static void test_pin_lock()
     lock_key(KEY_KPENTER, KBD_KEY_RELEASED);
     lock_key(KEY_BACKSPACE);
     lock_key(KEY_BACKSPACE, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
-    assert(s_lock.pin_digits_entered() == 0);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.pin_digits_entered() == 0);
     assert_sound("blocked.mp3");
 
     lock_key(KEY_ESC);
     lock_key(KEY_ESC, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black);
-    assert(lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
-    assert(s_lock.pin_digits_entered() == 0);
-    assert(s_lock.pin_required());
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_panel.black);
+    CHECK(lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK(s_lock.pin_digits_entered() == 0);
+    CHECK(s_lock.pin_required());
     assert_sound("lock.mp3");
 
     lock_key(KEY_2);
     lock_key(KEY_2, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
     lock_key(KEY_1);
     lock_key(KEY_1, KBD_KEY_RELEASED);
     lock_key(KEY_2);
     lock_key(KEY_2, KBD_KEY_RELEASED);
-    assert(s_lock.pin_digits_entered() == 2);
+    CHECK(s_lock.pin_digits_entered() == 2);
     lock_advance(9999);
-    assert(s_lock.state() == LockscreenState::PinEntry);
-    assert(s_lock.pin_digits_entered() == 2);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.pin_digits_entered() == 2);
     lock_advance(1000);
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black);
-    assert(lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
-    assert(s_lock.pin_digits_entered() == 0);
-    assert(s_lock.pin_required());
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_panel.black);
+    CHECK(lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK(s_lock.pin_digits_entered() == 0);
+    CHECK(s_lock.pin_required());
     assert_sound("lock.mp3");
 
     lock_key(KEY_1);
     lock_key(KEY_1, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
     for (uint32_t value = 1; value <= 5; ++value) {
         lock_key(KEY_1 + value - 1);
         lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
     }
-    assert(s_lock.pin_digits_entered() == 5);
+    CHECK(s_lock.pin_digits_entered() == 5);
     lock_key(KEY_6);
-    assert(s_exiting && ui_screensaver_is_active());
+    CHECK((s_exiting && ui_screensaver_is_active()));
     assert_sound("unlock.mp3");
     lock_key(KEY_6, KBD_KEY_RELEASED);
     advance(400);
     lv_anim_refr_now();
-    assert(!ui_screensaver_is_active());
-    assert(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
+    CHECK(!ui_screensaver_is_active());
+    CHECK(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
 
     ui_screensaver_deinit();
     lockscreen_pin_config = "garbage";
     ui_screensaver_init();
-    assert(!ui_screensaver_is_active());
+    CHECK(!ui_screensaver_is_active());
     enter_lockscreen();
     lock_key(KEY_ESC);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
-    assert(std::string(lv_label_get_text(s_hint)) == "Press TAB to unlock");
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(std::string(lv_label_get_text(s_hint)) == "Press TAB to unlock");
     lock_key(KEY_ESC, KBD_KEY_RELEASED);
     unlock_screensaver_from_pending_unlock();
 
     lockscreen_pin_config = make_pin_record("654321");
     enter_lockscreen();
-    assert(s_lock.pin_required());
+    CHECK(s_lock.pin_required());
     lock_key(KEY_1);
     lock_key(KEY_1, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
     for (uint32_t value = 1; value <= 5; ++value) {
         lock_key(KEY_1 + value - 1);
         lock_key(KEY_1 + value - 1, KBD_KEY_RELEASED);
     }
     lock_key(KEY_6);
     lock_key(KEY_6, KBD_KEY_RELEASED);
-    assert(s_lock.state() == LockscreenState::PinEntry);
-    assert(s_lock.pin_error());
-    assert(s_lock.pin_digits_entered() == 0);
+    CHECK(s_lock.state() == LockscreenState::PinEntry);
+    CHECK(s_lock.pin_error());
+    CHECK(s_lock.pin_digits_entered() == 0);
 
     static const uint32_t new_digit_keys[] = {KEY_6, KEY_5, KEY_4, KEY_3, KEY_2, KEY_1};
     for (int index = 0; index < 6; ++index) {
         lock_key(new_digit_keys[index]);
         if (index < 5) {
             lock_key(new_digit_keys[index], KBD_KEY_RELEASED);
-            assert(s_lock.state() == LockscreenState::PinEntry);
-            assert(s_lock.pin_digits_entered() == static_cast<size_t>(index + 1));
+            CHECK(s_lock.state() == LockscreenState::PinEntry);
+            CHECK(s_lock.pin_digits_entered() == static_cast<size_t>(index + 1));
         }
     }
-    assert(s_exiting && ui_screensaver_is_active());
+    CHECK((s_exiting && ui_screensaver_is_active()));
     assert_sound("unlock.mp3");
     lock_key(KEY_1, KBD_KEY_RELEASED);
     advance(400);
     lv_anim_refr_now();
-    assert(!ui_screensaver_is_active());
+    CHECK(!ui_screensaver_is_active());
 
     ui_screensaver_deinit();
     lockscreen_pin_config.clear();
     ui_screensaver_init();
-    assert(!ui_screensaver_is_active());
+    CHECK(!ui_screensaver_is_active());
     ui_screensaver_deinit();
 }
 
@@ -393,11 +394,11 @@ static void test_hold_gesture_enters_lock()
      * up its own filter owns every key, so it would swallow the gesture. */
     set_battery(80);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
 
     // The idle timeout stays off so only the gesture can lock the panel.
     screensaver_timeout = "0";
-    assert(!ui_screensaver_is_active());
+    CHECK(!ui_screensaver_is_active());
     backlight_raw = 128;
     backlight_suspends = 0;
     backlight_restores = 0;
@@ -409,43 +410,43 @@ static void test_hold_gesture_enters_lock()
     key(KEY_TAB, KBD_KEY_PRESSED, false);
     advance(499);
     ::timer_cb(s_timer);
-    assert(hold_hint_shows == 0);
+    CHECK(hold_hint_shows == 0);
     advance(1);
     ::timer_cb(s_timer);
-    assert(hold_hint_shows == 1);
-    assert(std::strcmp(hold_hint_text, "Hold TAB for 3s to lock") == 0);
+    CHECK(hold_hint_shows == 1);
+    CHECK(std::strcmp(hold_hint_text, "Hold TAB for 3s to lock") == 0);
     advance(2499);
     ::timer_cb(s_timer);
-    assert(!ui_screensaver_is_active());
-    assert(backlight_raw == 128 && backlight_suspends == 0);
-    assert(hold_hint_hides == 0);
+    CHECK(!ui_screensaver_is_active());
+    CHECK((backlight_raw == 128 && backlight_suspends == 0));
+    CHECK(hold_hint_hides == 0);
 
     // Auto-repeat keeps the original window instead of restarting it.
     key(KEY_TAB, KBD_KEY_REPEATED, false);
     advance(1);
     ::timer_cb(s_timer);
-    assert(ui_screensaver_is_active());
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black);
-    assert(backlight_raw == 0 && backlight_suspends == 1);
-    assert(!s_model.hold_pending());
+    CHECK(ui_screensaver_is_active());
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_panel.black);
+    CHECK((backlight_raw == 0 && backlight_suspends == 1));
+    CHECK(!s_model.hold_pending());
     // Entering the lock clears the persistent announcement.
-    assert(hold_hint_hides == 1);
-    assert(lv_obj_get_child_count(s_overlay) == 0);
-    assert(s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK(hold_hint_hides == 1);
+    CHECK(lv_obj_get_child_count(s_overlay) == 0);
+    REQUIRE((s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN)));
     assert_sound("lock.mp3");
 
     /* The held key cannot walk the machine: its repeats and its release are not
      * fresh presses, so letting go leaves the panel black. */
     key(KEY_TAB, KBD_KEY_REPEATED, true);
     key(KEY_TAB, KBD_KEY_RELEASED, true);
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black && backlight_raw == 0);
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK((s_panel.black && backlight_raw == 0));
     assert_sound("lock.mp3");
 
     // The next fresh press brings the visible screen up.
     key(KEY_ESC, KBD_KEY_PRESSED, true);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
     assert_sound("select.mp3");
     key(KEY_ESC, KBD_KEY_RELEASED, true);
     unlock_screensaver_from_pending_unlock();
@@ -456,14 +457,14 @@ static void test_screensaver_panel()
     // Keep the low-battery reminder out of the way.
     set_battery(80);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
 
     lv_display_t *display = lv_display_get_default();
-    assert(display);
+    REQUIRE(display);
     const int width = lv_display_get_horizontal_resolution(display);
     const int height = lv_display_get_vertical_resolution(display);
     const int top = AppPageRoot::kTopBarHeightPx;
-    assert(top > 0 && height > top);
+    CHECK((top > 0 && height > top));
 
     backlight_raw = 128;
     backlight_suspends = 0;
@@ -474,42 +475,42 @@ static void test_screensaver_panel()
 
     /* (1) is pure black over the whole display, so it reads as a black screen on
      * every backend; the backlight going down is only a power optimisation. */
-    assert(ui_screensaver_is_active());
-    assert(!visible());
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black);
-    assert(s_panel.x == 0 && s_panel.y == 0);
-    assert(s_panel.width == width && s_panel.height == height);
-    assert(lv_color_eq(lv_obj_get_style_bg_color(s_overlay, LV_PART_MAIN), lv_color_black()));
-    assert(backlight_raw == 0 && backlight_suspends == 1);
-    assert(s_screen_off_backlight_raw == 128);
+    CHECK(ui_screensaver_is_active());
+    CHECK(!visible());
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_panel.black);
+    CHECK((s_panel.x == 0 && s_panel.y == 0));
+    CHECK((s_panel.width == width && s_panel.height == height));
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(s_overlay, LV_PART_MAIN), lv_color_black()));
+    CHECK((backlight_raw == 0 && backlight_suspends == 1));
+    CHECK(s_screen_off_backlight_raw == 128);
     // No artwork is painted, and no frames are driven for a static panel.
-    assert(lv_obj_get_child_count(s_overlay) == 0);
-    assert(s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK(lv_obj_get_child_count(s_overlay) == 0);
+    REQUIRE((s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN)));
     assert_sound("lock.mp3");
 
     /* (2) shows the wallpaper with the page's top bar in place and
      * the backlight back, and asks for the first unlock step. */
     screensaver_timeout = "0";
     key(KEY_ESC, KBD_KEY_PRESSED, true);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
-    assert(backlight_raw == 128 && backlight_restores == 1);
-    assert(!s_panel.black);
-    assert(s_panel.y == top && s_panel.height == height - top);
-    assert(lv_obj_get_style_bg_image_src(s_overlay, LV_PART_MAIN) == s_background_cache.image());
-    assert(s_hint && !lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
-    assert(std::strcmp(lv_label_get_text(s_hint), "Press TAB to unlock") == 0);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK((backlight_raw == 128 && backlight_restores == 1));
+    CHECK(!s_panel.black);
+    CHECK((s_panel.y == top && s_panel.height == height - top));
+    CHECK(lv_obj_get_style_bg_image_src(s_overlay, LV_PART_MAIN) == s_background_cache.image());
+    REQUIRE((s_hint && !lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN)));
+    CHECK(std::strcmp(lv_label_get_text(s_hint), "Press TAB to unlock") == 0);
     lv_obj_update_layout(s_overlay);
-    assert(lv_obj_get_y(s_hint) == 0);
-    assert(lv_obj_get_height(s_hint) == top);
+    CHECK(lv_obj_get_y(s_hint) == 0);
+    CHECK(lv_obj_get_height(s_hint) == top);
     lv_point_t text_size{};
     lv_text_get_size(&text_size, lv_label_get_text(s_hint), &lv_font_montserrat_14,
                      0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    assert(lv_obj_get_width(s_hint) == text_size.x + 5);
-    assert(lv_obj_get_style_bg_opa(s_hint, LV_PART_MAIN) == LV_OPA_COVER);
-    assert(lv_color_eq(lv_obj_get_style_bg_color(s_hint, LV_PART_MAIN), lv_color_black()));
+    CHECK(lv_obj_get_width(s_hint) == text_size.x + 5);
+    CHECK(lv_obj_get_style_bg_opa(s_hint, LV_PART_MAIN) == LV_OPA_COVER);
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(s_hint, LV_PART_MAIN), lv_color_black()));
     auto *snapshot = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_RGB888);
-    assert(snapshot);
+    REQUIRE(snapshot);
     int yellow_pixels = 0;
     for (int y = 0; y < top; ++y) {
         for (int x = 0; x < lv_obj_get_width(s_hint); ++x) {
@@ -518,24 +519,24 @@ static void test_screensaver_panel()
         }
     }
     lv_draw_buf_destroy(snapshot);
-    assert(yellow_pixels > 100);
+    CHECK(yellow_pixels > 100);
     assert_sound("select.mp3");
     key(KEY_ESC, KBD_KEY_RELEASED, true);
 
     // (3) switches the hint to the confirmation step.
     key(KEY_TAB, KBD_KEY_PRESSED, true);
-    assert(s_lock.state() == LockscreenState::Armed);
-    assert(std::strcmp(lv_label_get_text(s_hint), "Press ENTER to unlock") == 0);
+    CHECK(s_lock.state() == LockscreenState::Armed);
+    CHECK(std::strcmp(lv_label_get_text(s_hint), "Press ENTER to unlock") == 0);
     lv_text_get_size(&text_size, lv_label_get_text(s_hint), &lv_font_montserrat_14,
                      0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    assert(lv_obj_get_width(s_hint) == text_size.x + 5);
+    CHECK(lv_obj_get_width(s_hint) == text_size.x + 5);
     assert_sound("select.mp3");
     key(KEY_TAB, KBD_KEY_RELEASED, true);
 
     // A key that is not the confirmation steps back to (2).
     key(KEY_TAB, KBD_KEY_PRESSED, true);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
-    assert(std::strcmp(lv_label_get_text(s_hint), "Press TAB to unlock") == 0);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(std::strcmp(lv_label_get_text(s_hint), "Press TAB to unlock") == 0);
     assert_sound("blocked.mp3");
     key(KEY_TAB, KBD_KEY_RELEASED, true);
 
@@ -544,20 +545,20 @@ static void test_screensaver_panel()
     const uint32_t before_sleep = lv_tick_get();
     advance(9999);
     ::timer_cb(s_timer);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
     advance(1);
     ::timer_cb(s_timer);
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_panel.black);
-    assert(lv_obj_get_style_bg_image_src(s_overlay, LV_PART_MAIN) == nullptr);
-    assert(backlight_raw == 0);
-    assert(lv_tick_get() > before_sleep);
-    assert(s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_panel.black);
+    CHECK(lv_obj_get_style_bg_image_src(s_overlay, LV_PART_MAIN) == nullptr);
+    CHECK(backlight_raw == 0);
+    CHECK(lv_tick_get() > before_sleep);
+    REQUIRE((s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN)));
     assert_sound("lock.mp3");
 
     // ...and the countdown starts over from the next press.
     key(KEY_ESC, KBD_KEY_PRESSED, true);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
     key(KEY_ESC, KBD_KEY_RELEASED, true);
     advance(5000);
     ::timer_cb(s_timer);
@@ -565,10 +566,10 @@ static void test_screensaver_panel()
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     advance(9999);
     ::timer_cb(s_timer);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
     advance(1);
     ::timer_cb(s_timer);
-    assert(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_lock.state() == LockscreenState::Locked);
 
     // Full unlock slides the wallpaper away and hides the hint.
     key(KEY_ESC, KBD_KEY_PRESSED, true);
@@ -577,45 +578,45 @@ static void test_screensaver_panel()
     key(KEY_TAB, KBD_KEY_RELEASED, true);
     key(KEY_ENTER, KBD_KEY_PRESSED, true);
     assert_sound("unlock.mp3");
-    assert(s_exiting && !s_panel.black);
-    assert(s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN));
+    CHECK((s_exiting && !s_panel.black));
+    REQUIRE((s_hint && lv_obj_has_flag(s_hint, LV_OBJ_FLAG_HIDDEN)));
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     advance(400);
     lv_anim_refr_now();
-    assert(!ui_screensaver_is_active());
-    assert(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
+    CHECK(!ui_screensaver_is_active());
+    CHECK(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
 }
 
 static void test_background_cache()
 {
     LockscreenBackgroundCache cache;
-    assert(cache.load(TEST_LOCKSCREEN_BACKGROUND));
-    assert(cache.image()->header.w == 320 && cache.image()->header.h == 150);
+    REQUIRE(cache.load(TEST_LOCKSCREEN_BACKGROUND));
+    CHECK((cache.image()->header.w == 320 && cache.image()->header.h == 150));
     const uint8_t *pixels = cache.image()->data;
     // Further activations reuse the owned decoded pixels, without reopening a file.
-    assert(cache.load("/missing-lockscreen.png"));
-    assert(cache.image()->data == pixels);
+    REQUIRE(cache.load("/missing-lockscreen.png"));
+    CHECK(cache.image()->data == pixels);
     cache.reset();
-    assert(!cache.image());
-    assert(!cache.load("/missing-lockscreen.png"));
-    assert(!cache.load(TEST_LOCKSCREEN_BACKGROUND));
+    CHECK(!cache.image());
+    CHECK(!cache.load("/missing-lockscreen.png"));
+    CHECK(!cache.load(TEST_LOCKSCREEN_BACKGROUND));
     cache.reset();
-    assert(cache.load(TEST_LOCKSCREEN_BACKGROUND));
+    REQUIRE(cache.load(TEST_LOCKSCREEN_BACKGROUND));
 
     // The pixel cap rejects an oversized source from its header alone; the
     // exact boundary still decodes.
     LockscreenBackgroundCache capped;
-    assert(!capped.load(TEST_CUSTOM_WALLPAPER, 100ull * 99ull));
+    CHECK(!capped.load(TEST_CUSTOM_WALLPAPER, 100ull * 99ull));
     capped.reset();
-    assert(capped.load(TEST_CUSTOM_WALLPAPER, 100ull * 100ull));
-    assert(capped.image()->header.w == 100 && capped.image()->header.h == 100);
+    REQUIRE(capped.load(TEST_CUSTOM_WALLPAPER, 100ull * 100ull));
+    CHECK((capped.image()->header.w == 100 && capped.image()->header.h == 100));
 }
 
 static void test_unlock_restarts_idle_timeout()
 {
     set_battery(80);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
     screensaver_timeout = "10";
     backlight_raw = 128;
 
@@ -624,7 +625,7 @@ static void test_unlock_restarts_idle_timeout()
         key(KEY_ESC, KBD_KEY_RELEASED, false);
         advance(10000);
         ::timer_cb(s_timer);
-        assert(ui_screensaver_is_active() && s_panel.black);
+        CHECK((ui_screensaver_is_active() && s_panel.black));
 
         // Keep auto-lock enabled after a long stay on the lock screen.
         advance(30000);
@@ -634,31 +635,31 @@ static void test_unlock_restarts_idle_timeout()
         key(KEY_TAB, KBD_KEY_RELEASED, true);
         key(KEY_ENTER, KBD_KEY_PRESSED, true);
         key(KEY_ENTER, KBD_KEY_RELEASED, true);
-        assert(s_exiting);
+        CHECK(s_exiting);
 
         advance(100);
         if (poll_during_exit) ::timer_cb(s_timer);
-        assert(s_exiting && !s_panel.black && backlight_raw == 128);
+        CHECK((s_exiting && !s_panel.black && backlight_raw == 128));
         lv_anim_refr_now();
         advance(400);
         lv_anim_refr_now();
-        assert(!ui_screensaver_is_active());
+        CHECK(!ui_screensaver_is_active());
 
         // A timer firing immediately after the animation must not relock.
         ::timer_cb(s_timer);
-        assert(!ui_screensaver_is_active());
-        assert(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
-        assert(backlight_raw == 128);
+        CHECK(!ui_screensaver_is_active());
+        CHECK(lv_obj_has_flag(s_overlay, LV_OBJ_FLAG_HIDDEN));
+        CHECK(backlight_raw == 128);
         advance(9999);
         ::timer_cb(s_timer);
-        assert(!ui_screensaver_is_active());
+        CHECK(!ui_screensaver_is_active());
         advance(1);
         ::timer_cb(s_timer);
-        assert(ui_screensaver_is_active() && s_panel.black);
+        CHECK((ui_screensaver_is_active() && s_panel.black));
 
         unlock_screensaver();
         ::timer_cb(s_timer);
-        assert(!ui_screensaver_is_active());
+        CHECK(!ui_screensaver_is_active());
         key(KEY_ESC, KBD_KEY_PRESSED, false);
         key(KEY_ESC, KBD_KEY_RELEASED, false);
     }
@@ -669,7 +670,7 @@ static void test_screensaver_black_is_independent_of_backlight()
 {
     set_battery(80);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
 
     /* The black screen must not depend on the backlight: the simulator, web and
      * win32 backends accept the write and dim nothing, so a panel that relied on
@@ -681,23 +682,23 @@ static void test_screensaver_black_is_independent_of_backlight()
     advance(10000);
     ::timer_cb(s_timer);
 
-    assert(ui_screensaver_is_active());
-    assert(s_lock.state() == LockscreenState::Locked);
-    assert(s_screen_off_backlight_raw < 0);
-    assert(backlight_raw == 128);
-    assert(s_panel.black);
-    assert(s_panel.x == 0 && s_panel.y == 0);
-    assert(s_panel.width == lv_display_get_horizontal_resolution(lv_display_get_default()));
-    assert(s_panel.height == lv_display_get_vertical_resolution(lv_display_get_default()));
-    assert(lv_color_eq(lv_obj_get_style_bg_color(s_overlay, LV_PART_MAIN), lv_color_black()));
+    CHECK(ui_screensaver_is_active());
+    CHECK(s_lock.state() == LockscreenState::Locked);
+    CHECK(s_screen_off_backlight_raw < 0);
+    CHECK(backlight_raw == 128);
+    CHECK(s_panel.black);
+    CHECK((s_panel.x == 0 && s_panel.y == 0));
+    CHECK(s_panel.width == lv_display_get_horizontal_resolution(lv_display_get_default()));
+    CHECK(s_panel.height == lv_display_get_vertical_resolution(lv_display_get_default()));
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(s_overlay, LV_PART_MAIN), lv_color_black()));
 
     // Unlocking still works and reveals the wallpaper.
     fail_backlight_write = false;
     screensaver_timeout = "0";
     key(KEY_ESC, KBD_KEY_PRESSED, true);
     key(KEY_ESC, KBD_KEY_RELEASED, true);
-    assert(s_lock.state() == LockscreenState::PendingUnlock);
-    assert(!s_panel.black && s_panel.y == AppPageRoot::kTopBarHeightPx);
+    CHECK(s_lock.state() == LockscreenState::PendingUnlock);
+    CHECK((!s_panel.black && s_panel.y == AppPageRoot::kTopBarHeightPx));
     unlock_screensaver_from_pending_unlock();
 }
 
@@ -707,32 +708,32 @@ static void test_screensaver_battery_interaction()
     shutdown_warning();
     set_battery(30);
     init_warning();
-    assert(!visible());
+    CHECK(!visible());
     enter_lockscreen();
-    assert(ui_screensaver_is_active());
+    CHECK(ui_screensaver_is_active());
 
     // An unseen reminder is deferred until the working screen is fully visible.
     const int reads_before = battery_reads;
     set_battery(20);
     advance(3000);
-    assert(battery_reads > reads_before);
-    assert(flow.warning() == LowBatteryWarning::Reminder && !visible());
+    CHECK(battery_reads > reads_before);
+    CHECK((flow.warning() == LowBatteryWarning::Reminder && !visible()));
     update_warning(battery);
-    assert(!visible());
+    CHECK(!visible());
     advance(60000);
-    assert(!visible());
-    assert(lv_obj_get_child(lv_layer_top(), -1) == s_overlay);
+    CHECK(!visible());
+    CHECK(lv_obj_get_child(lv_layer_top(), -1) == s_overlay);
     snapshot_if_requested("BATTERY_SCREENSAVER_SNAPSHOT");
     unlock_screensaver();
-    assert(visible());
+    CHECK(visible());
     snapshot_if_requested("BATTERY_WAKE_SNAPSHOT");
     key(KEY_ENTER, KBD_KEY_PRESSED, true);
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
-    assert(!visible());
+    CHECK(!visible());
     enter_lockscreen();
     advance(3000);
     unlock_screensaver();
-    assert(!visible());
+    CHECK(!visible());
 
     // Charging and unplugging still rearm the reminder under the screensaver.
     enter_lockscreen();
@@ -740,35 +741,35 @@ static void test_screensaver_battery_interaction()
     advance(3000);
     set_battery(15);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::Reminder && !visible());
+    CHECK((flow.warning() == LowBatteryWarning::Reminder && !visible()));
     unlock_screensaver();
-    assert(visible());
+    CHECK(visible());
 
     // Hidden warnings do not flash, steal the foreground, or pause a countdown.
     set_battery(4);
     advance(3000);
-    assert(visible());
+    CHECK(visible());
     enter_lockscreen();
-    assert(!visible());
+    CHECK(!visible());
     const lv_opa_t hidden_opacity = lv_obj_get_style_bg_opa(tint, LV_PART_MAIN);
     advance(1000);
-    assert(!visible() && lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == hidden_opacity);
+    CHECK((!visible() && lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == hidden_opacity));
     set_battery(3);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown && !visible());
+    CHECK((flow.warning() == LowBatteryWarning::ShutdownCountdown && !visible()));
     advance(6000);
     unlock_screensaver();
-    assert(visible());
-    assert(flow.seconds_until_shutdown(lv_tick_get()) == 9);
-    assert(std::strcmp(lv_label_get_text(countdown_label), "Power off in 9s") == 0);
+    CHECK(visible());
+    CHECK(flow.seconds_until_shutdown(lv_tick_get()) == 9);
+    CHECK(std::strcmp(lv_label_get_text(countdown_label), "Power off in 9s") == 0);
     enter_lockscreen();
-    assert(!visible());
+    CHECK(!visible());
     const int shutdown_before = shutdown_calls;
     advance(8500);
-    assert(shutdown_calls == shutdown_before + 1 && !visible());
-    assert(lv_obj_get_child(lv_layer_top(), -1) == s_overlay);
+    CHECK((shutdown_calls == shutdown_before + 1 && !visible()));
+    CHECK(lv_obj_get_child(lv_layer_top(), -1) == s_overlay);
     advance(3000);
-    assert(shutdown_calls == shutdown_before + 1);
+    CHECK(shutdown_calls == shutdown_before + 1);
 
     // All cancellation paths continue to apply even with every warning hidden.
     for (int recovery : {0, 1, 2, 3}) {
@@ -783,10 +784,10 @@ static void test_screensaver_battery_interaction()
         else set_battery(25);
         const int shutdown_before_recovery = shutdown_calls;
         advance(3000);
-        assert(!visible() && shutdown_calls == shutdown_before_recovery);
-        assert(!flow.shutdown_due(lv_tick_get()));
+        CHECK((!visible() && shutdown_calls == shutdown_before_recovery));
+        CHECK(!flow.shutdown_due(lv_tick_get()));
         unlock_screensaver();
-        assert(visible() == (recovery == 2));
+        CHECK(visible() == (recovery == 2));
         enter_lockscreen();
     }
     stop_screensaver();
@@ -802,39 +803,39 @@ static void test_low_battery_sounds_respect_lockscreen()
     shutdown_warning();
     set_battery(30);
     init_warning();
-    assert(!visible());
+    CHECK(!visible());
 
     const int reminder_before = sound_plays("applaunch-arcade-refund.mp3");
     const int critical_before = sound_plays("applaunch-arcade-warning.mp3");
 
     enter_lockscreen();
-    assert(ui_screensaver_is_active());
+    CHECK(ui_screensaver_is_active());
     set_battery(20);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::Reminder && !visible());
+    CHECK((flow.warning() == LowBatteryWarning::Reminder && !visible()));
     advance(3000);
-    assert(sound_plays("applaunch-arcade-refund.mp3") == reminder_before);
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == reminder_before);
 
     unlock_screensaver();
-    assert(visible());
-    assert(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
+    CHECK(visible());
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
     advance(3000);
-    assert(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
 
     // Jumping straight into the shutdown countdown is still a single cue.
     enter_lockscreen();
     set_battery(2);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown && !visible());
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before);
+    CHECK((flow.warning() == LowBatteryWarning::ShutdownCountdown && !visible()));
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before);
     advance(1000);
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before);
 
     unlock_screensaver();
-    assert(visible());
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
+    CHECK(visible());
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
     advance(3000);
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
 
     stop_screensaver();
     shutdown_warning();
@@ -849,52 +850,52 @@ static void test_low_battery_sounds_rearm_while_locked()
     shutdown_warning();
     set_battery(15);
     init_warning();
-    assert(visible());
+    CHECK(visible());
 
     const int reminder_before = sound_plays("applaunch-arcade-refund.mp3");
 
     // Charge behind the lock, then unplug: the new Reminder is still deferred.
     enter_lockscreen();
-    assert(ui_screensaver_is_active());
+    CHECK(ui_screensaver_is_active());
     set_battery(15, true);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::None);
+    CHECK(flow.warning() == LowBatteryWarning::None);
     set_battery(15);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::Reminder && !visible());
-    assert(sound_plays("applaunch-arcade-refund.mp3") == reminder_before);
+    CHECK((flow.warning() == LowBatteryWarning::Reminder && !visible()));
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == reminder_before);
 
     unlock_screensaver();
-    assert(visible());
-    assert(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
+    CHECK(visible());
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
     advance(3000);
-    assert(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == reminder_before + 1);
 
     // The critical cue re-arms the same way after charging behind the lock.
     set_battery(25);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
     set_battery(4);
     advance(3000);
-    assert(visible());
+    CHECK(visible());
     const int critical_before = sound_plays("applaunch-arcade-warning.mp3");
 
     enter_lockscreen();
     set_battery(4, true);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::None);
+    CHECK(flow.warning() == LowBatteryWarning::None);
     set_battery(4);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::Low && !visible());
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before);
+    CHECK((flow.warning() == LowBatteryWarning::Low && !visible()));
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before);
 
     unlock_screensaver();
-    assert(visible());
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
+    CHECK(visible());
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
     set_battery(3);
     advance(3000);
-    assert(flow.warning() == LowBatteryWarning::ShutdownCountdown);
-    assert(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
+    CHECK(flow.warning() == LowBatteryWarning::ShutdownCountdown);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == critical_before + 1);
 
     stop_screensaver();
     shutdown_warning();
@@ -910,10 +911,10 @@ static void test_wallpaper_override()
     wallpaper_config_text = std::string("{\"lockscreen_wallpaper\": \"") +
                             TEST_CUSTOM_WALLPAPER + "\"}";
     ui_screensaver_init();
-    assert(wallpaper_config_reads > reads_before);
-    assert(s_background_cache.image());
-    assert(s_background_cache.image()->header.w == 100);
-    assert(s_background_cache.image()->header.h == 100);
+    CHECK(wallpaper_config_reads > reads_before);
+    REQUIRE(s_background_cache.image());
+    CHECK(s_background_cache.image()->header.w == 100);
+    CHECK(s_background_cache.image()->header.h == 100);
     ui_screensaver_deinit();
 
     /* A configured path the filesystem reports as unreadable keeps the
@@ -922,36 +923,36 @@ static void test_wallpaper_override()
     wallpaper_config_text =
         "{\"lockscreen_wallpaper\": \"/missing-custom-wallpaper.png\"}";
     ui_screensaver_init();
-    assert(s_background_cache.image());
-    assert(s_background_cache.image()->header.w == 320);
-    assert(s_background_cache.image()->header.h == 150);
+    REQUIRE(s_background_cache.image());
+    CHECK(s_background_cache.image()->header.w == 320);
+    CHECK(s_background_cache.image()->header.h == 150);
     ui_screensaver_deinit();
 
     /* A readable path that cannot be decoded falls back the same way. */
     wallpaper_exists_path = "/missing-custom-wallpaper.png";
     ui_screensaver_init();
-    assert(s_background_cache.image());
-    assert(s_background_cache.image()->header.w == 320);
-    assert(s_background_cache.image()->header.h == 150);
+    REQUIRE(s_background_cache.image());
+    CHECK(s_background_cache.image()->header.w == 320);
+    CHECK(s_background_cache.image()->header.h == 150);
     ui_screensaver_deinit();
 
     /* A malformed file is ignored the same way. */
     wallpaper_config_text = "not json";
     ui_screensaver_init();
-    assert(s_background_cache.image());
-    assert(s_background_cache.image()->header.w == 320);
+    REQUIRE(s_background_cache.image());
+    CHECK(s_background_cache.image()->header.w == 320);
     ui_screensaver_deinit();
 
     wallpaper_config_text.clear();
     wallpaper_exists_path.clear();
 }
 
-int main()
+TEST_CASE("low battery UI and lock screen")
 {
     using namespace launcher_battery_ui;
     lv_init();
     auto *display = lv_display_create(320, 170);
-    assert(display);
+    REQUIRE(display);
     LV_EVENT_KEYBOARD = lv_event_register_id();
     lv_obj_add_event_cb(lv_screen_active(), [](lv_event_t *) { ++custom_events; },
                        static_cast<lv_event_code_t>(LV_EVENT_KEYBOARD), nullptr);
@@ -959,7 +960,7 @@ int main()
     cp0_keyboard_set_key_filter(previous_filter);
     cp0_signal_config_api.append([](std::list<std::string> arguments,
                                     std::function<void(int, std::string)> reply) {
-        assert(!arguments.empty());
+        CHECK(!arguments.empty());
         const std::string command = arguments.front();
         if (command == "GetStr" && arguments.size() >= 2 &&
             *std::next(arguments.begin()) == lockscreen_pin::kConfigKey) {
@@ -975,7 +976,7 @@ int main()
     cp0_signal_system_play.append([](std::string asset) { played_sounds.push_back(asset); });
     cp0_signal_filesystem_api.append([](std::list<std::string> arguments,
                                         std::function<void(int, std::string)> reply) {
-        assert(!arguments.empty());
+        CHECK(!arguments.empty());
         const std::string command = arguments.front();
         if (command == "ReadFile") {
             ++wallpaper_config_reads;
@@ -996,7 +997,7 @@ int main()
     });
     cp0_signal_settings_api.append([](std::list<std::string> arguments,
                                       std::function<void(int, std::string)> reply) {
-        assert(!arguments.empty());
+        CHECK(!arguments.empty());
         const std::string command = arguments.front();
         if (command == "BacklightMax") {
             if (reply) reply(0, std::to_string(backlight_maximum));
@@ -1012,68 +1013,68 @@ int main()
                 if (reply) reply(0, std::to_string(backlight_raw));
             }
         } else {
-            assert(false);
+            CHECK(false);
         }
     });
     ui_screensaver_init();
-    assert(s_timer && s_overlay);
-    assert(s_background_cache.image());
+    REQUIRE((s_timer && s_overlay));
+    REQUIRE(s_background_cache.image());
     test_background_cache();
 
     set_battery(20);
     init_warning();
-    assert(visible());
-    assert(std::strstr(lv_label_get_text(message_label), "Press Enter to close"));
+    CHECK(visible());
+    CHECK(std::strstr(lv_label_get_text(message_label), "Press Enter to close"));
     // One refund cue per low-battery cycle, even though the timer re-renders.
-    assert(sound_plays("applaunch-arcade-refund.mp3") == 1);
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == 1);
     snapshot_if_requested();
     advance(60000);
-    assert(visible());
-    assert(sound_plays("applaunch-arcade-refund.mp3") == 1);
+    CHECK(visible());
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == 1);
     set_battery(19);
     advance(3000);
-    assert(std::strcmp(lv_label_get_text(countdown_label), "Battery: 19%") == 0);
-    assert(lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == LV_OPA_TRANSP);
-    assert(sound_plays("applaunch-arcade-refund.mp3") == 1);
+    CHECK(std::strcmp(lv_label_get_text(countdown_label), "Battery: 19%") == 0);
+    CHECK(lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == LV_OPA_TRANSP);
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == 1);
     key(KEY_ESC, KBD_KEY_PRESSED, true);
     key(KEY_ESC, KBD_KEY_RELEASED, true);
-    assert(visible());
+    CHECK(visible());
     key(KEY_ENTER, KBD_KEY_REPEATED, true);
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
-    assert(visible());
+    CHECK(visible());
 
     screensaver_timeout = "10";
     advance(10000);
     ::timer_cb(s_timer);
-    assert(ui_screensaver_is_active() && !visible());
+    CHECK((ui_screensaver_is_active() && !visible()));
     screensaver_timeout = "0";
     unlock_screensaver();
-    assert(visible());
+    CHECK(visible());
     key(KEY_DOWN, KBD_KEY_PRESSED, true);
     key(KEY_ENTER, KBD_KEY_PRESSED, true);
-    assert(!visible());
+    CHECK(!visible());
     key(KEY_ENTER, KBD_KEY_REPEATED, true);
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     key(KEY_DOWN, KBD_KEY_REPEATED, true);
     key(KEY_DOWN, KBD_KEY_RELEASED, true);
     key(KEY_ENTER, KBD_KEY_PRESSED, false);
     key(KEY_ENTER, KBD_KEY_RELEASED, false);
-    assert(previous_filter_calls == 2);
+    CHECK(previous_filter_calls == 2);
     advance(60000);
-    assert(!visible());
+    CHECK(!visible());
 
     set_battery(15, true);
     advance(3000);
     set_battery(15);
     advance(3000);
-    assert(visible());
+    CHECK(visible());
     // Recovery re-arms the reminder for the next low-battery cycle.
-    assert(sound_plays("applaunch-arcade-refund.mp3") == 2);
+    CHECK(sound_plays("applaunch-arcade-refund.mp3") == 2);
     key(KEY_KPENTER, KBD_KEY_PRESSED, true);
-    assert(!visible());
+    CHECK(!visible());
     key(KEY_KPENTER, KBD_KEY_RELEASED, true);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
 
     set_battery(10, true);
     advance(3000);
@@ -1082,54 +1083,54 @@ int main()
     key(KEY_ENTER, KBD_KEY_REPEATED, true);
     set_battery(10, false, false);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
     key(KEY_ENTER, KBD_KEY_RELEASED, true);
     set_battery(10);
     advance(3000);
-    assert(!visible());
+    CHECK(!visible());
 
     set_battery(4);
     advance(3000);
-    assert(visible());
-    assert(lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == LV_OPA_20);
-    assert(sound_plays("applaunch-arcade-warning.mp3") == 1);
+    CHECK(visible());
+    CHECK(lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == LV_OPA_20);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == 1);
     advance(500);
-    assert(lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == LV_OPA_50);
+    CHECK(lv_obj_get_style_bg_opa(tint, LV_PART_MAIN) == LV_OPA_50);
     key(KEY_ENTER, KBD_KEY_PRESSED, false);
     key(KEY_ENTER, KBD_KEY_RELEASED, false);
-    assert(visible());
+    CHECK(visible());
     advance(3000);
-    assert(sound_plays("applaunch-arcade-warning.mp3") == 1);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == 1);
 
     set_battery(3);
     advance(3000);
-    assert(std::strcmp(lv_label_get_text(countdown_label), "Power off in 15s") == 0);
+    CHECK(std::strcmp(lv_label_get_text(countdown_label), "Power off in 15s") == 0);
     // Low -> ShutdownCountdown promotes the same critical phase, not a new cue.
-    assert(sound_plays("applaunch-arcade-warning.mp3") == 1);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == 1);
     advance(12000);
     set_battery(3, true);
     advance(3000);
-    assert(shutdown_calls == 0 && !visible());
+    CHECK((shutdown_calls == 0 && !visible()));
     set_battery(3);
     advance(3000);
-    assert(sound_plays("applaunch-arcade-warning.mp3") == 2);
+    CHECK(sound_plays("applaunch-arcade-warning.mp3") == 2);
     advance(15000);
-    assert(shutdown_calls == 1);
+    CHECK(shutdown_calls == 1);
     advance(3000);
-    assert(shutdown_calls == 1);
+    CHECK(shutdown_calls == 1);
 
     set_battery(10);
     advance(3000);
     lv_obj_delete(message_label);
     advance(250);
-    assert(message_label && visible());
+    CHECK((message_label && visible()));
     test_hold_gesture_enters_lock();
     test_screensaver_panel();
     test_unlock_restarts_idle_timeout();
     test_screensaver_black_is_independent_of_backlight();
     shutdown_warning();
-    assert(!overlay && !warning_timer);
-    assert(cp0_keyboard_get_key_filter() == previous_filter);
+    CHECK((!overlay && !warning_timer));
+    CHECK(cp0_keyboard_get_key_filter() == previous_filter);
     test_screensaver_battery_interaction();
     test_low_battery_sounds_respect_lockscreen();
     test_low_battery_sounds_rearm_while_locked();
@@ -1139,5 +1140,4 @@ int main()
     cp0_keyboard_set_key_filter(nullptr);
     lv_display_delete(display);
     lv_deinit();
-    std::puts("Battery UI and keyboard dispatch checks passed");
 }

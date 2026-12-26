@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "hal_lvgl_bsp.h"
 
-#include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <list>
 #include <string>
@@ -20,13 +21,6 @@ extern "C" void emu_init_service_stubs(void);
 
 namespace {
 
-void check(bool condition, const char *message)
-{
-    if (condition) return;
-    std::fprintf(stderr, "service stubs test failed: %s\n", message);
-    std::exit(1);
-}
-
 template <typename Signal>
 void expect_unavailable(Signal &signal)
 {
@@ -38,10 +32,10 @@ void expect_unavailable(Signal &signal)
         code = result;
         message = std::move(data);
     });
-    check(calls == 1, "service callback should run once");
-    check(code == -2, "unavailable service returns -2");
-    check(message.find("unavailable in the emulator") != std::string::npos,
-          "unavailable service explains the failure");
+    CHECK_MESSAGE(calls == 1, "service callback should run once");
+    CHECK_MESSAGE(code == -2, "unavailable service returns -2");
+    CHECK_MESSAGE(message.find("unavailable in the emulator") != std::string::npos,
+                  "unavailable service explains the failure");
 }
 
 template <typename Signal>
@@ -60,8 +54,8 @@ void expect_unavailable_admin(Signal &signal)
                ++started_calls;
                started_code = code;
            });
-    check(started_calls == 1 && started_code == -2, "admin start reports unavailable");
-    check(complete_calls == 1 && complete_code == -2, "admin completion reports unavailable");
+    CHECK_MESSAGE((started_calls == 1 && started_code == -2), "admin start reports unavailable");
+    CHECK_MESSAGE((complete_calls == 1 && complete_code == -2), "admin completion reports unavailable");
 
     started_calls = complete_calls = 0;
     started_code = complete_code = 0;
@@ -71,12 +65,12 @@ void expect_unavailable_admin(Signal &signal)
                complete_code = code;
            },
            {});
-    check(complete_calls == 1 && complete_code == -2, "admin without start callback still completes");
+    CHECK_MESSAGE((complete_calls == 1 && complete_code == -2), "admin without start callback still completes");
 }
 
 } // namespace
 
-int main()
+TEST_CASE("emulator service stubs report unavailable responses")
 {
     emu_init_service_stubs();
     emu_init_service_stubs();
@@ -104,7 +98,5 @@ int main()
         ++cancel_calls;
         cancel_code = code;
     });
-    check(cancel_calls == 1 && cancel_code == -2, "sudo cancel reports unavailable");
-
-    std::puts("emulator service stubs: unavailable responses passed");
+    CHECK_MESSAGE((cancel_calls == 1 && cancel_code == -2), "sudo cancel reports unavailable");
 }

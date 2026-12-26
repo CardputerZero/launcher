@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "account_migration.h"
 
 #include <array>
@@ -12,11 +14,6 @@
 using namespace launch_wizard;
 
 namespace {
-
-bool expect(bool condition)
-{
-    return condition;
-}
 
 AccountMigrationRecord make_record()
 {
@@ -32,9 +29,8 @@ AccountMigrationRecord make_record()
 
 } // namespace
 
-bool test_account_migration()
+TEST_CASE("account migration resumes after a failure at every stage")
 {
-    bool passed = true;
     constexpr int stage_count = static_cast<int>(AccountMigrationStage::Complete);
     for (int failure = 0; failure < stage_count; ++failure) {
         AccountMigrationRecord value = make_record();
@@ -63,14 +59,18 @@ bool test_account_migration()
         };
         ops.clear = [&](std::string &) { cleared = true; return true; };
 
-        passed &= expect(!run_account_migration(value, ops).empty());
-        passed &= expect(journal.stage == static_cast<AccountMigrationStage>(failure));
+        CHECK(!run_account_migration(value, ops).empty());
+        CHECK(journal.stage == static_cast<AccountMigrationStage>(failure));
         value = journal;
-        passed &= expect(run_account_migration(value, ops).empty());
-        passed &= expect(cleared);
-        for (bool done : completed) passed &= expect(done);
+        CHECK(run_account_migration(value, ops).empty());
+        CHECK(cleared);
+        for (bool done : completed) CHECK(done);
     }
+}
 
+TEST_CASE("account migration reports a save failure and keeps the durable journal")
+{
+    constexpr int stage_count = static_cast<int>(AccountMigrationStage::Complete);
     AccountMigrationRecord value = make_record();
     std::array<bool, stage_count> completed{};
     int save_calls = 0;
@@ -91,8 +91,7 @@ bool test_account_migration()
     };
     ops.clear = [](std::string &) { return true; };
     const std::string error = run_account_migration(value, ops);
-    passed &= expect(error.find("disk full") != std::string::npos);
-    passed &= expect(completed[0] && completed[1]);
-    passed &= expect(durable.stage == AccountMigrationStage::MoveHome);
-    return passed;
+    CHECK(error.find("disk full") != std::string::npos);
+    CHECK((completed[0] && completed[1]));
+    CHECK(durable.stage == AccountMigrationStage::MoveHome);
 }

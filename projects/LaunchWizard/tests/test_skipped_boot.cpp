@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 // Covers the skip-path first boot with LAUNCH_WIZARD_DRY_RUN=1: when the OOBE is
 // skipped on a factory card (Imager provisioned the account), the wizard must
 // expand the root filesystem and reboot instead of handing off, and the next
@@ -39,14 +42,9 @@ constexpr const char *kRearmMarker = "/tmp/LaunchWizard-dry-run/rearm-run-oobe";
 constexpr const char *kExpansionAttempt =
     "/tmp/LaunchWizard-dry-run/skipped-boot-expansion.attempt";
 
-int failures = 0;
-
 void expect(bool condition, const std::string &message)
 {
-    if (!condition) {
-        std::cerr << "skipped boot test failed: " << message << '\n';
-        ++failures;
-    }
+    CHECK_MESSAGE(condition, message);
 }
 
 std::string read_file(const std::string &path)
@@ -188,7 +186,7 @@ void create_factory_marker()
 
 }  // namespace
 
-int main()
+TEST_CASE("LaunchWizard skipped boot expands, reboots and hands off")
 {
     using namespace launch_wizard;
 
@@ -198,8 +196,7 @@ int main()
 
     const std::string temp_directory = make_temp_directory();
     if (temp_directory.empty()) {
-        std::cerr << "could not create the skipped boot test directory\n";
-        return 1;
+        FAIL("could not create the skipped boot test directory");
     }
     const std::string desktop_root = temp_directory + "/desktop";
     const std::string lite_root = temp_directory + "/lite";
@@ -212,9 +209,8 @@ int main()
 
     if (setenv("LAUNCH_WIZARD_EXPANSION_ATTEMPT", kExpansionAttempt, 1) != 0 ||
         setenv("LAUNCH_WIZARD_DESKTOP_ROOT", desktop_root.c_str(), 1) != 0) {
-        std::cerr << "could not configure the dry-run test environment\n";
         remove_directory(temp_directory);
-        return 1;
+        FAIL("could not configure the dry-run test environment");
     }
 
     const std::string log_path = std::string(kDryRunDirectory) + "/skipped-boot.log";
@@ -603,11 +599,4 @@ int main()
     clear_markers();
     unlink(log_path.c_str());
     remove_directory(temp_directory);
-
-    if (failures != 0) {
-        std::cerr << "Wizard skipped boot tests failed (" << failures << ")\n";
-        return 1;
-    }
-    std::cout << "Wizard skipped boot tests passed\n";
-    return 0;
 }

@@ -4,39 +4,44 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/snake_game_model.hpp"
 
 #include <algorithm>
-#include <cassert>
 
-int main()
+TEST_CASE("SnakeGameModel initial state and direction queueing")
 {
     SnakeGameModel model(7);
-    assert(model.snake().size() == 3);
-    assert((model.snake().front() == SnakeGameModel::Point{20, 9}));
-    assert(model.direction() == SnakeGameModel::Direction::RIGHT);
-    assert(model.score() == 0);
-    assert(std::find(model.snake().begin(), model.snake().end(), model.food()) == model.snake().end());
+    CHECK(model.snake().size() == 3);
+    CHECK((model.snake().front() == SnakeGameModel::Point{20, 9}));
+    CHECK(model.direction() == SnakeGameModel::Direction::RIGHT);
+    CHECK(model.score() == 0);
+    CHECK(std::find(model.snake().begin(), model.snake().end(), model.food()) == model.snake().end());
 
     model.queue_direction(SnakeGameModel::Direction::LEFT);
-    assert(model.tick());
-    assert((model.snake().front() == SnakeGameModel::Point{21, 9}));
-    assert(model.direction() == SnakeGameModel::Direction::RIGHT);
+    CHECK(model.tick());
+    CHECK((model.snake().front() == SnakeGameModel::Point{21, 9}));
+    CHECK(model.direction() == SnakeGameModel::Direction::RIGHT);
 
     model.queue_direction(SnakeGameModel::Direction::UP);
-    assert(model.tick());
-    assert((model.snake().front() == SnakeGameModel::Point{21, 8}));
-    assert(model.direction() == SnakeGameModel::Direction::UP);
+    CHECK(model.tick());
+    CHECK((model.snake().front() == SnakeGameModel::Point{21, 8}));
+    CHECK(model.direction() == SnakeGameModel::Direction::UP);
 
     model.reset();
     bool alive = true;
     for (int step = 0; step < 20 && alive; ++step) alive = model.tick();
-    assert(!alive);
+    CHECK(!alive);
 
     model.reset();
-    assert((model.snake().front() == SnakeGameModel::Point{20, 9}));
-    assert(model.score() == 0);
+    CHECK((model.snake().front() == SnakeGameModel::Point{20, 9}));
+    CHECK(model.score() == 0);
+}
 
+TEST_CASE("SnakeGameModel tail entry without growing")
+{
     // Entering the tail's former cell is valid when the snake is not growing.
     SnakeGameModel tail_entry(7);
     const SnakeGameModel::Direction path[] = {
@@ -53,9 +58,9 @@ int main()
     };
     for (const auto direction : path) {
         tail_entry.queue_direction(direction);
-        assert(tail_entry.tick());
+        CHECK(tail_entry.tick());
     }
-    assert(tail_entry.score() == 10);
-    assert(tail_entry.snake().size() == 4);
-    assert((tail_entry.snake().front() == SnakeGameModel::Point{16, 7}));
+    CHECK(tail_entry.score() == 10);
+    CHECK(tail_entry.snake().size() == 4);
+    CHECK((tail_entry.snake().front() == SnakeGameModel::Point{16, 7}));
 }

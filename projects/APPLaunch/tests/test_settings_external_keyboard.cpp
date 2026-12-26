@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/settings/settings_external_keyboard.hpp"
 
 #include "hal_lvgl_bsp.h"
 #include "settings_tree_types.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <functional>
 #include <list>
 #include <string>
@@ -72,50 +74,49 @@ extern "C" int cp0_external_keyboard_config_enabled(void)
     return config_enabled();
 }
 
-int main()
+TEST_CASE("settings external keyboard reads, toggles, and persists state")
 {
     cp0_signal_config_api.append(fake_config_api);
 
     reset_state(0);
-    assert(cp0_external_keyboard_config_enabled() == 0);
+    CHECK(cp0_external_keyboard_config_enabled() == 0);
     bool flag = true;
     external_keyboard_api(SettingApiReadFlag, &flag);
-    assert(!flag);
+    CHECK(!flag);
     std::atomic_bool started{false};
     SettingApiReadFlagTimeStartData timed = std::make_tuple(true, &started);
     external_keyboard_api(SettingApiReadFlagTimeStart, &timed);
-    assert(!std::get<0>(timed));
+    CHECK(!std::get<0>(timed));
 
     external_keyboard_api(SettingApiActivate, nullptr);
-    assert(g_save_calls == 1);
-    assert(g_last_saved == 1);
-    assert(g_config_value == 1);
+    CHECK(g_save_calls == 1);
+    CHECK(g_last_saved == 1);
+    CHECK(g_config_value == 1);
     external_keyboard_api(SettingApiReadFlag, &flag);
-    assert(flag);
+    CHECK(flag);
 
     reset_state(1, false);
     external_keyboard_api(SettingApiActivate, nullptr);
-    assert(g_save_calls == 1);
-    assert(g_last_saved == -1);
-    assert(g_config_value == 1);
+    CHECK(g_save_calls == 1);
+    CHECK(g_last_saved == -1);
+    CHECK(g_config_value == 1);
     external_keyboard_api(SettingApiReadFlag, &flag);
-    assert(flag);
+    CHECK(flag);
 
     g_save_succeeds = true;
     external_keyboard_api(SettingApiActivate, nullptr);
-    assert(g_save_calls == 2);
-    assert(g_last_saved == 0);
-    assert(g_config_value == 0);
+    CHECK(g_save_calls == 2);
+    CHECK(g_last_saved == 0);
+    CHECK(g_config_value == 0);
     external_keyboard_api(SettingApiReadFlag, &flag);
-    assert(!flag);
+    CHECK(!flag);
 
     reset_state(0, false);
     external_keyboard_api(SettingApiActivate, nullptr);
-    assert(g_config_value == 0);
+    CHECK(g_config_value == 0);
     external_keyboard_api(SettingApiReadFlag, &flag);
-    assert(!flag);
+    CHECK(!flag);
 
     external_keyboard_api(SettingApiReadFlag, nullptr);
     external_keyboard_api(99, nullptr);
-    return 0;
 }

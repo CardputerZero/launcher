@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "command_runner.h"
 
 #include <errno.h>
@@ -13,20 +15,12 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
-#include <iostream>
 #include <string>
 #include <thread>
 
 namespace {
 
 using namespace std::chrono_literals;
-
-bool expect(bool condition, const char *message)
-{
-    if (!condition)
-        std::cerr << "command runner: " << message << '\n';
-    return condition;
-}
 
 launch_wizard::CommandOptions fast_options()
 {
@@ -45,20 +39,18 @@ pid_t output_pid(const std::string &output)
 
 }  // namespace
 
-bool test_command_runner()
+TEST_CASE("command runner: timeout, cancellation, descendant cleanup and output bounds")
 {
-    bool passed = true;
-
     auto options = fast_options();
     auto started = std::chrono::steady_clock::now();
     auto result = launch_wizard::run_command_process(
         {"/bin/sh", "-c", "while :; do sleep 10; done"}, nullptr, options);
     auto elapsed = std::chrono::steady_clock::now() - started;
-    passed &= expect(result.timed_out && result.code == 124,
-                     "a permanently blocked command must time out");
-    passed &= expect(elapsed < 2s, "timeout must return promptly");
-    passed &= expect(result.output.find("retry") != std::string::npos,
-                     "timeout must explain recovery");
+    CHECK_MESSAGE((result.timed_out && result.code == 124),
+                  "command runner: a permanently blocked command must time out");
+    CHECK_MESSAGE(elapsed < 2s, "command runner: timeout must return promptly");
+    CHECK_MESSAGE(result.output.find("retry") != std::string::npos,
+                  "command runner: timeout must explain recovery");
 
     options = fast_options();
     started = std::chrono::steady_clock::now();
@@ -66,8 +58,8 @@ bool test_command_runner()
         {"/bin/sh", "-c", "trap '' TERM; echo $$; while :; do sleep 10; done"},
         nullptr, options);
     elapsed = std::chrono::steady_clock::now() - started;
-    passed &= expect(result.timed_out && elapsed < 2s,
-                     "a command that ignores TERM must be killed after grace");
+    CHECK_MESSAGE((result.timed_out && elapsed < 2s),
+                  "command runner: a command that ignores TERM must be killed after grace");
 
     options = fast_options();
     options.timeout = 2s;
@@ -76,12 +68,12 @@ bool test_command_runner()
         {"/bin/sh", "-c", "sleep 30 & echo $!; exit 0"}, nullptr, options);
     elapsed = std::chrono::steady_clock::now() - started;
     const pid_t descendant = output_pid(result.output);
-    passed &= expect(result.code == 0 && elapsed < 1s,
-                     "a descendant holding stdout must not hold the caller open");
+    CHECK_MESSAGE((result.code == 0 && elapsed < 1s),
+                  "command runner: a descendant holding stdout must not hold the caller open");
     if (descendant > 0) {
         std::this_thread::sleep_for(30ms);
-        passed &= expect(kill(descendant, 0) != 0 && errno == ESRCH,
-                         "a pipe-holding descendant must be reclaimed");
+        CHECK_MESSAGE((kill(descendant, 0) != 0 && errno == ESRCH),
+                      "command runner: a pipe-holding descendant must be reclaimed");
     }
 
     options = fast_options();
@@ -91,9 +83,10 @@ bool test_command_runner()
     result = launch_wizard::run_command_process(
         {"/bin/sh", "-c", "dd if=/dev/zero bs=4096 count=64 2>/dev/null; wc -c"},
         &input, options);
-    passed &= expect(result.code == 0, "stdout and stdin must make progress concurrently");
-    passed &= expect(result.output.size() <= 1044,
-                     "captured output must remain bounded");
+    CHECK_MESSAGE(result.code == 0,
+                  "command runner: stdout and stdin must make progress concurrently");
+    CHECK_MESSAGE(result.output.size() <= 1044,
+                  "command runner: captured output must remain bounded");
 
     std::atomic<bool> cancel{false};
     options = fast_options();
@@ -106,17 +99,16 @@ bool test_command_runner()
     result = launch_wizard::run_command_process(
         {"/bin/sh", "-c", "while :; do sleep 10; done"}, nullptr, options);
     cancel_thread.join();
-    passed &= expect(result.was_cancelled && result.code == 125,
-                     "cancellation must stop an in-flight command");
-    passed &= expect(result.output.find("retry") != std::string::npos,
-                     "cancellation must explain recovery");
+    CHECK_MESSAGE((result.was_cancelled && result.code == 125),
+                  "command runner: cancellation must stop an in-flight command");
+    CHECK_MESSAGE(result.output.find("retry") != std::string::npos,
+                  "command runner: cancellation must explain recovery");
 
     options = fast_options();
     options.timeout = 2s;
     const std::string unread_input(256 * 1024, 'x');
     result = launch_wizard::run_command_process(
         {"/bin/sh", "-c", "exit 7"}, &unread_input, options);
-    passed &= expect(result.code == 7,
-                     "early stdin closure must not terminate or block the caller");
-    return passed;
+    CHECK_MESSAGE(result.code == 7,
+                  "command runner: early stdin closure must not terminate or block the caller");
 }

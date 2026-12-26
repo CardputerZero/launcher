@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../../SDK/components/utilities/include/doctest.h"
+
 #include "../../main/ui/settings/settings_lock_pin_page.hpp"
 #include "../../main/ui/model/lockscreen_pin.hpp"
 #include "../../main/ui/esc_hold_hint_controller.h"
@@ -6,7 +9,6 @@
 #include "input_keys.h"
 
 #include <atomic>
-#include <cassert>
 #include <chrono>
 #include <cstring>
 #include <list>
@@ -61,9 +63,9 @@ static void fake_config(std::list<std::string> arguments, std::function<void(int
     if (command == "GetStr") {
         const std::string key = it == arguments.end() ? std::string() : *it++;
         const std::string fallback = it == arguments.end() ? std::string() : *it++;
-        assert(it == arguments.end());
-        assert(key == lockscreen_pin::kConfigKey);
-        assert(fallback.empty());
+        CHECK(it == arguments.end());
+        CHECK(key == lockscreen_pin::kConfigKey);
+        CHECK(fallback.empty());
         ++get_calls;
         if (reply) reply(get_fails ? -1 : 0, get_fails ? "read failed" : config_record);
         return;
@@ -71,9 +73,9 @@ static void fake_config(std::list<std::string> arguments, std::function<void(int
     if (command == "SetManyAndSave") {
         const std::string key = it == arguments.end() ? std::string() : *it++;
         const std::string value = it == arguments.end() ? std::string() : *it++;
-        assert(it == arguments.end());
-        assert(key == lockscreen_pin::kConfigKey);
-        assert(value.empty() || lockscreen_pin::record_valid(value));
+        CHECK(it == arguments.end());
+        CHECK(key == lockscreen_pin::kConfigKey);
+        CHECK((value.empty() || lockscreen_pin::record_valid(value)));
         ++save_calls;
         if (save_fails) {
             if (reply) reply(-1, "save failed");
@@ -87,7 +89,7 @@ static void fake_config(std::list<std::string> arguments, std::function<void(int
         if (reply) reply(0, "ok");
         return;
     }
-    assert(false);
+    CHECK(false);
 }
 
 static void pump(LvSettingLockPinPage &page)
@@ -99,7 +101,7 @@ static void pump(LvSettingLockPinPage &page)
     }
     lv_tick_inc(25);
     lv_timer_handler();
-    assert(!page.pending_);
+    CHECK(!page.pending_);
 }
 
 static void native_key(LvSettingLockPinPage &page, uint32_t key)
@@ -131,11 +133,11 @@ static void type_pin(const char *pin)
         keyboard_key(digit_key(pin[index]), pin[index]);
 }
 
-int main()
+TEST_CASE("lock pin settings page")
 {
     lv_init();
     auto *display = lv_display_create(320, 150);
-    assert(display);
+    REQUIRE(display);
     LV_EVENT_KEYBOARD = lv_event_register_id();
     cp0_signal_config_api.append(fake_config);
 
@@ -156,117 +158,117 @@ int main()
         pump(*lock_page);
         lock_page->LoadNextPage();
         lock_page->LeaveNextPage();
-        assert(get_calls == 1);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(lock_page->model_.enabled());
-        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: On");
-        assert(std::string(lv_label_get_text(lock_page->menu_labels_[0])) == "Change PIN");
-        assert(std::string(lv_label_get_text(lock_page->menu_labels_[1])) == "Turn Off");
-        assert(!lock_page->keyboard_mode_saved_);
-        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
+        CHECK(get_calls == 1);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(lock_page->model_.enabled());
+        CHECK(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: On");
+        CHECK(std::string(lv_label_get_text(lock_page->menu_labels_[0])) == "Change PIN");
+        CHECK(std::string(lv_label_get_text(lock_page->menu_labels_[1])) == "Turn Off");
+        CHECK(!lock_page->keyboard_mode_saved_);
+        CHECK((input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0));
 
         native_key(*lock_page, LV_KEY_DOWN);
-        assert(lock_page->menu_selected_ == 1);
+        CHECK(lock_page->menu_selected_ == 1);
         native_key(*lock_page, LV_KEY_UP);
-        assert(lock_page->menu_selected_ == 0);
+        CHECK(lock_page->menu_selected_ == 0);
         native_key(*lock_page, LV_KEY_ENTER);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
-        assert(lock_page->keyboard_mode_saved_);
-        assert(input_context == KBD_INPUT_CONTEXT_TEXT && intercept == 1);
-        assert(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Enter current PIN");
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
+        CHECK(lock_page->keyboard_mode_saved_);
+        CHECK((input_context == KBD_INPUT_CONTEXT_TEXT && intercept == 1));
+        CHECK(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Enter current PIN");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
 
         keyboard_key(KEY_1, '1');
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
         keyboard_key(KEY_2, '2', KBD_KEY_RELEASED);
         keyboard_key(KEY_2, '2', KBD_KEY_REPEATED);
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
         keyboard_key(KEY_BACKSPACE, '\0');
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
         keyboard_key(KEY_1, '1');
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "*_____");
         keyboard_key(KEY_DELETE, '\0');
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
         keyboard_key(KEY_1, '!');
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
         type_pin("000000");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Wrong PIN");
-        assert(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "Wrong PIN");
+        CHECK(std::string(lv_label_get_text(lock_page->mask_label_)) == "______");
 
         keyboard_key(KEY_ESC, '\0');
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(!lock_page->keyboard_mode_saved_);
-        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
-        assert(back_calls == 0);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(!lock_page->keyboard_mode_saved_);
+        CHECK((input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0));
+        CHECK(back_calls == 0);
 
         native_key(*lock_page, LV_KEY_ENTER);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
         type_pin("123456");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::EnterNew);
-        assert(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Enter new PIN (6 digits)");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::EnterNew);
+        CHECK(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Enter new PIN (6 digits)");
         type_pin("654321");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::ConfirmNew);
-        assert(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Confirm new PIN");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::ConfirmNew);
+        CHECK(std::string(lv_label_get_text(lock_page->prompt_label_)) == "Confirm new PIN");
         type_pin("654321");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
-        assert(!esc_home_enabled);
-        assert(!lock_page->keyboard_mode_saved_);
-        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        CHECK(!esc_home_enabled);
+        CHECK(!lock_page->keyboard_mode_saved_);
+        CHECK((input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0));
         pump(*lock_page);
-        assert(esc_home_enabled);
-        assert(save_calls == 1);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(lock_page->model_.enabled());
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "PIN saved");
-        assert(lockscreen_pin::verify_pin(config_record, "654321"));
+        CHECK(esc_home_enabled);
+        CHECK(save_calls == 1);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(lock_page->model_.enabled());
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "PIN saved");
+        CHECK(lockscreen_pin::verify_pin(config_record, "654321"));
 
         native_key(*lock_page, LV_KEY_DOWN);
-        assert(lock_page->menu_selected_ == 1);
+        CHECK(lock_page->menu_selected_ == 1);
         native_key(*lock_page, LV_KEY_ENTER);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::EnterCurrent);
         type_pin("654321");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
         pump(*lock_page);
-        assert(save_calls == 2);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(!lock_page->model_.enabled());
-        assert(config_record.empty());
-        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Off");
-        assert(std::string(lv_label_get_text(lock_page->menu_labels_[0])) == "Set PIN");
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "PIN turned off");
+        CHECK(save_calls == 2);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(!lock_page->model_.enabled());
+        CHECK(config_record.empty());
+        CHECK(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Off");
+        CHECK(std::string(lv_label_get_text(lock_page->menu_labels_[0])) == "Set PIN");
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "PIN turned off");
 
         save_fails = true;
         native_key(*lock_page, LV_KEY_ENTER);
         type_pin("123123");
         type_pin("123123");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
-        assert(!esc_home_enabled);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        CHECK(!esc_home_enabled);
         pump(*lock_page);
-        assert(esc_home_enabled);
-        assert(save_calls == 3);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(!lock_page->model_.enabled());
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN save failed");
+        CHECK(esc_home_enabled);
+        CHECK(save_calls == 3);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(!lock_page->model_.enabled());
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN save failed");
         save_fails = false;
 
         save_reply_weird = true;
         native_key(*lock_page, LV_KEY_ENTER);
         type_pin("444444");
         type_pin("444444");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
         pump(*lock_page);
-        assert(save_calls == 4);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(!lock_page->model_.enabled());
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN save failed");
+        CHECK(save_calls == 4);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(!lock_page->model_.enabled());
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN save failed");
         save_reply_weird = false;
 
         native_key(*lock_page, LV_KEY_ESC);
-        assert(back_calls == 1);
+        CHECK(back_calls == 1);
         native_key(*lock_page, LV_KEY_ENTER);
-        assert(back_calls == 1);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(back_calls == 1);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
     }
 
     {
@@ -277,17 +279,17 @@ int main()
             lv_screen_active(), tree.begin(), [&back_calls] { ++back_calls; });
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
-        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN read failed");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
+        CHECK(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN read failed");
         get_fails = false;
         config_record = record_for("135790");
         native_key(*lock_page, LV_KEY_ENTER);
         pump(*lock_page);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(lock_page->model_.enabled());
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(lock_page->model_.enabled());
         native_key(*lock_page, LV_KEY_ESC);
-        assert(back_calls == 1);
+        CHECK(back_calls == 1);
     }
 
     {
@@ -297,14 +299,14 @@ int main()
             lv_screen_active(), tree.begin(), [] {});
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
-        assert(!lock_page->model_.enabled());
-        assert(lock_page->model_.has_invalid_record());
-        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Off");
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Invalid PIN setting; turned off");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Menu);
+        CHECK(!lock_page->model_.enabled());
+        CHECK(lock_page->model_.has_invalid_record());
+        CHECK(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Off");
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "Invalid PIN setting; turned off");
         native_key(*lock_page, LV_KEY_DOWN);
         native_key(*lock_page, LV_KEY_UP);
-        assert(lock_page->menu_selected_ == 0);
+        CHECK(lock_page->menu_selected_ == 0);
     }
 
     {
@@ -315,10 +317,10 @@ int main()
             lv_screen_active(), tree.begin(), [&back_calls] { ++back_calls; });
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
-        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
+        CHECK(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
         native_key(*lock_page, LV_KEY_ESC);
-        assert(back_calls == 1);
+        CHECK(back_calls == 1);
     }
 
     {
@@ -329,9 +331,9 @@ int main()
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
         throw_config = false;
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
-        assert(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
-        assert(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN read failed");
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::LoadFailed);
+        CHECK(std::string(lv_label_get_text(lock_page->state_label_)) == "Status: Unknown");
+        CHECK(std::string(lv_label_get_text(lock_page->status_label_)) == "Lock PIN read failed");
     }
 
     {
@@ -342,10 +344,10 @@ int main()
         auto *lock_page = static_cast<LvSettingLockPinPage *>(page.get());
         pump(*lock_page);
         native_key(*lock_page, LV_KEY_ENTER);
-        assert(lock_page->keyboard_mode_saved_);
-        assert(input_context == KBD_INPUT_CONTEXT_TEXT && intercept == 1);
+        CHECK(lock_page->keyboard_mode_saved_);
+        CHECK((input_context == KBD_INPUT_CONTEXT_TEXT && intercept == 1));
         page.reset();
-        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
+        CHECK((input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0));
         keyboard_key(KEY_1, '1');
     }
 
@@ -361,11 +363,11 @@ int main()
         native_key(*lock_page, LV_KEY_DOWN);
         native_key(*lock_page, LV_KEY_ENTER);
         type_pin("123456");
-        assert(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
-        assert(!esc_home_enabled);
+        CHECK(lock_page->model_.step() == LockPinSettingsModel::Step::Saving);
+        CHECK(!esc_home_enabled);
         page.reset();
-        assert(esc_home_enabled);
-        assert(input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0);
+        CHECK(esc_home_enabled);
+        CHECK((input_context == KBD_INPUT_CONTEXT_NAVIGATION && intercept == 0));
         config_record.clear();
     }
 
@@ -374,27 +376,27 @@ int main()
         get_fails = false;
         bool flag = true;
         settings_lock_pin_status_api(SettingApiReadFlag, &flag);
-        assert(!flag);
+        CHECK(!flag);
         std::atomic_bool started{false};
         SettingApiReadFlagTimeStartData timed = std::make_tuple(true, &started);
         settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
-        assert(!std::get<0>(timed));
+        CHECK(!std::get<0>(timed));
         config_record = record_for("123456");
         settings_lock_pin_status_api(SettingApiReadFlag, &flag);
-        assert(flag);
+        CHECK(flag);
         timed = std::make_tuple(false, &started);
         settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
-        assert(std::get<0>(timed));
+        CHECK(std::get<0>(timed));
         config_record = "garbage";
         flag = true;
         settings_lock_pin_status_api(SettingApiReadFlag, &flag);
-        assert(!flag);
+        CHECK(!flag);
         timed = std::make_tuple(true, &started);
         settings_lock_pin_status_api(SettingApiReadFlagTimeStart, &timed);
-        assert(!std::get<0>(timed));
+        CHECK(!std::get<0>(timed));
         get_fails = true;
         settings_lock_pin_status_api(SettingApiReadFlag, &flag);
-        assert(!flag);
+        CHECK(!flag);
         get_fails = false;
         settings_lock_pin_status_api(SettingApiActivate, nullptr);
         config_record.clear();
@@ -404,5 +406,4 @@ int main()
     cp0_keyboard_set_input_context(KBD_INPUT_CONTEXT_NAVIGATION);
     lv_display_delete(display);
     lv_deinit();
-    return 0;
 }

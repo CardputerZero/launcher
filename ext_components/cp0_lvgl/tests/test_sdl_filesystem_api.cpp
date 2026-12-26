@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_lvgl_app.h"
 #include "hal/hal_paths.h"
 #include "hal_lvgl_bsp.h"
 
-#include <cassert>
 #include <list>
 #include <string>
 
@@ -38,34 +40,37 @@ Reply call(std::list<std::string> arguments)
 
 } // namespace
 
-int main()
+TEST_CASE("sdl filesystem api path resolution and directory watch")
 {
     hal_paths_init("/opt/test-data");
     init_filesystem();
     init_filesystem();
 
     Reply missing = call({});
-    assert(missing.callbacks == 1 && missing.code == -1);
-    assert(cp0_file_path("icon.PNG") == "/opt/test-data/APPLaunch/share/images/icon.PNG");
-    assert(cp0_file_path("APPLaunch/share/font/a.ttf") ==
-           "/opt/test-data/APPLaunch/share/font/a.ttf");
-    assert(cp0_file_path("share/audio/tone.ogg") ==
-           "/opt/test-data/APPLaunch/share/audio/tone.ogg");
-    assert(cp0_file_path("share/images/../secret.png").empty());
-    assert(cp0_file_path("plain.txt") == "plain.txt");
+    CHECK(missing.callbacks == 1);
+    CHECK(missing.code == -1);
+    CHECK(cp0_file_path("icon.PNG") == "/opt/test-data/APPLaunch/share/images/icon.PNG");
+    CHECK(cp0_file_path("APPLaunch/share/font/a.ttf") ==
+          "/opt/test-data/APPLaunch/share/font/a.ttf");
+    CHECK(cp0_file_path("share/audio/tone.ogg") ==
+          "/opt/test-data/APPLaunch/share/audio/tone.ogg");
+    CHECK(cp0_file_path("share/images/../secret.png").empty());
+    CHECK(cp0_file_path("plain.txt") == "plain.txt");
 
     Reply started = call({"WatchStart", "/tmp"});
-    assert(started.code == 0 && !started.data.empty());
+    CHECK(started.code == 0);
+    CHECK(!started.data.empty());
     Reply polled = call({"WatchPoll", started.data});
-    assert(polled.code == 0 && (polled.data == "0" || polled.data == "1"));
-    assert(call({"WatchPoll", "123456789"}).code == -1);
-    assert(call({"WatchStop", started.data}).code == 0);
-    assert(call({"WatchStop", started.data}).code == -1);
+    CHECK(polled.code == 0);
+    CHECK((polled.data == "0" || polled.data == "1"));
+    CHECK(call({"WatchPoll", "123456789"}).code == -1);
+    CHECK(call({"WatchStop", started.data}).code == 0);
+    CHECK(call({"WatchStop", started.data}).code == -1);
 
     cp0_watcher_t watcher = cp0_dir_watch_start("/tmp");
-    assert(watcher != nullptr && cp0_dir_watch_poll(watcher) >= 0);
+    REQUIRE(watcher != nullptr);
+    CHECK(cp0_dir_watch_poll(watcher) >= 0);
     cp0_dir_watch_stop(watcher);
     cp0_dir_watch_stop(watcher);
-    assert(cp0_dir_watch_poll(watcher) == -1);
-    return 0;
+    CHECK(cp0_dir_watch_poll(watcher) == -1);
 }

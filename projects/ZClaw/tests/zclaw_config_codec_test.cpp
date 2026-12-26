@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_config_codec.h"
 
-#include <cassert>
 #include <string>
 #include <vector>
 
-int main()
+TEST_CASE("config field codec round-trips and validates encodings")
 {
     const std::vector<std::string> values = {
         "",
@@ -19,21 +21,24 @@ int main()
         "trailing\\",
     };
     for (const std::string &value : values)
-        assert(zclaw::decode_config_field(zclaw::encode_config_field(value)) == value);
+        CHECK(zclaw::decode_config_field(zclaw::encode_config_field(value)) == value);
 
-    assert(zclaw::decode_config_field("unknown\\qescape\\") == "unknownqescape\\");
-    assert(zclaw::is_valid_config_field_encoding("slash\\\\tab\\tline\\n"));
-    assert(!zclaw::is_valid_config_field_encoding("trailing\\"));
-    assert(!zclaw::is_valid_config_field_encoding("unknown\\qescape"));
+    CHECK(zclaw::decode_config_field("unknown\\qescape\\") == "unknownqescape\\");
+    CHECK(zclaw::is_valid_config_field_encoding("slash\\\\tab\\tline\\n"));
+    CHECK(!zclaw::is_valid_config_field_encoding("trailing\\"));
+    CHECK(!zclaw::is_valid_config_field_encoding("unknown\\qescape"));
+}
 
+TEST_CASE("config line splitting preserves empty fields")
+{
     const std::vector<std::string> empty = zclaw::split_config_line("");
-    assert(empty.size() == 1 && empty[0].empty());
+    REQUIRE(empty.size() == 1);
+    CHECK(empty[0].empty());
 
     const std::vector<std::string> fields = zclaw::split_config_line("a\t\tc\t");
-    assert(fields.size() == 4);
-    assert(fields[0] == "a");
-    assert(fields[1].empty());
-    assert(fields[2] == "c");
-    assert(fields[3].empty());
-    return 0;
+    REQUIRE(fields.size() == 4);
+    CHECK(fields[0] == "a");
+    CHECK(fields[1].empty());
+    CHECK(fields[2] == "c");
+    CHECK(fields[3].empty());
 }

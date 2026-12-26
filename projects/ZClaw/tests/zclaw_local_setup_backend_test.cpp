@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_local_cli_service.h"
 
 #include "zclaw_process_executor.h"
 
-#include <cassert>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -30,11 +32,11 @@ std::string read_file(const std::filesystem::path &path)
 
 }  // namespace
 
-int main()
+TEST_CASE("local setup backend stores the api key without leaking it into argv")
 {
     char home_template[] = "/tmp/zclaw-local-backend-XXXXXX";
     const char *created_home = ::mkdtemp(home_template);
-    assert(created_home);
+    REQUIRE(created_home != nullptr);
     const std::filesystem::path home(created_home);
     const std::filesystem::path binary = home / ".zeroclaw/bin/zeroclaw";
     const std::filesystem::path argv_log = home / "argv.log";
@@ -56,10 +58,10 @@ int main()
               "  printf 'zclaw\\n'\n"
               "fi\n";
     script.close();
-    assert(::chmod(binary.c_str(), 0700) == 0);
-    assert(::setenv("HOME", home.c_str(), 1) == 0);
-    assert(::setenv("ZCLAW_TEST_ARGV_LOG", argv_log.c_str(), 1) == 0);
-    assert(::setenv("ZCLAW_TEST_SECRET_LOG", secret_log.c_str(), 1) == 0);
+    CHECK(::chmod(binary.c_str(), 0700) == 0);
+    REQUIRE(::setenv("HOME", home.c_str(), 1) == 0);
+    REQUIRE(::setenv("ZCLAW_TEST_ARGV_LOG", argv_log.c_str(), 1) == 0);
+    REQUIRE(::setenv("ZCLAW_TEST_SECRET_LOG", secret_log.c_str(), 1) == 0);
 
     auto processes = std::make_shared<zclaw::ProcessExecutor>();
     zclaw::CliService service = zclaw::make_local_cli_service(processes);
@@ -73,14 +75,14 @@ int main()
     provider.api_key = "secret-backend-sentinel";
     provider.wire_api = "responses";
     std::string error;
-    if (!service.apply_config(&config, provider, &error)) {
+    const bool applied = service.apply_config(&config, provider, &error);
+    if (!applied) {
         std::cerr << error << '\n';
-        assert(false);
     }
+    REQUIRE_MESSAGE(applied, error);
 
-    assert(read_file(secret_log) == provider.api_key);
-    assert(read_file(argv_log).find(provider.api_key) == std::string::npos);
+    CHECK(read_file(secret_log) == provider.api_key);
+    CHECK(read_file(argv_log).find(provider.api_key) == std::string::npos);
 
     std::filesystem::remove_all(home);
-    return 0;
 }

@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_http_cancellation.h"
 
 #include <atomic>
-#include <cassert>
 #include <thread>
 #include <utility>
 
-int main()
+TEST_CASE("zclaw::HttpCancellationRegistry shutdown and registration lifecycle")
 {
     zclaw::HttpCancellationRegistry registry;
     std::atomic<int> stopped{0};
@@ -19,29 +21,29 @@ int main()
     {
         zclaw::HttpCancellationRegistration completed =
             registry.register_request([&stopped] { ++stopped; });
-        assert(completed.active());
+        CHECK(completed.active());
     }
     registry.shutdown();
-    assert(stopped == 0);
+    CHECK(stopped == 0);
     registry.shutdown();
 
     zclaw::HttpCancellationRegistration rejected =
         registry.register_request([&stopped] { ++stopped; });
-    assert(!rejected.active());
-    assert(registry.shutdown_requested());
-    assert(stopped == 0);
+    CHECK(!rejected.active());
+    CHECK(registry.shutdown_requested());
+    CHECK(stopped == 0);
 
     zclaw::HttpCancellationRegistry active_registry;
     auto first = active_registry.register_request([&stopped] { ++stopped; });
     auto second = active_registry.register_request([&stopped] { ++stopped; });
-    assert(first.active());
-    assert(second.active());
+    CHECK(first.active());
+    CHECK(second.active());
     zclaw::HttpCancellationRegistration moved = std::move(first);
-    assert(!first.active());
-    assert(moved.active());
+    CHECK(!first.active());
+    CHECK(moved.active());
     second.reset();
     active_registry.shutdown();
-    assert(stopped == 1);
+    CHECK(stopped == 1);
     moved.reset();
 
     for (int iteration = 0; iteration < 100; ++iteration) {
@@ -55,9 +57,7 @@ int main()
         std::thread shutdown([&racing_registry] { racing_registry.shutdown(); });
         unregister.join();
         shutdown.join();
-        assert(racing_stops >= 0);
-        assert(racing_stops <= 1);
+        CHECK(racing_stops >= 0);
+        CHECK(racing_stops <= 1);
     }
-
-    return 0;
 }

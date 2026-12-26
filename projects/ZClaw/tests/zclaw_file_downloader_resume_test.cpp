@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_file_downloader.h"
 
 #include <arpa/inet.h>
@@ -91,7 +94,7 @@ std::string read_file(const std::string &path)
 
 }  // namespace
 
-int main()
+TEST_CASE("zclaw file downloader resumes a partial download")
 {
     const std::string output_path = "/tmp/zclaw-resume-test.part";
     std::string error;
@@ -105,16 +108,21 @@ int main()
                 "Content-Range: bytes 5-10/11\r\n"
                 "Content-Length: 6\r\nConnection: close\r\n\r\n world");
         });
-        assert(zclaw::FileDownloader().download(
+        CHECK(zclaw::FileDownloader().download(
             server.url(), output_path, &error,
             [&final_bytes](const zclaw::DownloadProgress &progress) {
                 final_bytes = progress.downloaded_bytes;
             }));
     }
-    assert(error.empty());
-    assert(read_file(output_path) == "hello world");
-    assert(final_bytes == 11);
+    CHECK(error.empty());
+    CHECK(read_file(output_path) == "hello world");
+    CHECK(final_bytes == 11);
+}
 
+TEST_CASE("zclaw file downloader replaces a partial file on a 200 response")
+{
+    const std::string output_path = "/tmp/zclaw-resume-test.part";
+    std::string error;
     write_file(output_path, "old partial");
     {
         OneShotServer server([](const std::string &request) {
@@ -123,11 +131,16 @@ int main()
                 "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n"
                 "Connection: close\r\n\r\nreplacement");
         });
-        assert(zclaw::FileDownloader().download(server.url(), output_path,
+        CHECK(zclaw::FileDownloader().download(server.url(), output_path,
                                                  &error));
     }
-    assert(read_file(output_path) == "replacement");
+    CHECK(read_file(output_path) == "replacement");
+}
 
+TEST_CASE("zclaw file downloader treats 416 as an already complete file")
+{
+    const std::string output_path = "/tmp/zclaw-resume-test.part";
+    std::string error;
     write_file(output_path, "complete");
     {
         OneShotServer server([](const std::string &request) {
@@ -137,11 +150,16 @@ int main()
                 "Content-Range: bytes */8\r\nContent-Length: 0\r\n"
                 "Connection: close\r\n\r\n");
         });
-        assert(zclaw::FileDownloader().download(server.url(), output_path,
+        CHECK(zclaw::FileDownloader().download(server.url(), output_path,
                                                  &error));
     }
-    assert(read_file(output_path) == "complete");
+    CHECK(read_file(output_path) == "complete");
+}
 
+TEST_CASE("zclaw file downloader fails and keeps partial bytes on a short 206")
+{
+    const std::string output_path = "/tmp/zclaw-resume-test.part";
+    std::string error;
     write_file(output_path, "hello");
     {
         OneShotServer server([](const std::string &) {
@@ -150,10 +168,9 @@ int main()
                 "Content-Range: bytes 5-10/11\r\n"
                 "Content-Length: 6\r\nConnection: close\r\n\r\n wo");
         });
-        assert(!zclaw::FileDownloader().download(server.url(), output_path,
+        CHECK(!zclaw::FileDownloader().download(server.url(), output_path,
                                                   &error));
     }
-    assert(read_file(output_path) == "hello wo");
+    CHECK(read_file(output_path) == "hello wo");
     ::unlink(output_path.c_str());
-    return 0;
 }

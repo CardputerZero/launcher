@@ -4,28 +4,29 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_audio_runtime_lifecycle.hpp"
 
-#include <cassert>
-
-int main()
+TEST_CASE("audio runtime lifecycle state transitions")
 {
     cp0::audio::RuntimeLifecycle lifecycle;
-    assert(!lifecycle.active());
-    assert(lifecycle.begin_init());
-    assert(!lifecycle.begin_init());
+    CHECK(!lifecycle.active());
+    CHECK(lifecycle.begin_init());
+    CHECK(!lifecycle.begin_init());
     lifecycle.rollback_init();
-    assert(!lifecycle.active());
+    CHECK(!lifecycle.active());
 
-    assert(lifecycle.begin_init());
+    CHECK(lifecycle.begin_init());
     lifecycle.commit_init();
-    assert(lifecycle.active());
-    assert(!lifecycle.begin_init());
-    assert(lifecycle.begin_shutdown());
-    assert(!lifecycle.active());
-    assert(!lifecycle.begin_shutdown());
+    CHECK(lifecycle.active());
+    CHECK(!lifecycle.begin_init());
+    CHECK(lifecycle.begin_shutdown());
+    CHECK(!lifecycle.active());
+    CHECK(!lifecycle.begin_shutdown());
 
-    assert(lifecycle.begin_init());
+    CHECK(lifecycle.begin_init());
     lifecycle.commit_init();
-    assert(lifecycle.active());
+    CHECK(lifecycle.active());
 }

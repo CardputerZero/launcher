@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_callback_contract.hpp"
 
-#include <cassert>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -27,15 +29,15 @@ struct CopyThrows
 
 } // namespace
 
-int main()
+TEST_CASE("callback contract: direct invoke, exception swallowing and result delivery")
 {
     int direct_calls = 0;
     cp0::callback::invoke_direct([&] { ++direct_calls; });
-    assert(direct_calls == 1);
+    CHECK(direct_calls == 1);
 
     CopyThrows no_copy(direct_calls);
     cp0::callback::invoke_direct(no_copy);
-    assert(direct_calls == 2);
+    CHECK(direct_calls == 2);
 
     cp0::callback::invoke_direct([] { throw std::runtime_error("delete callback"); });
     std::function<void()> empty;
@@ -47,8 +49,8 @@ int main()
         result_code = code;
         result_payload = std::move(payload);
     }, 7, "ready");
-    assert(result_code == 7);
-    assert(result_payload == "ready");
+    CHECK(result_code == 7);
+    CHECK(result_payload == "ready");
 
     cp0::callback::invoke([](int, std::string) {
         throw std::runtime_error("result callback");

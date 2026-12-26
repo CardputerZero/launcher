@@ -6,36 +6,37 @@
 
 #include "zclaw_directory_sync.h"
 
-#include <cassert>
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <unistd.h>
 
-int main()
+TEST_CASE("zclaw directory sync reports success and failures")
 {
     char directory[] = "/tmp/zclaw-directory-sync-test-XXXXXX";
     const char *root = ::mkdtemp(directory);
-    assert(root);
+    REQUIRE(root);
     const std::filesystem::path base(root);
     const std::filesystem::path file = base / "config.tsv";
     std::ofstream(file) << "data";
 
     std::string error = "stale";
-    assert(zclaw::sync_parent_directory(file.string(), &error));
-    assert(error.empty());
+    CHECK(zclaw::sync_parent_directory(file.string(), &error));
+    CHECK(error.empty());
 
     error.clear();
-    assert(!zclaw::sync_parent_directory(
+    CHECK(!zclaw::sync_parent_directory(
         (base / "missing" / "config.tsv").string(), &error));
-    assert(error.rfind("Could not sync parent directory: ", 0) == 0);
+    CHECK(error.rfind("Could not sync parent directory: ", 0) == 0);
 
     error.clear();
-    assert(!zclaw::sync_parent_directory(
+    CHECK(!zclaw::sync_parent_directory(
         (file / "not-a-child").string(), &error));
-    assert(!error.empty());
+    CHECK(!error.empty());
 
     std::error_code ignored;
     std::filesystem::remove_all(base, ignored);
-    return 0;
 }

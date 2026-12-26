@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "apply_checkpoint.h"
 
 #include <fstream>
-#include <iostream>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -43,16 +44,9 @@ std::vector<launch_wizard::ApplyStep> make_steps(std::vector<int> &calls,
 
 } // namespace
 
-bool test_apply_checkpoint()
+TEST_CASE("apply checkpoint fingerprint, persistence and recovery")
 {
     using namespace launch_wizard;
-    bool passed = true;
-    const auto expect = [&passed](bool condition, const std::string &message) {
-        if (!condition) {
-            std::cerr << message << '\n';
-            passed = false;
-        }
-    };
 
     WizardModel configuration;
     configuration.password = "private password";
@@ -62,28 +56,28 @@ bool test_apply_checkpoint()
     changed.password = configuration.password;
     changed.wifi_password = configuration.wifi_password;
     changed.hostname = "different-host";
-    expect(wizard_configuration_fingerprint(changed) != fingerprint,
-           "apply fingerprint did not include hostname");
+    CHECK_MESSAGE(wizard_configuration_fingerprint(changed) != fingerprint,
+                  "apply fingerprint did not include hostname");
     changed.hostname = configuration.hostname;
     changed.timezone_mode = TimezoneMode::Daylight;
-    expect(wizard_configuration_fingerprint(changed) != fingerprint,
-           "apply fingerprint did not include time mode");
+    CHECK_MESSAGE(wizard_configuration_fingerprint(changed) != fingerprint,
+                  "apply fingerprint did not include time mode");
     WizardModel manual_time_changed;
     manual_time_changed.password = configuration.password;
     manual_time_changed.wifi_password = configuration.wifi_password;
     manual_time_changed.manual_date = "2030-01-02";
     manual_time_changed.manual_time = "03:04";
-    expect(wizard_configuration_fingerprint(manual_time_changed) == fingerprint,
-           "inactive manual time still affected the apply fingerprint");
+    CHECK_MESSAGE(wizard_configuration_fingerprint(manual_time_changed) == fingerprint,
+                  "inactive manual time still affected the apply fingerprint");
     // Must stay in sync with the steps WizardService::apply() builds.
-    expect(kApplyStepCount == 9,
-           "apply step count does not match the wizard pipeline");
+    CHECK_MESSAGE(kApplyStepCount == 9,
+                  "apply step count does not match the wizard pipeline");
 
     // A new invocation always starts from the first step, even when a valid
     // checkpoint from an interrupted configuration exists.
     for (int injected = 0; injected < kApplyStepCount; ++injected) {
         const std::string directory = make_test_directory();
-        expect(!directory.empty(), "could not create checkpoint test directory");
+        CHECK_MESSAGE(!directory.empty(), "could not create checkpoint test directory");
         if (directory.empty()) continue;
         const std::string path = directory + "/apply.state";
         ApplyCheckpointStore store(path);
@@ -96,16 +90,16 @@ bool test_apply_checkpoint()
             [&progress_steps](int step, int total, const std::string &) {
                 if (total == kApplyStepCount) progress_steps.push_back(step);
             });
-        expect(error == "injected failure",
-               "step " + std::to_string(injected + 1) + " failure was not returned");
+        CHECK_MESSAGE(error == "injected failure",
+                      ("step " + std::to_string(injected + 1) + " failure was not returned"));
         for (int index = 0; index < kApplyStepCount; ++index) {
             const int expected = index <= injected ? 1 : 0;
-            expect(calls[index] == expected,
-                   "first run executed an unexpected step around failure " +
-                       std::to_string(injected + 1));
+            CHECK_MESSAGE(calls[index] == expected,
+                          ("first run executed an unexpected step around failure " +
+                           std::to_string(injected + 1)));
         }
-        expect(!progress_steps.empty() && progress_steps.front() == 1,
-               "initial progress was not absolute step 1");
+        CHECK_MESSAGE((!progress_steps.empty() && progress_steps.front() == 1),
+                      "initial progress was not absolute step 1");
 
         failed_step = -1;
         progress_steps.clear();
@@ -114,14 +108,14 @@ bool test_apply_checkpoint()
             [&progress_steps](int step, int, const std::string &) {
                 progress_steps.push_back(step);
             });
-        expect(error.empty(), "retry did not complete after injected failure");
-        expect(!progress_steps.empty() && progress_steps.front() == 1,
-               "retry progress did not restart at step 1");
+        CHECK_MESSAGE(error.empty(), "retry did not complete after injected failure");
+        CHECK_MESSAGE((!progress_steps.empty() && progress_steps.front() == 1),
+                      "retry progress did not restart at step 1");
         for (int index = 0; index < injected; ++index)
-            expect(calls[index] == 2, "completed apply step was not rerun");
-        expect(calls[injected] == 2, "failed apply step was not retried");
-        expect(access(path.c_str(), F_OK) != 0,
-               "successful apply did not clear its checkpoint");
+            CHECK_MESSAGE(calls[index] == 2, "completed apply step was not rerun");
+        CHECK_MESSAGE(calls[injected] == 2, "failed apply step was not retried");
+        CHECK_MESSAGE(access(path.c_str(), F_OK) != 0,
+                      "successful apply did not clear its checkpoint");
         remove_test_directory(directory);
     }
 
@@ -134,12 +128,12 @@ bool test_apply_checkpoint()
         std::vector<int> calls(kApplyStepCount, 0);
         int failed_step = 3;
         auto steps = make_steps(calls, failed_step);
-        expect(run_apply_steps(fingerprint, steps, store) == "injected failure",
-               "configuration-change setup did not fail");
+        CHECK_MESSAGE(run_apply_steps(fingerprint, steps, store) == "injected failure",
+                      "configuration-change setup did not fail");
         failed_step = 0;
-        expect(run_apply_steps(fingerprint + 1, steps, store) == "injected failure",
-               "changed configuration did not restart at step zero");
-        expect(calls[0] == 2, "changed configuration reused the stale checkpoint");
+        CHECK_MESSAGE(run_apply_steps(fingerprint + 1, steps, store) == "injected failure",
+                      "changed configuration did not restart at step zero");
+        CHECK_MESSAGE(calls[0] == 2, "changed configuration reused the stale checkpoint");
         remove_test_directory(directory);
     }
 
@@ -154,9 +148,9 @@ bool test_apply_checkpoint()
         int failed_step = -1;
         const std::string error = run_apply_steps(
             fingerprint, make_steps(calls, failed_step), store);
-        expect(error.find("damaged") != std::string::npos,
-               "damaged checkpoint did not produce a recovery error");
-        expect(calls[0] == 0, "damaged checkpoint allowed apply to proceed");
+        CHECK_MESSAGE(error.find("damaged") != std::string::npos,
+                      "damaged checkpoint did not produce a recovery error");
+        CHECK_MESSAGE(calls[0] == 0, "damaged checkpoint allowed apply to proceed");
         remove_test_directory(directory);
     }
 
@@ -175,10 +169,10 @@ bool test_apply_checkpoint()
             return std::string{};
         };
         const std::string error = run_apply_steps(fingerprint, steps, store);
-        expect(error.find("checkpoint failed after step 1") != std::string::npos,
-               "checkpoint write failure was not reported at its step");
-        expect(calls[0] == 1 && calls[1] == 0,
-               "apply continued after checkpoint persistence failed");
+        CHECK_MESSAGE(error.find("checkpoint failed after step 1") != std::string::npos,
+                      "checkpoint write failure was not reported at its step");
+        CHECK_MESSAGE((calls[0] == 1 && calls[1] == 0),
+                      "apply continued after checkpoint persistence failed");
         remove_test_directory(directory);
     }
 
@@ -189,18 +183,16 @@ bool test_apply_checkpoint()
         const std::string path = directory + "/apply.state";
         ApplyCheckpointStore store(path);
         std::string error;
-        expect(store.save(fingerprint, 4, error), "could not save checkpoint: " + error);
+        CHECK_MESSAGE(store.save(fingerprint, 4, error), ("could not save checkpoint: " + error));
         struct stat info {};
-        expect(stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
-               "checkpoint file permissions are not 0600");
+        CHECK_MESSAGE((stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600),
+                      "checkpoint file permissions are not 0600");
         std::ifstream file(path);
         const std::string contents((std::istreambuf_iterator<char>(file)),
                                    std::istreambuf_iterator<char>());
-        expect(contents.find(configuration.password) == std::string::npos &&
-                   contents.find(configuration.wifi_password) == std::string::npos,
-               "checkpoint leaked plaintext credentials");
+        CHECK_MESSAGE((contents.find(configuration.password) == std::string::npos &&
+                       contents.find(configuration.wifi_password) == std::string::npos),
+                      "checkpoint leaked plaintext credentials");
         remove_test_directory(directory);
     }
-
-    return passed;
 }

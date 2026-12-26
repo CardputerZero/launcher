@@ -14,6 +14,10 @@
 // no-waiter check runs in a fresh exec'd child so /proc/self/task can prove no
 // waiter thread was started without a wake callback.
 
+#define DOCTEST_CONFIG_NO_POSIX_SIGNALS
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/launcher_ui_lock.hpp"
 
 #include <algorithm>
@@ -113,12 +117,12 @@ public:
         std::fflush(stdout);
         char pattern[] = "/tmp/applaunch-ui-lock-waiter-stdout.XXXXXX";
         const int file_fd = mkstemp(pattern);
-        assert(file_fd >= 0);
+        REQUIRE(file_fd >= 0);
         path_ = pattern;
         saved_fd_ = dup(STDOUT_FILENO);
-        assert(saved_fd_ >= 0);
-        assert(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
-        assert(close(file_fd) == 0);
+        REQUIRE(saved_fd_ >= 0);
+        REQUIRE(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
+        CHECK(close(file_fd) == 0);
     }
 
     ~CapturedStdout() { restore(); }
@@ -137,7 +141,7 @@ public:
                 text.append(buffer, count);
             std::fclose(input);
         }
-        assert(unlink(path_.c_str()) == 0);
+        CHECK(unlink(path_.c_str()) == 0);
         path_.clear();
         return text;
     }
@@ -147,8 +151,8 @@ private:
     {
         if (saved_fd_ < 0) return;
         std::fflush(stdout);
-        assert(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
-        assert(close(saved_fd_) == 0);
+        CHECK(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
+        CHECK(close(saved_fd_) == 0);
         saved_fd_ = -1;
     }
 
@@ -179,6 +183,9 @@ struct LatencyLog {
     }
 };
 
+LatencyLog g_latencies;
+const char *g_program_path = nullptr;
+
 struct TempDir {
     std::string dir;
     std::string path;
@@ -187,7 +194,7 @@ struct TempDir {
     {
         char pattern[] = "/tmp/applaunch-ui-lock-waiter.XXXXXX";
         char *created = mkdtemp(pattern);
-        assert(created);
+        REQUIRE(created != nullptr);
         dir = created;
         path = dir + "/screen.lock";
     }
@@ -710,7 +717,7 @@ void test_no_wake_callback(const char *self)
     std::printf("[a] no wake callback: old behavior, no waiter thread\n");
     TempDir td;
     const pid_t pid = ::fork();
-    assert(pid >= 0);
+    REQUIRE(pid >= 0);
     if (pid == 0) {
         ::execl(self, self, "--no-wake-child", td.path.c_str(), static_cast<char *>(nullptr));
         ::_exit(127);
@@ -720,9 +727,9 @@ void test_no_wake_callback(const char *self)
     do {
         waited = ::waitpid(pid, &status, 0);
     } while (waited < 0 && errno == EINTR);
-    assert(waited == pid);
-    assert(WIFEXITED(status));
-    assert(WEXITSTATUS(status) == 0);
+    REQUIRE(waited == pid);
+    REQUIRE(WIFEXITED(status));
+    CHECK(WEXITSTATUS(status) == 0);
     std::printf("  fresh child: thread count unchanged, manual probe resumed\n");
 }
 
@@ -735,28 +742,28 @@ void test_observed_busy_release_wakes(LatencyLog &latencies)
     PageUiLock lock(td.path, {}, sink.callback());
 
     Holder holder(td.path);
-    assert(holder.acquire_blocking());
-    assert(!lock.begin_frame());
-    assert(!lock.owns());
-    assert(sink.count() == 0);
+    CHECK(holder.acquire_blocking());
+    CHECK(!lock.begin_frame());
+    CHECK(!lock.owns());
+    CHECK(sink.count() == 0);
 
     const Clock::time_point released = holder.release();
-    assert(sink.wait_for_count(1, 250));
+    CHECK(sink.wait_for_count(1, 250));
     const double latency = ms_between(released, sink.last_time());
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(sink.count() == 1);
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(sink.count() == 1);
     const std::vector<std::thread::id> tids = sink.thread_ids();
-    assert(!tids.empty());
-    assert(tids[0] != main_tid);
+    REQUIRE(!tids.empty());
+    CHECK(tids[0] != main_tid);
 
-    assert(lock.begin_frame());
-    assert(lock.owns());
-    assert(sink.count() == 1);
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
+    CHECK(sink.count() == 1);
     lock.end_frame();
-    assert(!lock.owns());
+    CHECK(!lock.owns());
     ScreenToken probe(td.path);
-    assert(probe.try_acquire() == Acquire::acquired);
+    CHECK(probe.try_acquire() == Acquire::acquired);
     probe.release();
     lock.shutdown();
     std::printf("  release->wake=%.3fms callbacks=%d (off main thread)\n", latency, sink.count());
@@ -771,14 +778,14 @@ void test_set_wake_callback_enables_waiter()
     lock.set_wake_callback(sink.callback());
 
     Holder holder(td.path);
-    assert(holder.acquire_blocking());
-    assert(!lock.begin_frame());
+    CHECK(holder.acquire_blocking());
+    CHECK(!lock.begin_frame());
     const Clock::time_point released = holder.release();
-    assert(sink.wait_for_count(1, 250));
+    CHECK(sink.wait_for_count(1, 250));
     const double latency = ms_between(released, sink.last_time());
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
     std::printf("  release->wake=%.3fms\n", latency);
@@ -792,15 +799,15 @@ void test_holder_closes_fd_without_key(LatencyLog &latencies)
     PageUiLock lock(td.path, {}, sink.callback());
 
     Holder holder(td.path);
-    assert(holder.acquire_blocking());
-    assert(!lock.begin_frame());
+    CHECK(holder.acquire_blocking());
+    CHECK(!lock.begin_frame());
     const Clock::time_point released = holder.close_without_unlock();
-    assert(sink.wait_for_count(1, 250));
+    CHECK(sink.wait_for_count(1, 250));
     const double latency = ms_between(released, sink.last_time());
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
     std::printf("  close-only release->wake=%.3fms\n", latency);
@@ -814,22 +821,22 @@ void test_recheck_while_holder_still_holds(LatencyLog &latencies)
     PageUiLock lock(td.path, {}, sink.callback());
 
     Holder holder(td.path);
-    assert(holder.acquire_blocking());
+    CHECK(holder.acquire_blocking());
     for (int i = 0; i < 20; ++i) {
-        assert(!lock.begin_frame());
-        assert(!lock.owns());
-        assert(sink.count() == 0);
+        CHECK(!lock.begin_frame());
+        CHECK(!lock.owns());
+        CHECK(sink.count() == 0);
     }
     // Every re-check disarmed the pending waiter and re-armed it on the same
     // holder. The holder now releases without any keyboard wake; the re-armed
     // waiter alone must resume the gate.
     const Clock::time_point released = holder.release();
-    assert(sink.wait_for_count(1, 250));
+    CHECK(sink.wait_for_count(1, 250));
     const double latency = ms_between(released, sink.last_time());
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
     std::printf("  20 busy re-checks -> release->wake=%.3fms\n", latency);
@@ -843,59 +850,59 @@ void test_holder_chain(LatencyLog &latencies)
     RunnerSim runner(lock, 5, 200);
     runner.set_wake_callback();
     runner.start();
-    assert(runner.wait_until_active(-1, 2000));
+    CHECK(runner.wait_until_active(-1, 2000));
 
     for (int trial = 0; trial < 3; ++trial) {
-        assert(wait_until([&] { return !runner.paused(); }, 1000));
+        CHECK(wait_until([&] { return !runner.paused(); }, 1000));
         Holder h1(td.path);
-        assert(h1.acquire_blocking());
+        CHECK(h1.acquire_blocking());
 
         const int busy0 = runner.busy_checks();
         runner.wake_event();
-        assert(runner.wait_until_paused_wait(busy0, 2000));
+        CHECK(runner.wait_until_paused_wait(busy0, 2000));
 
         // H2 takes the lock immediately after H1 releases.
         AsyncHolder h2(td.path);
         h2.start_waiting_for_lock();
         h1.release();
-        assert(h2.wait_ready(2000));
+        CHECK(h2.wait_ready(2000));
 
         // Re-check while H2 holds: begin_frame returns false and re-arms.
         const int busy_h2 = runner.busy_checks();
         runner.wake_event();
-        assert(runner.wait_until_paused_wait(busy_h2, 2000));
+        CHECK(runner.wait_until_paused_wait(busy_h2, 2000));
 
         // H3 takes over immediately when H2 releases.
         AsyncHolder h3(td.path);
         h3.start_waiting_for_lock();
         h2.release_timed();
-        assert(h3.wait_ready(2000));
+        CHECK(h3.wait_ready(2000));
 
         // Re-check while H3 holds, then release H3 without any further wake:
         // only the re-armed waiter can resume the runner.
         const int busy_h3 = runner.busy_checks();
         runner.wake_event();
-        assert(runner.wait_until_paused_wait(busy_h3, 2000));
+        CHECK(runner.wait_until_paused_wait(busy_h3, 2000));
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
         const int wakes_before = runner.wake_count();
         const int resume_before = runner.resume_count();
         const Clock::time_point released = h3.release_timed();
-        assert(runner.wait_until_resumed(resume_before, 250));
+        CHECK(runner.wait_until_resumed(resume_before, 250));
         const double latency = runner.resume_latency_after(released);
         latencies.add(latency);
-        assert(latency >= 0.0 && latency < 250.0);
-        assert(runner.wake_count() > wakes_before);
+        CHECK((latency >= 0.0 && latency < 250.0));
+        CHECK(runner.wake_count() > wakes_before);
         const int frames_before = runner.frame_count();
-        assert(runner.wait_until_frame(frames_before, 2000));
-        assert(wait_until([&] { return !runner.paused(); }, 1000));
+        CHECK(runner.wait_until_frame(frames_before, 2000));
+        CHECK(wait_until([&] { return !runner.paused(); }, 1000));
         std::printf("  trial=%d H3 release->resume=%.3fms pauses=%d resumes=%d wakes=%d\n", trial, latency,
                     runner.pause_count(), runner.resume_count(), runner.wake_count());
     }
 
     runner.stop();
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
 }
@@ -908,7 +915,7 @@ void test_transient_collisions()
     RunnerSim runner(lock, 2, 500);
     runner.set_wake_callback();
     runner.start();
-    assert(runner.wait_until_active(-1, 2000));
+    CHECK(runner.wait_until_active(-1, 2000));
 
     std::atomic<bool> stop_probes{false};
     std::atomic<int> probes_acquired{0};
@@ -926,22 +933,22 @@ void test_transient_collisions()
 
     const int pause_before = runner.pause_count();
     const bool collided = runner.wait_until_paused(pause_before, 1000);
-    assert(collided);
+    CHECK(collided);
     // Keep the transient holders colliding for a while so the waiter has to
     // rearm repeatedly, then stop and verify the runner drains back to active.
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     stop_probes.store(true, std::memory_order_relaxed);
     probes.join();
-    assert(probes_acquired.load() >= 2);
+    CHECK(probes_acquired.load() >= 2);
     const int frames_before = runner.frame_count();
-    assert(runner.wait_until_frame(frames_before, 2000));
-    assert(runner.wait_until_not_paused(2000));
+    CHECK(runner.wait_until_frame(frames_before, 2000));
+    CHECK(runner.wait_until_not_paused(2000));
     std::printf("  collisions observed; probes_acquired=%d pauses=%d wakes=%d\n", probes_acquired.load(),
                 runner.pause_count(), runner.wake_count());
 
     runner.stop();
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
 }
@@ -954,15 +961,15 @@ void test_key_recheck_race(LatencyLog &latencies)
     RunnerSim runner(lock, 5, 200);
     runner.set_wake_callback();
     runner.start();
-    assert(runner.wait_until_active(-1, 2000));
+    CHECK(runner.wait_until_active(-1, 2000));
 
     for (int trial = 0; trial < 20; ++trial) {
-        assert(wait_until([&] { return !runner.paused(); }, 1000));
+        CHECK(wait_until([&] { return !runner.paused(); }, 1000));
         const int busy_before = runner.busy_checks();
         Holder holder(td.path);
-        assert(holder.acquire_blocking());
+        CHECK(holder.acquire_blocking());
         runner.wake_event();
-        assert(runner.wait_until_paused_wait(busy_before, 2000));
+        CHECK(runner.wait_until_paused_wait(busy_before, 2000));
 
         // Extra wakes arrive while the holder still owns the lock: the runner
         // re-checks, begin_frame returns false again, and the waiter is
@@ -971,35 +978,35 @@ void test_key_recheck_race(LatencyLog &latencies)
         for (int k = 0; k < extra; ++k) {
             const int busy = runner.busy_checks();
             runner.wake_event();
-            assert(runner.wait_until_paused_wait(busy, 2000));
+            CHECK(runner.wait_until_paused_wait(busy, 2000));
         }
 
         const int wakes_before = runner.wake_count();
         const int resume_before = runner.resume_count();
         const Clock::time_point released = holder.release();
-        assert(runner.wait_until_resumed(resume_before, 250));
+        CHECK(runner.wait_until_resumed(resume_before, 250));
         const double latency = runner.resume_latency_after(released);
         latencies.add(latency);
-        assert(latency >= 0.0 && latency < 250.0);
-        assert(runner.wake_count() > wakes_before);
-        assert(wait_until([&] { return !runner.paused(); }, 1000));
+        CHECK((latency >= 0.0 && latency < 250.0));
+        CHECK(runner.wake_count() > wakes_before);
+        CHECK(wait_until([&] { return !runner.paused(); }, 1000));
         const int pause_after_resume = runner.pause_count();
         const int frames_before = runner.frame_count();
-        assert(runner.wait_until_frame(frames_before, 1000));
+        CHECK(runner.wait_until_frame(frames_before, 1000));
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        assert(runner.pause_count() == pause_after_resume);
+        CHECK(runner.pause_count() == pause_after_resume);
     }
 
     const std::vector<std::thread::id> wake_tids = runner.wake_threads();
-    assert(!wake_tids.empty());
+    CHECK(!wake_tids.empty());
     bool saw_off_runner = false;
     for (const std::thread::id &tid : wake_tids)
         if (tid != runner.thread_id()) saw_off_runner = true;
-    assert(saw_off_runner);
+    CHECK(saw_off_runner);
 
     runner.stop();
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
     std::printf("  20 trials with 1-3 extra key re-checks: no lost wake, callbacks off runner thread\n");
@@ -1014,84 +1021,84 @@ void test_c1_yield_reclaim(LatencyLog &latencies)
     PageUiLock lock(td.path, [&events](bool locked) { events.push_back(locked); }, sink.callback());
 
     // Normal C1 hand-off without another holder stays unchanged.
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.yield_for_external_app();
-    assert(!lock.owns());
-    assert(sink.count() == 0);
-    assert(lock.reclaim_after_external_app());
-    assert(lock.owns());
-    assert(events.empty());
+    CHECK(!lock.owns());
+    CHECK(sink.count() == 0);
+    CHECK(lock.reclaim_after_external_app());
+    CHECK(lock.owns());
+    CHECK(events.empty());
     lock.end_frame();
-    assert(!lock.owns());
+    CHECK(!lock.owns());
 
     // Yield while paused disarms the armed waiter: a release during the
     // ExecBlocking window must not wake the runner or take the token.
     Holder h1(td.path);
-    assert(h1.acquire_blocking());
-    assert(!lock.begin_frame());
-    assert(events == (std::vector<bool>{true}));
+    CHECK(h1.acquire_blocking());
+    CHECK(!lock.begin_frame());
+    CHECK(events == (std::vector<bool>{true}));
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     lock.yield_for_external_app();
-    assert(!lock.owns());
+    CHECK(!lock.owns());
     h1.release();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    assert(sink.count() == 0);
-    assert(!lock.owns());
-    assert(events == (std::vector<bool>{true}));
+    CHECK(sink.count() == 0);
+    CHECK(!lock.owns());
+    CHECK(events == (std::vector<bool>{true}));
     // The child is gone: reclaim takes the token back, clears paused and
     // reports the resume transition.
-    assert(lock.reclaim_after_external_app());
-    assert(lock.owns());
-    assert(events == (std::vector<bool>{true, false}));
+    CHECK(lock.reclaim_after_external_app());
+    CHECK(lock.owns());
+    CHECK(events == (std::vector<bool>{true, false}));
     lock.end_frame();
 
     // Yield -> external program holds -> reclaim busy -> next begin_frame
     // re-arms -> release wakes -> acquire.
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.yield_for_external_app();
-    assert(!lock.owns());
+    CHECK(!lock.owns());
     Holder ext(td.path);
-    assert(ext.acquire_blocking());
-    assert(!lock.reclaim_after_external_app());
-    assert(!lock.owns());
-    assert(events == (std::vector<bool>{true, false}));
+    CHECK(ext.acquire_blocking());
+    CHECK(!lock.reclaim_after_external_app());
+    CHECK(!lock.owns());
+    CHECK(events == (std::vector<bool>{true, false}));
     const int wakes_before = sink.count();
-    assert(!lock.begin_frame());
-    assert(events == (std::vector<bool>{true, false, true}));
+    CHECK(!lock.begin_frame());
+    CHECK(events == (std::vector<bool>{true, false, true}));
     const Clock::time_point released = ext.release();
-    assert(sink.wait_for_count(wakes_before + 1, 250));
+    CHECK(sink.wait_for_count(wakes_before + 1, 250));
     const double latency = ms_between(released, sink.last_time());
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(lock.begin_frame());
-    assert(lock.owns());
-    assert(events == (std::vector<bool>{true, false, true, false}));
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
+    CHECK(events == (std::vector<bool>{true, false, true, false}));
     lock.end_frame();
 
     // Yield while paused and still busy after the child exits: reclaim returns
     // false, next begin_frame re-arms, release wakes.
     Holder h2(td.path);
-    assert(h2.acquire_blocking());
-    assert(!lock.begin_frame());
-    assert(events == (std::vector<bool>{true, false, true, false, true}));
+    CHECK(h2.acquire_blocking());
+    CHECK(!lock.begin_frame());
+    CHECK(events == (std::vector<bool>{true, false, true, false, true}));
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     lock.yield_for_external_app();
-    assert(!lock.reclaim_after_external_app());
-    assert(!lock.owns());
-    assert(events == (std::vector<bool>{true, false, true, false, true}));
+    CHECK(!lock.reclaim_after_external_app());
+    CHECK(!lock.owns());
+    CHECK(events == (std::vector<bool>{true, false, true, false, true}));
     const int wakes_before2 = sink.count();
-    assert(!lock.begin_frame());
-    assert(events == (std::vector<bool>{true, false, true, false, true}));
+    CHECK(!lock.begin_frame());
+    CHECK(events == (std::vector<bool>{true, false, true, false, true}));
     const Clock::time_point released2 = h2.release();
-    assert(sink.wait_for_count(wakes_before2 + 1, 250));
+    CHECK(sink.wait_for_count(wakes_before2 + 1, 250));
     const double latency2 = ms_between(released2, sink.last_time());
     latencies.add(latency2);
-    assert(latency2 >= 0.0 && latency2 < 250.0);
-    assert(lock.begin_frame());
-    assert(lock.owns());
-    assert(events == (std::vector<bool>{true, false, true, false, true, false}));
+    CHECK((latency2 >= 0.0 && latency2 < 250.0));
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
+    CHECK(events == (std::vector<bool>{true, false, true, false, true, false}));
     lock.end_frame();
     lock.shutdown();
     std::printf("  yield/reclaim busy -> release->wake=%.3fms; yield-while-paused -> release->wake=%.3fms\n",
@@ -1107,24 +1114,24 @@ void test_shutdown_while_holder_holds()
     {
         std::atomic<int> calls{0};
         PageUiLock lock(td.path, {}, [&calls] { calls.fetch_add(1); });
-        assert(lock.begin_frame());
+        CHECK(lock.begin_frame());
         lock.end_frame();
         Holder holder(td.path);
-        assert(holder.acquire_blocking());
-        assert(!lock.begin_frame());
+        CHECK(holder.acquire_blocking());
+        CHECK(!lock.begin_frame());
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         const Clock::time_point t0 = Clock::now();
         lock.shutdown();
         const double shutdown_ms = ms_between(t0, Clock::now());
-        assert(shutdown_ms < 200.0);
+        CHECK(shutdown_ms < 200.0);
         lock.shutdown(); // idempotent
-        assert(lock.begin_frame()); // gate stays open after shutdown
-        assert(!lock.owns());
+        CHECK(lock.begin_frame()); // gate stays open after shutdown
+        CHECK(!lock.owns());
         lock.end_frame();
-        assert(calls.load() == 0);
+        CHECK(calls.load() == 0);
         holder.release();
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        assert(calls.load() == 0);
+        CHECK(calls.load() == 0);
         std::printf("  explicit shutdown=%.3fms late_callbacks=%d\n", shutdown_ms, calls.load());
     }
 
@@ -1133,17 +1140,17 @@ void test_shutdown_while_holder_holds()
     {
         auto *calls = new std::atomic<int>(0);
         auto *lock = new PageUiLock(td.path, {}, [calls] { calls->fetch_add(1); });
-        assert(lock->begin_frame());
+        CHECK(lock->begin_frame());
         lock->end_frame();
         Holder holder(td.path);
-        assert(holder.acquire_blocking());
-        assert(!lock->begin_frame());
+        CHECK(holder.acquire_blocking());
+        CHECK(!lock->begin_frame());
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         const Clock::time_point t0 = Clock::now();
         delete lock;
         const double delete_ms = ms_between(t0, Clock::now());
-        assert(delete_ms < 200.0);
-        assert(calls->load() == 0);
+        CHECK(delete_ms < 200.0);
+        CHECK(calls->load() == 0);
         delete calls; // no late callback may touch this again
         holder.release();
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -1159,44 +1166,44 @@ void test_inode_replacement_ream(LatencyLog &latencies)
     RunnerSim runner(lock, 5, 200);
     runner.set_wake_callback();
     runner.start();
-    assert(runner.wait_until_active(-1, 2000));
+    CHECK(runner.wait_until_active(-1, 2000));
 
     Holder a(td.path);
-    assert(a.acquire_blocking());
+    CHECK(a.acquire_blocking());
     struct stat old_st {};
-    assert(::stat(td.path.c_str(), &old_st) == 0);
+    CHECK(::stat(td.path.c_str(), &old_st) == 0);
     const int busy_initial = runner.busy_checks();
     runner.wake_event();
-    assert(runner.wait_until_paused_wait(busy_initial, 2000));
+    CHECK(runner.wait_until_paused_wait(busy_initial, 2000));
     // Let the worker block in flock() on the old inode before replacing it.
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
 
-    assert(::unlink(td.path.c_str()) == 0);
+    CHECK(::unlink(td.path.c_str()) == 0);
     Holder b(td.path);
-    assert(b.acquire_blocking());
+    CHECK(b.acquire_blocking());
     struct stat new_st {};
-    assert(::stat(td.path.c_str(), &new_st) == 0);
-    assert(new_st.st_ino != old_st.st_ino);
+    CHECK(::stat(td.path.c_str(), &new_st) == 0);
+    CHECK(new_st.st_ino != old_st.st_ino);
 
     const int busy_after_a = runner.busy_checks();
     a.release(); // old inode free: old waiter wakes the runner
     // The runner re-probes the current path, finds B on the new inode, returns
     // false and re-arms the waiter on the new inode.
-    assert(runner.wait_until_paused_wait(busy_after_a, 2000));
+    CHECK(runner.wait_until_paused_wait(busy_after_a, 2000));
 
     const int wakes_before = runner.wake_count();
     const int resume_before = runner.resume_count();
     const Clock::time_point released = b.release();
-    assert(runner.wait_until_resumed(resume_before, 250));
+    CHECK(runner.wait_until_resumed(resume_before, 250));
     const double latency = runner.resume_latency_after(released);
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(runner.wake_count() > wakes_before);
-    assert(wait_until([&] { return !runner.paused(); }, 1000));
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(runner.wake_count() > wakes_before);
+    CHECK(wait_until([&] { return !runner.paused(); }, 1000));
 
     runner.stop();
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
     std::printf("  old release -> re-arm on new inode -> new release wake=%.3fms\n", latency);
@@ -1210,30 +1217,30 @@ void test_inode_replacement_helper(LatencyLog &latencies)
     RunnerSim runner(lock, 5, 200);
     runner.set_wake_callback();
     runner.start();
-    assert(runner.wait_until_active(-1, 2000));
+    CHECK(runner.wait_until_active(-1, 2000));
 
     Holder a(td.path);
-    assert(a.acquire_blocking());
+    CHECK(a.acquire_blocking());
     struct stat old_st {};
-    assert(::stat(td.path.c_str(), &old_st) == 0);
+    CHECK(::stat(td.path.c_str(), &old_st) == 0);
     const int busy_initial = runner.busy_checks();
     runner.wake_event();
-    assert(runner.wait_until_paused_wait(busy_initial, 2000));
+    CHECK(runner.wait_until_paused_wait(busy_initial, 2000));
     std::this_thread::sleep_for(std::chrono::milliseconds(40)); // worker blocks on old inode
 
-    assert(::unlink(td.path.c_str()) == 0);
+    CHECK(::unlink(td.path.c_str()) == 0);
     Holder b(td.path);
-    assert(b.acquire_blocking());
+    CHECK(b.acquire_blocking());
     struct stat new_st {};
-    assert(::stat(td.path.c_str(), &new_st) == 0);
-    assert(new_st.st_ino != old_st.st_ino);
+    CHECK(::stat(td.path.c_str(), &new_st) == 0);
+    CHECK(new_st.st_ino != old_st.st_ino);
 
     // Key wake while A and B both hold: the runner re-probes the new path,
     // sees B busy, and the worker is still stuck on the old inode, so a helper
     // must watch the new inode.
     const int busy_on_new = runner.busy_checks();
     runner.wake_event();
-    assert(runner.wait_until_paused_wait(busy_on_new, 2000));
+    CHECK(runner.wait_until_paused_wait(busy_on_new, 2000));
     std::this_thread::sleep_for(std::chrono::milliseconds(30)); // helper blocks on B
 
     const int wakes_before = runner.wake_count();
@@ -1241,12 +1248,12 @@ void test_inode_replacement_helper(LatencyLog &latencies)
     const Clock::time_point released = b.release();
     // A still holds the old inode: only the helper on the new inode can wake
     // the runner here.
-    assert(runner.wait_until_resumed(resume_before, 250));
+    CHECK(runner.wait_until_resumed(resume_before, 250));
     const double latency = runner.resume_latency_after(released);
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(runner.wake_count() > wakes_before);
-    assert(wait_until([&] { return !runner.paused(); }, 1000));
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(runner.wake_count() > wakes_before);
+    CHECK(wait_until([&] { return !runner.paused(); }, 1000));
 
     // Let the active runner settle, then release the old holder. The stale
     // waiter on the old inode must exit silently: no wake, no pause flap.
@@ -1256,15 +1263,15 @@ void test_inode_replacement_helper(LatencyLog &latencies)
     const int frames_settled = runner.frame_count();
     a.release();
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    assert(runner.wake_count() == wakes_settled);
-    assert(runner.pause_count() == pauses_settled);
-    assert(!runner.paused());
-    assert(runner.frame_count() > frames_settled);
+    CHECK(runner.wake_count() == wakes_settled);
+    CHECK(runner.pause_count() == pauses_settled);
+    CHECK(!runner.paused());
+    CHECK(runner.frame_count() > frames_settled);
     std::printf("  new-inode release while old held -> wake=%.3fms; old release: no flap\n", latency);
 
     runner.stop();
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
 }
@@ -1277,43 +1284,43 @@ void test_inode_replacement_free_new(LatencyLog &latencies)
     RunnerSim runner(lock, 5, 200);
     runner.set_wake_callback();
     runner.start();
-    assert(runner.wait_until_active(-1, 2000));
+    CHECK(runner.wait_until_active(-1, 2000));
 
     Holder a(td.path);
-    assert(a.acquire_blocking());
+    CHECK(a.acquire_blocking());
     struct stat old_st {};
-    assert(::stat(td.path.c_str(), &old_st) == 0);
+    CHECK(::stat(td.path.c_str(), &old_st) == 0);
     const int busy_initial = runner.busy_checks();
     runner.wake_event();
-    assert(runner.wait_until_paused_wait(busy_initial, 2000));
+    CHECK(runner.wait_until_paused_wait(busy_initial, 2000));
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
 
-    assert(::unlink(td.path.c_str()) == 0);
+    CHECK(::unlink(td.path.c_str()) == 0);
     const int new_fd = ::open(td.path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    assert(new_fd >= 0);
+    CHECK(new_fd >= 0);
     ::close(new_fd);
     struct stat new_st {};
-    assert(::stat(td.path.c_str(), &new_st) == 0);
-    assert(new_st.st_ino != old_st.st_ino);
+    CHECK(::stat(td.path.c_str(), &new_st) == 0);
+    CHECK(new_st.st_ino != old_st.st_ino);
 
     const int wakes_before = runner.wake_count();
     const int resume_before = runner.resume_count();
     const Clock::time_point released = a.release();
-    assert(runner.wait_until_resumed(resume_before, 250));
+    CHECK(runner.wait_until_resumed(resume_before, 250));
     const double latency = runner.resume_latency_after(released);
     latencies.add(latency);
-    assert(latency >= 0.0 && latency < 250.0);
-    assert(runner.wake_count() > wakes_before);
-    assert(runner.wait_until_not_paused(1000));
+    CHECK((latency >= 0.0 && latency < 250.0));
+    CHECK(runner.wake_count() > wakes_before);
+    CHECK(runner.wait_until_not_paused(1000));
 
     runner.stop();
     // The runner reopened the current path and used the new inode; after it
     // stops the new inode is free for the next owner (no stale old-inode fd).
     ScreenToken probe(td.path);
-    assert(probe.try_acquire() == Acquire::acquired);
+    CHECK(probe.try_acquire() == Acquire::acquired);
     probe.release();
-    assert(lock.begin_frame());
-    assert(lock.owns());
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
     lock.end_frame();
     lock.shutdown();
     std::printf("  old release -> reopen free new inode -> resume=%.3fms\n", latency);
@@ -1323,18 +1330,18 @@ void test_waiter_start_failure_recovers()
 {
     TempDir td;
     Holder holder(td.path);
-    assert(holder.acquire_nowait());
+    CHECK(holder.acquire_nowait());
     std::atomic<int> wakes{0};
     PageUiLock lock(
         td.path, [](bool) {}, [&] { wakes.fetch_add(1, std::memory_order_relaxed); });
     fail_next_waiter_thread.store(true, std::memory_order_release);
-    assert(!lock.begin_frame());
-    assert(lock.waiter_retry_required());
+    CHECK(!lock.begin_frame());
+    CHECK(lock.waiter_retry_required());
     holder.release();
-    assert(lock.begin_frame());
-    assert(lock.owns());
-    assert(!lock.waiter_retry_required());
-    assert(wakes.load(std::memory_order_relaxed) == 0);
+    CHECK(lock.begin_frame());
+    CHECK(lock.owns());
+    CHECK(!lock.waiter_retry_required());
+    CHECK(wakes.load(std::memory_order_relaxed) == 0);
     lock.end_frame();
     lock.shutdown();
     std::printf("  waiter thread start failure -> bounded retry flag cleared on release\n");
@@ -1347,7 +1354,7 @@ void test_waiter_open_failure_backoff()
 #else
     TempDir td;
     Holder holder(td.path);
-    assert(holder.acquire_nowait());
+    CHECK(holder.acquire_nowait());
     std::atomic<int> wakes{0};
     PageUiLock lock(td.path, [](bool) {}, [&] {
         wakes.fetch_add(1, std::memory_order_relaxed);
@@ -1358,32 +1365,32 @@ void test_waiter_open_failure_backoff()
     std::string text;
     {
         CapturedStdout capture;
-        assert(!lock.begin_frame());
-        assert(wait_until([&] { return lock.waiter_retry_required(); }, 1000));
-        assert(wait_until([&] { return wakes.load(std::memory_order_relaxed) == 1; }, 1000));
-        assert(wait_until([&] { return waiter_open_attempts.load(std::memory_order_relaxed) >= 1; }, 500));
+        CHECK(!lock.begin_frame());
+        CHECK(wait_until([&] { return lock.waiter_retry_required(); }, 1000));
+        CHECK(wait_until([&] { return wakes.load(std::memory_order_relaxed) == 1; }, 1000));
+        CHECK(wait_until([&] { return waiter_open_attempts.load(std::memory_order_relaxed) >= 1; }, 500));
         const int attempts_after_first = waiter_open_attempts.load(std::memory_order_relaxed);
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        assert(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_first);
-        assert(!lock.begin_frame());
-        assert(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_first);
-        assert(wakes.load(std::memory_order_relaxed) == 1);
+        CHECK(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_first);
+        CHECK(!lock.begin_frame());
+        CHECK(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_first);
+        CHECK(wakes.load(std::memory_order_relaxed) == 1);
 
         std::this_thread::sleep_for(std::chrono::milliseconds(1050));
-        assert(!lock.begin_frame());
-        assert(wait_until(
+        CHECK(!lock.begin_frame());
+        CHECK(wait_until(
             [&] { return waiter_open_attempts.load(std::memory_order_relaxed) > attempts_after_first; },
             500));
         const int attempts_after_second = waiter_open_attempts.load(std::memory_order_relaxed);
-        assert(wakes.load(std::memory_order_relaxed) == 1);
-        assert(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_second);
+        CHECK(wakes.load(std::memory_order_relaxed) == 1);
+        CHECK(waiter_open_attempts.load(std::memory_order_relaxed) == attempts_after_second);
 
         fail_waiter_open.store(false, std::memory_order_release);
         holder.release();
         std::this_thread::sleep_for(std::chrono::milliseconds(1050));
-        assert(lock.begin_frame());
-        assert(lock.owns());
-        assert(!lock.waiter_retry_required());
+        CHECK(lock.begin_frame());
+        CHECK(lock.owns());
+        CHECK(!lock.waiter_retry_required());
         lock.end_frame();
         lock.shutdown();
         text = capture.finish();
@@ -1395,7 +1402,7 @@ void test_waiter_open_failure_backoff()
         ++occurrences;
         pos += needle.size();
     }
-    assert(occurrences == 1);
+    CHECK(occurrences == 1);
     std::printf("  waiter open failure -> one wake/log, retry interval honored\n");
 #endif
 }
@@ -1404,9 +1411,9 @@ void test_waiter_helper_cap()
 {
     TempDir td;
     Holder a(td.path);
-    assert(a.acquire_blocking());
+    CHECK(a.acquire_blocking());
     PageUiLock lock(td.path, [](bool) {}, [] {});
-    assert(!lock.begin_frame());
+    CHECK(!lock.begin_frame());
     std::this_thread::sleep_for(std::chrono::milliseconds(40));
 
     std::vector<std::unique_ptr<Holder>> holders;
@@ -1421,22 +1428,22 @@ void test_waiter_helper_cap()
         return occurrences;
     };
     auto replace_path = [&]() {
-        assert(::unlink(td.path.c_str()) == 0);
+        CHECK(::unlink(td.path.c_str()) == 0);
         auto holder = std::make_unique<Holder>(td.path);
-        assert(holder->acquire_blocking());
+        CHECK(holder->acquire_blocking());
         holders.push_back(std::move(holder));
-        assert(!lock.begin_frame());
+        CHECK(!lock.begin_frame());
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
     };
     {
         CapturedStdout capture;
         for (int i = 0; i < 4; ++i) replace_path();
-        assert(count_needle(capture.finish()) == 0);
+        CHECK(count_needle(capture.finish()) == 0);
     }
     {
         CapturedStdout capture;
         replace_path();
-        assert(count_needle(capture.finish()) == 1);
+        CHECK(count_needle(capture.finish()) == 1);
     }
 
     for (auto it = holders.rbegin(); it != holders.rend(); ++it) (*it)->release();
@@ -1445,31 +1452,97 @@ void test_waiter_helper_cap()
     a.release();
 }
 
+TEST_CASE("waiter thread start failure recovers")
+{
+    test_waiter_start_failure_recovers();
+}
+
+TEST_CASE("waiter open failure backoff")
+{
+    test_waiter_open_failure_backoff();
+}
+
+TEST_CASE("waiter helper watcher limit")
+{
+    test_waiter_helper_cap();
+}
+
+TEST_CASE("no wake callback keeps old behavior without a waiter thread")
+{
+    test_no_wake_callback(g_program_path);
+}
+
+TEST_CASE("observed busy release wakes the waiter")
+{
+    test_observed_busy_release_wakes(g_latencies);
+}
+
+TEST_CASE("set_wake_callback enables the waiter")
+{
+    test_set_wake_callback_enables_waiter();
+}
+
+TEST_CASE("holder closes fd without explicit unlock")
+{
+    test_holder_closes_fd_without_key(g_latencies);
+}
+
+TEST_CASE("begin_frame re-check while holder still holds")
+{
+    test_recheck_while_holder_still_holds(g_latencies);
+}
+
+TEST_CASE("holder chain H1 to H2 to H3")
+{
+    test_holder_chain(g_latencies);
+}
+
+TEST_CASE("transient probes collide with the runner")
+{
+    test_transient_collisions();
+}
+
+TEST_CASE("key extra wake re-check race")
+{
+    test_key_recheck_race(g_latencies);
+}
+
+TEST_CASE("C1 yield reclaim interaction with the C2 waiter")
+{
+    test_c1_yield_reclaim(g_latencies);
+}
+
+TEST_CASE("shutdown while a holder still holds")
+{
+    test_shutdown_while_holder_holds();
+}
+
+TEST_CASE("inode replacement re-arms on the new holder")
+{
+    test_inode_replacement_ream(g_latencies);
+}
+
+TEST_CASE("inode replacement helper watcher")
+{
+    test_inode_replacement_helper(g_latencies);
+}
+
+TEST_CASE("inode replacement reopens a free new inode")
+{
+    test_inode_replacement_free_new(g_latencies);
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
     if (argc == 3 && std::strcmp(argv[1], "--no-wake-child") == 0) return run_no_wake_child(argv[2]);
 
-    LatencyLog latencies;
-    test_waiter_start_failure_recovers();
-    test_waiter_open_failure_backoff();
-    test_waiter_helper_cap();
-    test_no_wake_callback(argv[0]);
-    test_observed_busy_release_wakes(latencies);
-    test_set_wake_callback_enables_waiter();
-    test_holder_closes_fd_without_key(latencies);
-    test_recheck_while_holder_still_holds(latencies);
-    test_holder_chain(latencies);
-    test_transient_collisions();
-    test_key_recheck_race(latencies);
-    test_c1_yield_reclaim(latencies);
-    test_shutdown_while_holder_holds();
-    test_inode_replacement_ream(latencies);
-    test_inode_replacement_helper(latencies);
-    test_inode_replacement_free_new(latencies);
-
-    latencies.print("holder release -> wake/resume");
-    std::puts("test_launcher_ui_lock_waiter: ok");
-    return 0;
+    g_program_path = argv[0];
+    doctest::Context context;
+    context.applyCommandLine(argc, argv);
+    const int res = context.run();
+    g_latencies.print("holder release -> wake/resume");
+    if (res == 0) std::puts("test_launcher_ui_lock_waiter: ok");
+    return res;
 }

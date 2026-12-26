@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_status_component_contract.hpp"
 
-#include <cassert>
 #include <stdexcept>
 
-int main()
+TEST_CASE("screen component detach releases the component before destroying it")
 {
     bool first_attached = true;
     bool second_attached = true;
@@ -20,6 +22,6 @@ int main()
     cp0::status::release_before_destroy(
         [] {}, [&] { second_attached = false; });
 
-    assert(!first_attached);
-    assert(!second_attached);
+    CHECK(!first_attached);
+    CHECK(!second_attached);
 }

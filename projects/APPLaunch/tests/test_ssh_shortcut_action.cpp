@@ -4,38 +4,47 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/ssh_shortcut_action.hpp"
 
-#include <cassert>
-
-int main()
+TEST_CASE("ssh_shortcut_action maps plain keys to no action")
 {
     key_item item{};
     item.key_code = KEY_H;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::NONE);
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::NONE);
 
     item.mods = KBD_MOD_FN;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::NONE);
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::NONE);
+}
 
-    item = {};
+TEST_CASE("ssh_shortcut_action maps help and function keys")
+{
+    key_item item{};
     item.key_code = KEY_HELP;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::SHOW_HELP);
-
-    item = {};
-    item.mods = KBD_MOD_FN;
-    item.key_code = KEY_F;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::PREVIOUS_FIELD);
-    item.key_code = KEY_X;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::NEXT_FIELD);
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::SHOW_HELP);
 
     item = {};
     item.key_code = KEY_F1;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::SHOW_HELP);
-    item.key_code = KEY_UP;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::PREVIOUS_FIELD);
-    item.key_code = KEY_DOWN;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::NEXT_FIELD);
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::SHOW_HELP);
+}
+
+TEST_CASE("ssh_shortcut_action maps Fn and arrow keys")
+{
+    key_item item{};
+    item.mods = KBD_MOD_FN;
     item.key_code = KEY_F;
-    assert(ssh_shortcut_action(&item) == SshShortcutAction::NONE);
-    assert(ssh_shortcut_action(nullptr) == SshShortcutAction::NONE);
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::PREVIOUS_FIELD);
+    item.key_code = KEY_X;
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::NEXT_FIELD);
+
+    item = {};
+    item.key_code = KEY_UP;
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::PREVIOUS_FIELD);
+    item.key_code = KEY_DOWN;
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::NEXT_FIELD);
+    item.key_code = KEY_F;
+    CHECK(ssh_shortcut_action(&item) == SshShortcutAction::NONE);
+    CHECK(ssh_shortcut_action(nullptr) == SshShortcutAction::NONE);
 }

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../../SDK/components/utilities/include/doctest.h"
 #include "../../main/ui/settings/settings_bluetooth_page.hpp"
-#include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -25,9 +26,9 @@ static void snapshot(const char *name)
     if (!directory) return;
     lv_obj_update_layout(lv_screen_active());
     auto *buffer = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB888);
-    assert(buffer);
+    REQUIRE(buffer != nullptr);
     auto *file = std::fopen((std::string(directory) + "/" + name + ".ppm").c_str(), "wb");
-    assert(file);
+    REQUIRE(file != nullptr);
     std::fprintf(file, "P6\n%u %u\n255\n", buffer->header.w, buffer->header.h);
     for (unsigned y = 0; y < buffer->header.h; ++y) {
         const auto *row = buffer->data + y * buffer->header.stride;
@@ -58,7 +59,7 @@ static void native_key(LvSettingBluetoothPage3 &page, uint32_t code)
     lv_obj_send_event(page.ComponensObj, LV_EVENT_KEY, &key);
 }
 
-int main()
+TEST_CASE("bluetooth settings page keyboard shortcuts and rfkill states")
 {
     lv_init();
     auto *display = lv_display_create(320, 150);
@@ -93,41 +94,41 @@ int main()
             }
         };
         drain();
-        assert(page.discovery_active_);
+        CHECK(page.discovery_active_);
         key(KEY_R);
         drain();
-        assert(page.error_message_ == "Bluetooth scan stop failed.");
-        assert(page.scan_stop_required_);
+        CHECK(page.error_message_ == "Bluetooth scan stop failed.");
+        CHECK(page.scan_stop_required_);
         snapshot("bluetooth-error");
         calls.clear();
         key(KEY_R);
         drain();
-        assert((calls == std::vector<std::string>{"BtRfkillStatus", "BtStatus", "BtDiscoveryStop"}));
+        CHECK((calls == std::vector<std::string>{"BtRfkillStatus", "BtStatus", "BtDiscoveryStop"}));
 
         // B must interrupt pending work, rather than being gated by action flags.
-        page.request_api({"BtPair"}, [&](int, std::string) { assert(false); },
-                         [&](int, std::string) { assert(false); });
+        page.request_api({"BtPair"}, [&](int, std::string) { CHECK(false); },
+                         [&](int, std::string) { CHECK(false); });
         page.api_tasks_.join_all();
         page.action_pending_ = true;
         page.pair_in_flight_ = true;
         key(KEY_B);
         drain();
-        assert(page.reset_pending_ && !page.action_pending_);
-        assert(reset_done);
+        CHECK((page.reset_pending_ && !page.action_pending_));
+        REQUIRE(reset_done != nullptr);
         snapshot("bluetooth-resetting");
         const auto call_count = calls.size();
         key(KEY_B, KBD_KEY_REPEATED);
         key(KEY_B, KBD_KEY_RELEASED);
         key(KEY_B);
         drain();
-        assert(calls.size() == call_count);
+        CHECK(calls.size() == call_count);
         delayed.front()(-1, "late pairing failure");
         drain();
-        assert(page.reset_pending_ && page.error_message_.empty());
+        CHECK((page.reset_pending_ && page.error_message_.empty()));
         fail_stop = false;
         reset_done(0, {});
         drain();
-        assert(!page.reset_pending_ && page.discovery_active_ && page.error_message_.empty());
+        CHECK((!page.reset_pending_ && page.discovery_active_ && page.error_message_.empty()));
         snapshot("bluetooth-recovered");
 
         // Failure leaves B available for another reset, including a stale off state.
@@ -136,13 +137,13 @@ int main()
         drain();
         reset_done(-1, "Bluetooth power-on failed.");
         drain();
-        assert(!page.reset_pending_ && !page.error_message_.empty());
+        CHECK((!page.reset_pending_ && !page.error_message_.empty()));
         key(KEY_B);
         drain();
-        assert(page.reset_pending_);
+        CHECK(page.reset_pending_);
         reset_done(0, {});
         drain();
-        assert(page.discovery_active_ && page.powered_);
+        CHECK((page.discovery_active_ && page.powered_));
 
         // External keyboard letters must not trigger destructive single-key shortcuts.
         calls.clear();
@@ -151,8 +152,8 @@ int main()
         key(KEY_D, KBD_KEY_PRESSED, false, KEY_D, "d");
         key(KEY_B, KBD_KEY_PRESSED, false, KEY_B, "b");
         drain();
-        assert(calls.empty());
-        assert(!page.reset_pending_ && page.discovery_active_);
+        CHECK(calls.empty());
+        CHECK((!page.reset_pending_ && page.discovery_active_));
 
         // A pairing prompt owns printable keys, including the letter b.
         page.mode_ = LvSettingBluetoothListMode::Connected;
@@ -162,28 +163,28 @@ int main()
         request.device = "AA:BB:CC:DD:EE:FF";
         request.reply = [&](bool, std::string) { replied = true; };
         page.show_agent_prompt(request);
-        assert(page.agent_prompt_active_ && page.agent_input_textarea_);
+        REQUIRE((page.agent_prompt_active_ && page.agent_input_textarea_));
         key(KEY_B, KBD_KEY_PRESSED, false, KEY_B, "b");
-        assert(page.agent_input_ == "b");
-        assert(!page.reset_pending_ && calls.empty());
+        CHECK(page.agent_input_ == "b");
+        CHECK((!page.reset_pending_ && calls.empty()));
         key(KEY_B, KBD_KEY_PRESSED, true, KEY_B, "b");
-        assert(page.agent_input_ == "bb");
-        assert(!page.reset_pending_ && calls.empty());
+        CHECK(page.agent_input_ == "bb");
+        CHECK((!page.reset_pending_ && calls.empty()));
         page.submit_agent_reply(false);
         drain();
-        assert(replied && !page.agent_prompt_active_);
+        CHECK((replied && !page.agent_prompt_active_));
 
         page.mode_ = LvSettingBluetoothListMode::Scan;
         key(KEY_R, KBD_KEY_PRESSED, true, KEY_R, "r");
-        assert(page.suppress_next_navigation_key_);
+        CHECK(page.suppress_next_navigation_key_);
         native_key(page, LV_KEY_RIGHT);
-        assert(!page.suppress_next_navigation_key_);
+        CHECK(!page.suppress_next_navigation_key_);
         key(KEY_R, KBD_KEY_RELEASED, true, KEY_R, "r");
-        assert(!page.suppress_next_navigation_key_);
+        CHECK(!page.suppress_next_navigation_key_);
         key(KEY_R, KBD_KEY_REPEATED, true, KEY_R, "r");
-        assert(!page.suppress_next_navigation_key_);
+        CHECK(!page.suppress_next_navigation_key_);
         native_key(page, LV_KEY_RIGHT);
-        assert(!page.suppress_next_navigation_key_);
+        CHECK(!page.suppress_next_navigation_key_);
     }
     // CardputerQ status page: read-only rfkill probes display hard, soft and
     // mixed blocks without ever issuing BtRfkillUnblock.
@@ -203,13 +204,13 @@ int main()
             LvSettingBluetoothPage3 blocked_page;
             blocked_page.create_ui(lv_screen_active());
             drain_page(blocked_page);
-            assert(blocked_page.rfkill_sample_.state == expected_state);
-            assert(blocked_page.status_known_);
-            assert(blocked_page.warning_active_);
-            assert(!blocked_page.powered_);
+            CHECK(blocked_page.rfkill_sample_.state == expected_state);
+            CHECK(blocked_page.status_known_);
+            CHECK(blocked_page.warning_active_);
+            CHECK(!blocked_page.powered_);
             for (const auto &call : calls)
-                assert(call != "BtRfkillUnblock");
-            assert(calls.size() >= 2 && calls[0] == "BtRfkillStatus" && calls[1] == "BtStatus");
+                CHECK(call != "BtRfkillUnblock");
+            CHECK((calls.size() >= 2 && calls[0] == "BtRfkillStatus" && calls[1] == "BtStatus"));
         };
         expect_block("hard", "0\t\t0\t", launcher_bluetooth_rfkill::RfkillState::Hard);
         expect_block("soft", "0\t11:22:33:44:55:66\t0\tTest",
@@ -225,10 +226,10 @@ int main()
         LvSettingBluetoothPage3 off_page;
         off_page.create_ui(lv_screen_active());
         drain_page(off_page);
-        assert(off_page.rfkill_sample_.state == launcher_bluetooth_rfkill::RfkillState::Unblocked);
-        assert(off_page.status_known_ && off_page.warning_active_ && !off_page.powered_);
+        CHECK(off_page.rfkill_sample_.state == launcher_bluetooth_rfkill::RfkillState::Unblocked);
+        CHECK((off_page.status_known_ && off_page.warning_active_ && !off_page.powered_));
         for (const auto &call : calls)
-            assert(call != "BtRfkillUnblock");
+            CHECK(call != "BtRfkillUnblock");
     }
     lv_display_delete(display);
     lv_deinit();

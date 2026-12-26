@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../src/cp0/cp0_bluez_dbus_client.hpp"
 
 #include <chrono>
@@ -76,7 +79,84 @@ bool wait_for_device(const std::string &address, std::chrono::seconds timeout)
     return false;
 }
 
+bool g_backend_initialized = false;
+
+void initialize_backend()
+{
+    cp0_bluez_dbus::initialize();
+    g_backend_initialized = true;
+    cp0_bluez_dbus::set_agent_listener([](const cp0_bluez_dbus::AgentRequest &request) {
+        std::printf("agent method=%s device=%s passkey=%s uuid=%s\n",
+                    request.method.c_str(), request.device.c_str(), request.passkey.c_str(),
+                    request.uuid.c_str());
+        std::string response;
+        if (request.method == "RequestPinCode")
+            response = "0000";
+        else if (request.method == "RequestPasskey")
+            response = "000000";
+        cp0_bluez_dbus::agent_reply(request.id, true, response);
+    });
+}
+
+bool wait_for_adapter()
+{
+    bool ready = false;
+    for (int attempt = 0; attempt < 10 && !ready; ++attempt) {
+        const cp0_bt_status_t status = cp0_bluez_dbus::status();
+        std::printf("status powered=%d discoverable=%d address=%s alias=%s\n",
+                    status.powered, status.discoverable, status.address, status.alias);
+        ready = status.address[0] != '\0';
+        if (!ready) std::this_thread::sleep_for(1s);
+    }
+    if (!ready)
+        std::fprintf(stderr, "bluetooth adapter was not ready\n");
+    return ready;
+}
+
+std::string g_peer;
+
 } // namespace
+
+TEST_CASE("bluetooth_backend_smoke: adapter, discovery, pairing and connection")
+{
+    initialize_backend();
+    REQUIRE(wait_for_adapter());
+
+    const bool power_ok = run_command("power on", [](auto completion) {
+        cp0_bluez_dbus::set_power_async(1, std::move(completion));
+    }, 20s);
+    CHECK(power_ok);
+    const bool discoverable_ok = run_command("discoverable on", [](auto completion) {
+        cp0_bluez_dbus::set_discoverable_async(1, std::move(completion));
+    }, 20s);
+    CHECK(discoverable_ok);
+    const bool discovery_ok = run_command("start discovery", [](auto completion) {
+        cp0_bluez_dbus::start_discovery_async(std::move(completion));
+    }, 20s);
+    CHECK(discovery_ok);
+
+    const bool peer_discovered = wait_for_device(g_peer, 20s);
+    if (!peer_discovered) {
+        std::fprintf(stderr, "peer %s was not discovered\n", g_peer.c_str());
+        print_devices();
+    } else {
+        print_devices();
+        run_command("stop discovery", [](auto completion) {
+            cp0_bluez_dbus::stop_discovery_async(std::move(completion));
+        }, 20s);
+        const bool pair_ok = run_command("pair", [](auto completion) {
+            cp0_bluez_dbus::pair_async(g_peer.c_str(), std::move(completion));
+        }, 75s);
+        CHECK(pair_ok);
+        print_devices();
+        const bool connect_ok = run_command("connect", [](auto completion) {
+            cp0_bluez_dbus::connect_async(g_peer.c_str(), std::move(completion));
+        }, 40s);
+        CHECK(connect_ok);
+        print_devices();
+    }
+    CHECK(peer_discovered);
+}
 
 int main(int argc, char **argv)
 {
@@ -90,64 +170,29 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "unknown mode: %s\n", argv[2]);
         return 2;
     }
-    cp0_bluez_dbus::initialize();
-    cp0_bluez_dbus::set_agent_listener([](const cp0_bluez_dbus::AgentRequest &request) {
-        std::printf("agent method=%s device=%s passkey=%s uuid=%s\n",
-                    request.method.c_str(), request.device.c_str(), request.passkey.c_str(),
-                    request.uuid.c_str());
-        std::string response;
-        if (request.method == "RequestPinCode")
-            response = "0000";
-        else if (request.method == "RequestPasskey")
-            response = "000000";
-        cp0_bluez_dbus::agent_reply(request.id, true, response);
-    });
 
-    bool ok = false;
-    for (int attempt = 0; attempt < 10 && !ok; ++attempt) {
-        const cp0_bt_status_t status = cp0_bluez_dbus::status();
-        std::printf("status powered=%d discoverable=%d address=%s alias=%s\n",
-                    status.powered, status.discoverable, status.address, status.alias);
-        ok = status.address[0] != '\0';
-        if (!ok) std::this_thread::sleep_for(1s);
-    }
-    if (!ok) {
-        std::fprintf(stderr, "bluetooth adapter was not ready\n");
-        cp0_bluez_dbus::shutdown();
-        return 1;
-    }
-
-    ok = run_command("power on", [](auto completion) {
-        cp0_bluez_dbus::set_power_async(1, std::move(completion));
-    }, 20s);
-    ok = run_command("discoverable on", [](auto completion) {
-        cp0_bluez_dbus::set_discoverable_async(1, std::move(completion));
-    }, 20s) && ok;
     if (advertise_only) {
+        initialize_backend();
+        if (!wait_for_adapter()) {
+            cp0_bluez_dbus::shutdown();
+            return 1;
+        }
+        run_command("power on", [](auto completion) {
+            cp0_bluez_dbus::set_power_async(1, std::move(completion));
+        }, 20s);
+        run_command("discoverable on", [](auto completion) {
+            cp0_bluez_dbus::set_discoverable_async(1, std::move(completion));
+        }, 20s);
         std::printf("advertising; press Ctrl-C to stop\n");
         while (true) std::this_thread::sleep_for(1h);
     }
-    ok = run_command("start discovery", [](auto completion) {
-        cp0_bluez_dbus::start_discovery_async(std::move(completion));
-    }, 20s) && ok;
-    if (!wait_for_device(peer, 20s)) {
-        std::fprintf(stderr, "peer %s was not discovered\n", peer.c_str());
-        print_devices();
-        ok = false;
-    } else {
-        print_devices();
-        run_command("stop discovery", [](auto completion) {
-            cp0_bluez_dbus::stop_discovery_async(std::move(completion));
-        }, 20s);
-        ok = run_command("pair", [&peer](auto completion) {
-            cp0_bluez_dbus::pair_async(peer.c_str(), std::move(completion));
-        }, 75s) && ok;
-        print_devices();
-        ok = run_command("connect", [&peer](auto completion) {
-            cp0_bluez_dbus::connect_async(peer.c_str(), std::move(completion));
-        }, 40s) && ok;
-        print_devices();
-    }
-    cp0_bluez_dbus::shutdown();
-    return ok ? 0 : 1;
+
+    g_peer = peer;
+
+    doctest::Context context;
+    context.applyCommandLine(argc, argv);
+    const int res = context.run();
+    if (g_backend_initialized)
+        cp0_bluez_dbus::shutdown();
+    return res;
 }

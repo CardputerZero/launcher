@@ -4,21 +4,23 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_callback_contract.hpp"
 
-#include <cassert>
 #include <stdexcept>
 #include <vector>
 
-int main()
+TEST_CASE("sudo timer callback boundary absorbs exceptions")
 {
     std::vector<int> actions;
     cp0::callback::invoke_direct([&] { actions.push_back(1); });
-    assert((actions == std::vector<int>{1}));
+    CHECK((actions == std::vector<int>{1}));
 
     cp0::callback::invoke_direct([&] {
         actions.push_back(2);
         throw std::runtime_error("timer action");
     });
-    assert((actions == std::vector<int>{1, 2}));
+    CHECK((actions == std::vector<int>{1, 2}));
 }

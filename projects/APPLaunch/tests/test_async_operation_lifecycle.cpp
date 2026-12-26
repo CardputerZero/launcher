@@ -4,55 +4,61 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/async_operation_lifecycle.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <memory>
 #include <thread>
 #include <vector>
 
 using setting::AsyncOperationLifecycle;
 
-int main()
+TEST_CASE("AsyncOperationLifecycle begin, activate, complete and generation advance")
 {
     AsyncOperationLifecycle lifecycle;
     const auto first = lifecycle.begin();
-    assert(first);
-    assert(!lifecycle.begin());
-    assert(lifecycle.activate(first, 42));
-    assert(first.current());
-    assert(lifecycle.active());
-    assert(first.complete());
-    assert(first.current());
-    assert(!first.complete());
-    assert(!lifecycle.active());
+    REQUIRE(first);
+    CHECK(!lifecycle.begin());
+    CHECK(lifecycle.activate(first, 42));
+    CHECK(first.current());
+    CHECK(lifecycle.active());
+    CHECK(first.complete());
+    CHECK(first.current());
+    CHECK(!first.complete());
+    CHECK(!lifecycle.active());
 
     const auto stale = lifecycle.begin();
-    assert(stale);
-    assert(lifecycle.abort(stale));
-    assert(!stale.current());
+    REQUIRE(stale);
+    CHECK(lifecycle.abort(stale));
+    CHECK(!stale.current());
     const auto current = lifecycle.begin();
-    assert(current);
-    assert(!first.current());
-    assert(lifecycle.activate(current, 77));
-    assert(!stale.complete());
-    assert(lifecycle.active());
-    assert(current.complete());
+    REQUIRE(current);
+    CHECK(!first.current());
+    CHECK(lifecycle.activate(current, 77));
+    CHECK(!stale.complete());
+    CHECK(lifecycle.active());
+    CHECK(current.complete());
 
     const auto reentrant = lifecycle.begin();
-    assert(reentrant.complete());
-    assert(reentrant.current());
-    assert(!lifecycle.activate(reentrant, 88));
-    assert(!lifecycle.active());
+    REQUIRE(reentrant);
+    CHECK(reentrant.complete());
+    CHECK(reentrant.current());
+    CHECK(!lifecycle.activate(reentrant, 88));
+    CHECK(!lifecycle.active());
 
     const auto next_generation = lifecycle.begin();
-    assert(next_generation);
-    assert(!reentrant.current());
-    assert(!reentrant.complete());
-    assert(next_generation.current());
-    assert(next_generation.complete());
+    REQUIRE(next_generation);
+    CHECK(!reentrant.current());
+    CHECK(!reentrant.complete());
+    CHECK(next_generation.current());
+    CHECK(next_generation.complete());
+}
 
+TEST_CASE("AsyncOperationLifecycle concurrent begin elects a single winner")
+{
     AsyncOperationLifecycle concurrent;
     std::atomic<int> winners{0};
     std::vector<std::thread> threads;
@@ -65,31 +71,42 @@ int main()
     }
     for (auto &thread : threads)
         thread.join();
-    assert(winners.load() == 1);
-    assert(concurrent.active());
+    CHECK(winners.load() == 1);
+    CHECK(concurrent.active());
+}
 
+TEST_CASE("AsyncOperationLifecycle shutdown cancels the active operation")
+{
     AsyncOperationLifecycle cancellable;
     const auto cancel_token = cancellable.begin();
-    assert(cancellable.activate(cancel_token, 1234));
-    assert(cancellable.shutdown() == 1234);
-    assert(cancellable.shutdown() == 0);
-    assert(!cancel_token.complete());
-    assert(!cancel_token.current());
-    assert(!cancellable.begin());
+    REQUIRE(cancel_token);
+    CHECK(cancellable.activate(cancel_token, 1234));
+    CHECK(cancellable.shutdown() == 1234);
+    CHECK(cancellable.shutdown() == 0);
+    CHECK(!cancel_token.complete());
+    CHECK(!cancel_token.current());
+    CHECK(!cancellable.begin());
+}
 
+TEST_CASE("AsyncOperationLifecycle destroyed before completion invalidates tokens")
+{
     AsyncOperationLifecycle destroyed_before_completion;
     const auto queued_completion = destroyed_before_completion.begin();
-    assert(queued_completion);
+    REQUIRE(queued_completion);
     destroyed_before_completion.shutdown();
-    assert(!queued_completion.current());
-    assert(!queued_completion.complete());
+    CHECK(!queued_completion.current());
+    CHECK(!queued_completion.complete());
+}
 
+TEST_CASE("AsyncOperationLifecycle token outliving its owner is not completable")
+{
     AsyncOperationLifecycle::Token late;
     {
         auto owner = std::make_unique<AsyncOperationLifecycle>();
         late = owner->begin();
-        assert(owner->activate(late, 9));
+        REQUIRE(late);
+        CHECK(owner->activate(late, 9));
     }
-    assert(!late.complete());
-    assert(!late.current());
+    CHECK(!late.complete());
+    CHECK(!late.current());
 }

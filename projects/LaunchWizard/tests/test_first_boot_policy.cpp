@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "first_boot_policy.h"
 
 #include <iostream>
@@ -24,77 +26,72 @@ bool expect_wizard(bool expected, const launch_wizard::FirstBootState &state,
 
 }  // namespace
 
-bool test_first_boot_policy()
+TEST_CASE("first boot policy")
 {
-    bool passed = true;
     launch_wizard::FirstBootState state;
 
     // Factory first boot: marker present, default username, no password ->
     // wizard.
     state.factory_marker = true;
     state.factory_username = true;
-    passed &= expect_wizard(true, state, "factory unconfigured");
+    CHECK(expect_wizard(true, state, "factory unconfigured"));
 
     // Factory image with the baked pi/raspberry password: the hash exists but
     // still verifies as the factory default, so the wizard must run.
     state.user_has_password = true;
     state.factory_credentials = true;
-    passed &= expect_wizard(true, state, "factory baked default password");
+    CHECK(expect_wizard(true, state, "factory baked default password"));
 
     // Imager-provisioned device: factory marker still present, but the user
     // chose their own password -> skip straight to the launcher (bug #227).
     state.factory_credentials = false;
-    passed &= expect_wizard(false, state, "factory imager-provisioned");
+    CHECK(expect_wizard(false, state, "factory imager-provisioned"));
 
     // A renamed user always means the device was provisioned, even when no
     // password was set (e.g. Imager with SSH keys only).
     state.factory_username = false;
     state.user_has_password = false;
-    passed &= expect_wizard(false, state, "renamed user without password");
+    CHECK(expect_wizard(false, state, "renamed user without password"));
     state.user_has_password = true;
     state.factory_credentials = true;
-    passed &= expect_wizard(false, state, "renamed user keeps factory password");
+    CHECK(expect_wizard(false, state, "renamed user keeps factory password"));
 
     // Settings "Run Setup Wizard" re-arm always wins, even when configured.
     state.rearm_marker = true;
-    passed &= expect_wizard(true, state, "re-arm on configured device");
+    CHECK(expect_wizard(true, state, "re-arm on configured device"));
 
     // No markers at all: fall back to the legacy piwiz/lightdm signal.
     state = {};
-    passed &= expect_wizard(false, state, "no markers");
+    CHECK(expect_wizard(false, state, "no markers"));
     state.legacy_piwiz_active = true;
-    passed &= expect_wizard(true, state, "legacy piwiz");
+    CHECK(expect_wizard(true, state, "legacy piwiz"));
     state.user_has_password = true;
-    passed &= expect_wizard(true, state, "legacy piwiz ignores password");
+    CHECK(expect_wizard(true, state, "legacy piwiz ignores password"));
 
     // Root expansion runs on the genuine first boot only; a settings-driven
     // re-run must not rewrite an already-expanded card's partition table, but a
     // re-arm that races an unfinished first boot must still expand it.
-    passed &= launch_wizard::should_expand_rootfs(false, false);
-    passed &= launch_wizard::should_expand_rootfs(true, false);
-    passed &= launch_wizard::should_expand_rootfs(true, true);
-    passed &= !launch_wizard::should_expand_rootfs(false, true);
+    CHECK(launch_wizard::should_expand_rootfs(false, false));
+    CHECK(launch_wizard::should_expand_rootfs(true, false));
+    CHECK(launch_wizard::should_expand_rootfs(true, true));
+    CHECK(!launch_wizard::should_expand_rootfs(false, true));
 
     // The skip path expands the card itself, because the OOBE (and its apply
     // pipeline) never runs there. Only the factory marker may trigger it, so a
     // skipped boot on an already-expanded card leaves the partition table alone.
-    passed &= launch_wizard::should_expand_rootfs_on_skip(true);
-    passed &= !launch_wizard::should_expand_rootfs_on_skip(false);
+    CHECK(launch_wizard::should_expand_rootfs_on_skip(true));
+    CHECK(!launch_wizard::should_expand_rootfs_on_skip(false));
 
     // Keyboard guide: both marker and binary are required. In particular, a
     // missing package must not consume the marker.
-    passed &= launch_wizard::should_run_keyboard_guide(true, true);
-    passed &= !launch_wizard::should_run_keyboard_guide(true, false);
-    passed &= !launch_wizard::should_run_keyboard_guide(false, true);
-    passed &= !launch_wizard::should_run_keyboard_guide(false, false);
+    CHECK(launch_wizard::should_run_keyboard_guide(true, true));
+    CHECK(!launch_wizard::should_run_keyboard_guide(true, false));
+    CHECK(!launch_wizard::should_run_keyboard_guide(false, true));
+    CHECK(!launch_wizard::should_run_keyboard_guide(false, false));
 
     // An interrupted guide must remain armed for the next boot; only a normal
     // zero exit consumes the one-shot marker.
-    passed &= launch_wizard::should_consume_keyboard_guide_marker(true, 0);
-    passed &= !launch_wizard::should_consume_keyboard_guide_marker(true, 1);
-    passed &= !launch_wizard::should_consume_keyboard_guide_marker(false, 0);
-
-    if (!passed)
-        std::cerr << "first boot policy tests failed\n";
-    return passed;
+    CHECK(launch_wizard::should_consume_keyboard_guide_marker(true, 0));
+    CHECK(!launch_wizard::should_consume_keyboard_guide_marker(true, 1));
+    CHECK(!launch_wizard::should_consume_keyboard_guide_marker(false, 0));
 }

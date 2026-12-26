@@ -4,27 +4,32 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_runner_contract.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <thread>
 #include <vector>
 
-int main()
+TEST_CASE("runner lifetime claim and release")
 {
     cp0::RunnerLifetime lifetime;
-    assert(lifetime.claim());
-    assert(!lifetime.claim());
+    REQUIRE(lifetime.claim());
+    CHECK(!lifetime.claim());
 
     lifetime.initialization_failed();
-    assert(lifetime.claim());
+    REQUIRE(lifetime.claim());
     lifetime.finish();
-    assert(!lifetime.claim());
+    CHECK(!lifetime.claim());
 
     lifetime.initialization_failed();
-    assert(!lifetime.claim());
+    CHECK(!lifetime.claim());
+}
 
+TEST_CASE("runner lifetime allows exactly one concurrent claim")
+{
     cp0::RunnerLifetime concurrent;
     std::atomic<int> successful_claims{0};
     std::vector<std::thread> threads;
@@ -34,10 +39,10 @@ int main()
         });
     }
     for (auto &thread : threads) thread.join();
-    assert(successful_claims.load() == 1);
+    REQUIRE(successful_claims.load() == 1);
 
     concurrent.initialization_failed();
-    assert(concurrent.claim());
+    REQUIRE(concurrent.claim());
     concurrent.finish();
-    assert(!concurrent.claim());
+    CHECK(!concurrent.claim());
 }

@@ -4,129 +4,128 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/launcher_navigation_model.hpp"
 #include "../main/ui/model/launcher_startup_contract.hpp"
 
-#include <cassert>
-
-int main()
+TEST_CASE("launcher startup contract and navigation model")
 {
     int timer = 0;
     int stale_timer = 0;
-    assert(launcher_startup_timer_is_current(&timer, &timer));
-    assert(!launcher_startup_timer_is_current(&stale_timer, &timer));
-    assert(!launcher_startup_timer_is_current(nullptr, &timer));
-    assert(!launcher_startup_timer_is_current(&timer, static_cast<int *>(nullptr)));
+    CHECK(launcher_startup_timer_is_current(&timer, &timer));
+    CHECK(!launcher_startup_timer_is_current(&stale_timer, &timer));
+    CHECK(!launcher_startup_timer_is_current(nullptr, &timer));
+    CHECK(!launcher_startup_timer_is_current(&timer, static_cast<int *>(nullptr)));
 
     auto one_shot = launcher_startup_one_shot_decision(true, true, true);
-    assert(one_shot.retire_timer);
-    assert(one_shot.release_context);
-    assert(one_shot.complete);
+    CHECK(one_shot.retire_timer);
+    CHECK(one_shot.release_context);
+    CHECK(one_shot.complete);
 
     one_shot = launcher_startup_one_shot_decision(true, true, false);
-    assert(one_shot.retire_timer);
-    assert(one_shot.release_context);
-    assert(!one_shot.complete);
+    CHECK(one_shot.retire_timer);
+    CHECK(one_shot.release_context);
+    CHECK(!one_shot.complete);
 
     one_shot = launcher_startup_one_shot_decision(true, false, false);
-    assert(one_shot.retire_timer);
-    assert(!one_shot.release_context);
-    assert(!one_shot.complete);
+    CHECK(one_shot.retire_timer);
+    CHECK(!one_shot.release_context);
+    CHECK(!one_shot.complete);
 
     one_shot = launcher_startup_one_shot_decision(false, true, true);
-    assert(!one_shot.retire_timer);
-    assert(!one_shot.release_context);
-    assert(!one_shot.complete);
+    CHECK(!one_shot.retire_timer);
+    CHECK(!one_shot.release_context);
+    CHECK(!one_shot.complete);
 
-    assert(launcher_startup_should_recover_deleted_gif(true, false));
-    assert(!launcher_startup_should_recover_deleted_gif(true, true));
-    assert(!launcher_startup_should_recover_deleted_gif(false, false));
+    CHECK(launcher_startup_should_recover_deleted_gif(true, false));
+    CHECK(!launcher_startup_should_recover_deleted_gif(true, true));
+    CHECK(!launcher_startup_should_recover_deleted_gif(false, false));
 
     LauncherStartupGeneration generation;
     const auto first_generation = generation.begin();
-    assert(generation.current(first_generation));
-    assert(generation.stop(first_generation));
+    CHECK(generation.current(first_generation));
+    CHECK(generation.stop(first_generation));
     const auto second_generation = generation.begin();
-    assert(second_generation != first_generation);
-    assert(!generation.current(first_generation));
-    assert(!generation.stop(first_generation));
-    assert(generation.current(second_generation));
+    CHECK(second_generation != first_generation);
+    CHECK(!generation.current(first_generation));
+    CHECK(!generation.stop(first_generation));
+    CHECK(generation.current(second_generation));
 
     LauncherStartupDelayModel startup_delay;
-    assert(startup_delay.state() == LauncherStartupDelayState::IDLE);
-    assert(startup_delay.begin());
-    assert(!startup_delay.begin());
-    assert(!startup_delay.timer_created(true));
-    assert(startup_delay.state() == LauncherStartupDelayState::WAITING);
-    assert(startup_delay.complete());
-    assert(!startup_delay.complete());
+    CHECK(startup_delay.state() == LauncherStartupDelayState::IDLE);
+    CHECK(startup_delay.begin());
+    CHECK(!startup_delay.begin());
+    CHECK(!startup_delay.timer_created(true));
+    CHECK(startup_delay.state() == LauncherStartupDelayState::WAITING);
+    CHECK(startup_delay.complete());
+    CHECK(!startup_delay.complete());
 
     LauncherStartupDelayModel creation_failure;
-    assert(creation_failure.begin());
-    assert(creation_failure.timer_created(false));
-    assert(creation_failure.state() == LauncherStartupDelayState::COMPLETE);
-    assert(!creation_failure.complete());
+    CHECK(creation_failure.begin());
+    CHECK(creation_failure.timer_created(false));
+    CHECK(creation_failure.state() == LauncherStartupDelayState::COMPLETE);
+    CHECK(!creation_failure.complete());
 
     LauncherStartupDelayModel stopped;
-    assert(stopped.begin());
+    CHECK(stopped.begin());
     stopped.stop();
-    assert(stopped.state() == LauncherStartupDelayState::STOPPED);
-    assert(!stopped.complete());
-    assert(!stopped.timer_created(false));
+    CHECK(stopped.state() == LauncherStartupDelayState::STOPPED);
+    CHECK(!stopped.complete());
+    CHECK(!stopped.timer_created(false));
 
     LauncherPageLifecycleModel lifecycle;
-    assert(lifecycle.state() == LauncherPageState::HOME);
-    assert(!lifecycle.request_home());
-    assert(!lifecycle.abort_app());
-    assert(lifecycle.begin_app());
-    assert(!lifecycle.begin_app());
-    assert(lifecycle.abort_app());
-    assert(lifecycle.state() == LauncherPageState::HOME);
-    assert(!lifecycle.abort_app());
-    assert(lifecycle.begin_app());
-    assert(lifecycle.request_home());
-    assert(!lifecycle.request_home());
-    assert(!lifecycle.abort_app());
+    CHECK(lifecycle.state() == LauncherPageState::HOME);
+    CHECK(!lifecycle.request_home());
+    CHECK(!lifecycle.abort_app());
+    CHECK(lifecycle.begin_app());
+    CHECK(!lifecycle.begin_app());
+    CHECK(lifecycle.abort_app());
+    CHECK(lifecycle.state() == LauncherPageState::HOME);
+    CHECK(!lifecycle.abort_app());
+    CHECK(lifecycle.begin_app());
+    CHECK(lifecycle.request_home());
+    CHECK(!lifecycle.request_home());
+    CHECK(!lifecycle.abort_app());
     lifecycle.cancel_home_request();
-    assert(lifecycle.state() == LauncherPageState::APP_ACTIVE);
-    assert(lifecycle.request_home());
-    assert(lifecycle.complete_home());
-    assert(!lifecycle.complete_home());
-    assert(lifecycle.state() == LauncherPageState::HOME);
-    assert(lifecycle.begin_app());
+    CHECK(lifecycle.state() == LauncherPageState::APP_ACTIVE);
+    CHECK(lifecycle.request_home());
+    CHECK(lifecycle.complete_home());
+    CHECK(!lifecycle.complete_home());
+    CHECK(lifecycle.state() == LauncherPageState::HOME);
+    CHECK(lifecycle.begin_app());
     lifecycle.stop();
-    assert(lifecycle.state() == LauncherPageState::STOPPED);
-    assert(!lifecycle.abort_app());
-    assert(!lifecycle.request_home());
-    assert(!lifecycle.begin_app());
+    CHECK(lifecycle.state() == LauncherPageState::STOPPED);
+    CHECK(!lifecycle.abort_app());
+    CHECK(!lifecycle.request_home());
+    CHECK(!lifecycle.begin_app());
 
     LauncherNavigationModel model;
-    assert(model.selected_page() == LauncherNavigationModel::INITIAL_PAGE);
-    assert(model.keyboard_navigation_enabled());
+    CHECK(model.selected_page() == LauncherNavigationModel::INITIAL_PAGE);
+    CHECK(model.keyboard_navigation_enabled());
 
-    assert(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
-    assert(model.selected_page() == 1);
-    assert(model.is_animating());
-    assert(!model.keyboard_navigation_enabled());
-    assert(!model.begin_navigation(LauncherNavigationDirection::NEXT));
-    assert(model.selected_page() == 1);
+    CHECK(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
+    CHECK(model.selected_page() == 1);
+    CHECK(model.is_animating());
+    CHECK(!model.keyboard_navigation_enabled());
+    CHECK(!model.begin_navigation(LauncherNavigationDirection::NEXT));
+    CHECK(model.selected_page() == 1);
 
-    assert(model.cancel_navigation());
-    assert(model.selected_page() == LauncherNavigationModel::INITIAL_PAGE);
-    assert(!model.is_animating());
-    assert(!model.cancel_navigation());
+    CHECK(model.cancel_navigation());
+    CHECK(model.selected_page() == LauncherNavigationModel::INITIAL_PAGE);
+    CHECK(!model.is_animating());
+    CHECK(!model.cancel_navigation());
 
-    assert(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
+    CHECK(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
     model.finish_navigation();
-    assert(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
+    CHECK(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
     model.finish_navigation();
-    assert(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
-    assert(model.selected_page() == LauncherNavigationModel::PAGE_COUNT - 1);
-    model.finish_navigation();
-
-    assert(model.begin_navigation(LauncherNavigationDirection::NEXT));
-    assert(model.selected_page() == 0);
+    CHECK(model.begin_navigation(LauncherNavigationDirection::PREVIOUS));
+    CHECK(model.selected_page() == LauncherNavigationModel::PAGE_COUNT - 1);
     model.finish_navigation();
 
-    return 0;
+    CHECK(model.begin_navigation(LauncherNavigationDirection::NEXT));
+    CHECK(model.selected_page() == 0);
+    model.finish_navigation();
 }

@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_process_executor.h"
 
-#include <cassert>
 #include <chrono>
 #include <future>
 #include <filesystem>
@@ -26,18 +28,18 @@ std::size_t open_fd_count()
 
 }  // namespace
 
-int main()
+TEST_CASE("zclaw process executor")
 {
     zclaw::ProcessExecutor executor;
     const zclaw::CommandResult output =
         executor.run({"printf", "  process output  \\n"});
-    assert(output.ok());
-    assert(output.output == "process output");
+    CHECK(output.ok());
+    CHECK(output.output == "process output");
 
     const std::string literal = "space ; $(printf injected) ' quote";
     const zclaw::CommandResult literal_output = executor.run({"printf", literal});
-    assert(literal_output.ok());
-    assert(literal_output.output == literal);
+    CHECK(literal_output.ok());
+    CHECK(literal_output.output == literal);
 
     const std::string secret = "zclaw-secret-sentinel-7c52f9";
     const zclaw::CommandResult secret_output = executor.run_with_secret_input(
@@ -48,18 +50,18 @@ int main()
          "printf 'Enter value for test.api_key: '; "
          "IFS= read -r value; test -n \"$value\"; printf accepted"},
         secret);
-    assert(secret_output.ok());
-    assert(secret_output.output.find("accepted") != std::string::npos);
-    assert(secret_output.output.find("premature") == std::string::npos);
-    assert(secret_output.output.find(secret) == std::string::npos);
+    CHECK(secret_output.ok());
+    CHECK(secret_output.output.find("accepted") != std::string::npos);
+    CHECK(secret_output.output.find("premature") == std::string::npos);
+    CHECK(secret_output.output.find(secret) == std::string::npos);
 
     zclaw::ProcessExecutor deadline_executor;
     const auto deadline_started = std::chrono::steady_clock::now();
     const zclaw::CommandResult timed_out = deadline_executor.run_with_secret_input(
         {"/bin/sh", "-c", "printf waiting; sleep 30"}, secret, 100);
-    assert(!timed_out.ok());
-    assert(timed_out.output == "secure input prompt timed out");
-    assert(std::chrono::steady_clock::now() - deadline_started <
+    CHECK(!timed_out.ok());
+    CHECK(timed_out.output == "secure input prompt timed out");
+    CHECK(std::chrono::steady_clock::now() - deadline_started <
            std::chrono::seconds(2));
 
     const zclaw::CommandResult bounded_output =
@@ -69,36 +71,34 @@ int main()
              "IFS= read -r value; "
              "head -c 70000 /dev/zero | tr '\\0' x"},
             secret, 2000);
-    assert(bounded_output.ok());
-    assert(bounded_output.output.size() == 64 * 1024);
+    CHECK(bounded_output.ok());
+    CHECK(bounded_output.output.size() == 64 * 1024);
 
     const std::size_t descriptors_before = open_fd_count();
     for (int attempt = 0; attempt < 50; ++attempt)
-        assert(executor.run({"/definitely/missing/zclaw-command"}).status != 0);
-    assert(open_fd_count() == descriptors_before);
+        CHECK(executor.run({"/definitely/missing/zclaw-command"}).status != 0);
+    CHECK(open_fd_count() == descriptors_before);
 
     std::future<zclaw::CommandResult> blocked =
         std::async(std::launch::async, [&executor] {
             return executor.run({"/bin/sh", "-c", "sleep 30; printf late"});
         });
-    assert(blocked.wait_for(std::chrono::milliseconds(20)) ==
+    CHECK(blocked.wait_for(std::chrono::milliseconds(20)) ==
            std::future_status::timeout);
     executor.shutdown();
-    assert(blocked.wait_for(std::chrono::seconds(1)) ==
-           std::future_status::ready);
-    assert(!blocked.get().ok());
-    assert(executor.shutdown_requested());
+    REQUIRE(blocked.wait_for(std::chrono::seconds(1)) ==
+            std::future_status::ready);
+    CHECK(!blocked.get().ok());
+    CHECK(executor.shutdown_requested());
     executor.shutdown();
 
     const zclaw::CommandResult rejected = executor.run({"printf", "unexpected"});
-    assert(!rejected.ok());
-    assert(rejected.output == "command cancelled");
-    assert(!executor.run({}).ok());
+    CHECK(!rejected.ok());
+    CHECK(rejected.output == "command cancelled");
+    CHECK(!executor.run({}).ok());
 
     const auto wait_started = std::chrono::steady_clock::now();
     executor.wait(30);
-    assert(std::chrono::steady_clock::now() - wait_started <
+    CHECK(std::chrono::steady_clock::now() - wait_started <
            std::chrono::seconds(1));
-
-    return 0;
 }

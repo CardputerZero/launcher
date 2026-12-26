@@ -4,73 +4,94 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_bluetooth_error_policy.hpp"
 
-#include <cassert>
-
-int main()
+TEST_CASE("bluetooth pair error policy")
 {
     using namespace cp0::bluetooth::policy;
 
-    assert(is_pair_already_exists("org.bluez.Error.AlreadyExists"));
-    assert(is_pair_already_exists("org.bluez.Error.AlreadyPaired"));
-    assert(is_idempotent_success("pair", "org.bluez.Error.AlreadyExists"));
-    assert(is_idempotent_success("pair", "org.bluez.Error.AlreadyPaired"));
-    assert(!pair_requires_force_cleanup("org.bluez.Error.AlreadyExists"));
-    assert(!pair_requires_force_cleanup("org.bluez.Error.AlreadyPaired"));
-    assert(!pair_requires_force_cleanup("org.bluez.Error.InProgress"));
-    assert(pair_requires_force_cleanup("org.bluez.Error.AuthenticationCanceled"));
-    assert(!is_idempotent_success("pair", "org.bluez.Error.InProgress"));
+    CHECK(is_pair_already_exists("org.bluez.Error.AlreadyExists"));
+    CHECK(is_pair_already_exists("org.bluez.Error.AlreadyPaired"));
+    CHECK(is_idempotent_success("pair", "org.bluez.Error.AlreadyExists"));
+    CHECK(is_idempotent_success("pair", "org.bluez.Error.AlreadyPaired"));
+    CHECK(!pair_requires_force_cleanup("org.bluez.Error.AlreadyExists"));
+    CHECK(!pair_requires_force_cleanup("org.bluez.Error.AlreadyPaired"));
+    CHECK(!pair_requires_force_cleanup("org.bluez.Error.InProgress"));
+    CHECK(pair_requires_force_cleanup("org.bluez.Error.AuthenticationCanceled"));
+    CHECK(!is_idempotent_success("pair", "org.bluez.Error.InProgress"));
+}
 
-    assert(is_idempotent_success("connect", "org.bluez.Error.AlreadyConnected"));
-    assert(is_idempotent_success("connect", "org.bluez.Error.InProgress"));
-    assert(!is_idempotent_success("connect", "org.bluez.Error.NotConnected"));
-    assert(is_idempotent_success("disconnect", "org.bluez.Error.NotConnected"));
-    assert(is_idempotent_success("start", "org.bluez.Error.InProgress"));
-    assert(is_idempotent_success("stop", "org.bluez.Error.NotReady"));
-    assert(is_idempotent_success("stop", "org.bluez.Error.NotAuthorized"));
-    assert(is_idempotent_success("stop", "org.bluez.Error.Failed",
+TEST_CASE("bluetooth idempotent success policy")
+{
+    using namespace cp0::bluetooth::policy;
+
+    CHECK(is_idempotent_success("connect", "org.bluez.Error.AlreadyConnected"));
+    CHECK(is_idempotent_success("connect", "org.bluez.Error.InProgress"));
+    CHECK(!is_idempotent_success("connect", "org.bluez.Error.NotConnected"));
+    CHECK(is_idempotent_success("disconnect", "org.bluez.Error.NotConnected"));
+    CHECK(is_idempotent_success("start", "org.bluez.Error.InProgress"));
+    CHECK(is_idempotent_success("stop", "org.bluez.Error.NotReady"));
+    CHECK(is_idempotent_success("stop", "org.bluez.Error.NotAuthorized"));
+    CHECK(is_idempotent_success("stop", "org.bluez.Error.Failed",
+                                "No discovery started"));
+    CHECK(!is_idempotent_success("stop", "org.bluez.Error.Failed"));
+    CHECK(!is_idempotent_success("stop", "org.bluez.Error.Failed",
+                                 "Failed to stop discovery"));
+    CHECK(!is_idempotent_success("start", "org.bluez.Error.Failed",
                                  "No discovery started"));
-    assert(!is_idempotent_success("stop", "org.bluez.Error.Failed"));
-    assert(!is_idempotent_success("stop", "org.bluez.Error.Failed",
-                                  "Failed to stop discovery"));
-    assert(!is_idempotent_success("start", "org.bluez.Error.Failed",
-                                  "No discovery started"));
-    assert(!is_idempotent_success("stop", "org.freedesktop.DBus.Error.NoReply",
-                                  "No discovery started"));
-    assert(!is_idempotent_success("stop", "org.bluez.Error.InProgress"));
-    assert(!is_idempotent_success("remove", "org.bluez.Error.AlreadyExists"));
+    CHECK(!is_idempotent_success("stop", "org.freedesktop.DBus.Error.NoReply",
+                                 "No discovery started"));
+    CHECK(!is_idempotent_success("stop", "org.bluez.Error.InProgress"));
+    CHECK(!is_idempotent_success("remove", "org.bluez.Error.AlreadyExists"));
+}
 
-    assert(connected_snapshot_matches("AA:bb:01:23:45:67",
-                                      "aa:BB:01:23:45:67", true));
-    assert(!connected_snapshot_matches("AA:bb:01:23:45:67",
-                                       "aa:BB:01:23:45:67", false));
-    assert(!connected_snapshot_matches("AA:bb:01:23:45:67",
-                                       "aa:BB:01:23:45:68", true));
+TEST_CASE("bluetooth connected snapshot matching")
+{
+    using namespace cp0::bluetooth::policy;
 
-    assert(is_agent_request_method("RequestPinCode"));
-    assert(is_agent_request_method("RequestPasskey"));
-    assert(is_agent_request_method("RequestConfirmation"));
-    assert(is_agent_request_method("RequestAuthorization"));
-    assert(is_agent_request_method("AuthorizeService"));
-    assert(!is_agent_request_method("Cancel"));
-    assert(is_agent_display_method("DisplayPinCode"));
-    assert(is_agent_display_method("DisplayPasskey"));
-    assert(!is_agent_display_method("RequestPasskey"));
+    CHECK(connected_snapshot_matches("AA:bb:01:23:45:67",
+                                     "aa:BB:01:23:45:67", true));
+    CHECK(!connected_snapshot_matches("AA:bb:01:23:45:67",
+                                      "aa:BB:01:23:45:67", false));
+    CHECK(!connected_snapshot_matches("AA:bb:01:23:45:67",
+                                      "aa:BB:01:23:45:68", true));
+}
 
-    assert(agent_reply_valid("RequestPinCode", true, "1234"));
-    assert(agent_reply_valid("RequestPinCode", true, "a b"));
-    assert(!agent_reply_valid("RequestPinCode", true, ""));
-    assert(!agent_reply_valid("RequestPinCode", true, "123\n4"));
-    assert(!agent_reply_valid("RequestPinCode", true, std::string(17, '1')));
-    assert(agent_reply_valid("RequestPasskey", true, "012345"));
-    assert(!agent_reply_valid("RequestPasskey", true, "12345"));
-    assert(!agent_reply_valid("RequestPasskey", true, "12345x"));
-    assert(agent_reply_valid("RequestConfirmation", true, "92655"));
-    assert(agent_reply_valid("RequestAuthorization", true, ""));
-    assert(agent_reply_valid("AuthorizeService", true, ""));
-    assert(agent_reply_valid("RequestPasskey", false, ""));
-    assert(agent_reply_requires_cleanup("RequestPasskey", false, ""));
-    assert(agent_reply_requires_cleanup("RequestPasskey", true, "12345"));
-    assert(!agent_reply_requires_cleanup("RequestPasskey", true, "012345"));
+TEST_CASE("bluetooth agent method classification")
+{
+    using namespace cp0::bluetooth::policy;
+
+    CHECK(is_agent_request_method("RequestPinCode"));
+    CHECK(is_agent_request_method("RequestPasskey"));
+    CHECK(is_agent_request_method("RequestConfirmation"));
+    CHECK(is_agent_request_method("RequestAuthorization"));
+    CHECK(is_agent_request_method("AuthorizeService"));
+    CHECK(!is_agent_request_method("Cancel"));
+    CHECK(is_agent_display_method("DisplayPinCode"));
+    CHECK(is_agent_display_method("DisplayPasskey"));
+    CHECK(!is_agent_display_method("RequestPasskey"));
+}
+
+TEST_CASE("bluetooth agent reply validation and cleanup policy")
+{
+    using namespace cp0::bluetooth::policy;
+
+    CHECK(agent_reply_valid("RequestPinCode", true, "1234"));
+    CHECK(agent_reply_valid("RequestPinCode", true, "a b"));
+    CHECK(!agent_reply_valid("RequestPinCode", true, ""));
+    CHECK(!agent_reply_valid("RequestPinCode", true, "123\n4"));
+    CHECK(!agent_reply_valid("RequestPinCode", true, std::string(17, '1')));
+    CHECK(agent_reply_valid("RequestPasskey", true, "012345"));
+    CHECK(!agent_reply_valid("RequestPasskey", true, "12345"));
+    CHECK(!agent_reply_valid("RequestPasskey", true, "12345x"));
+    CHECK(agent_reply_valid("RequestConfirmation", true, "92655"));
+    CHECK(agent_reply_valid("RequestAuthorization", true, ""));
+    CHECK(agent_reply_valid("AuthorizeService", true, ""));
+    CHECK(agent_reply_valid("RequestPasskey", false, ""));
+    CHECK(agent_reply_requires_cleanup("RequestPasskey", false, ""));
+    CHECK(agent_reply_requires_cleanup("RequestPasskey", true, "12345"));
+    CHECK(!agent_reply_requires_cleanup("RequestPasskey", true, "012345"));
 }

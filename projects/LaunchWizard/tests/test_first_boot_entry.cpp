@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 // Covers the first-boot entry flow shared by main.cpp and the configured-skip
 // retry policy, including rearm/full-OOBE APPLaunch stop handling and the
 // actual main() argument/exit behaviour.
@@ -21,17 +24,12 @@
 #include <unistd.h>
 #include <vector>
 
+// Route the existing expect(...) diagnostics through doctest so failures are
+// reported by the framework; the outer parentheses keep `&&` conditions as a
+// single boolean expression for doctest's assertion decomposition.
+#define expect(condition, message) CHECK_MESSAGE((condition), message)
+
 namespace {
-
-int failures = 0;
-
-void expect(bool condition, const std::string &message)
-{
-    if (!condition) {
-        std::cerr << "first boot entry test failed: " << message << '\n';
-        ++failures;
-    }
-}
 
 class SilenceStdio {
 public:
@@ -142,6 +140,7 @@ namespace {
 
 int run_program(const std::vector<std::string> &arguments)
 {
+    SilenceStdio silence;
     unsetenv("LAUNCH_WIZARD_FORCE");
     unsetenv("LAUNCH_WIZARD_PREVIEW");
     std::vector<std::string> storage = arguments;
@@ -165,7 +164,7 @@ void reset_main_stub()
     unsetenv("LAUNCH_WIZARD_PREVIEW");
 }
 
-void test_entry_policy()
+TEST_CASE("first boot entry policy and skip retry")
 {
     using namespace launch_wizard;
     static_assert(static_cast<int>(FirstBootEntryOutcome::ExitAlreadyActive) == 2,
@@ -504,10 +503,9 @@ void test_entry_policy()
     }
 }
 
-void test_main_exit_behaviour()
+TEST_CASE("first boot entry main argument and exit behaviour")
 {
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.finish_results = {0};
@@ -518,7 +516,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.finish_results = {2};
@@ -529,7 +526,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.applaunch_active = true;
@@ -541,7 +537,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.finish_results = {3};
@@ -553,7 +548,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.finish_results = {3, 0};
@@ -565,7 +559,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.finish_results = {3, 3};
@@ -577,7 +570,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = true;
         g_stub.stop_results = {"", ""};
@@ -591,7 +583,6 @@ void test_main_exit_behaviour()
 
     // Rearm / full OOBE with APPLaunch active must still run guide + wizard.
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = true;
         g_stub.applaunch_active = true;
@@ -606,7 +597,6 @@ void test_main_exit_behaviour()
 
     // Stop failure is explicit but does not suppress the full OOBE.
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = true;
         g_stub.applaunch_active = true;
@@ -620,7 +610,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         g_stub.should_run = false;
         g_stub.applaunch_active = true;
@@ -633,7 +622,6 @@ void test_main_exit_behaviour()
     }
 
     {
-        SilenceStdio silence;
         reset_main_stub();
         const int help_code = run_program({"LaunchWizard", "--help"});
         expect(help_code == 0, "main --help did not exit 0");
@@ -651,15 +639,3 @@ void test_main_exit_behaviour()
 }
 
 }  // namespace
-
-int main()
-{
-    test_entry_policy();
-    test_main_exit_behaviour();
-    if (failures != 0) {
-        std::cerr << "first boot entry tests failed (" << failures << ")\n";
-        return 1;
-    }
-    std::cout << "first boot entry tests passed\n";
-    return 0;
-}

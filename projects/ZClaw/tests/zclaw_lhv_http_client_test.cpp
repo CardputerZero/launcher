@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_lhv_http_client.h"
 
 #include <arpa/inet.h>
-#include <cassert>
 #include <condition_variable>
 #include <cstring>
 #include <future>
@@ -25,18 +27,18 @@ public:
     explicit LocalServer(bool respond) : respond_(respond)
     {
         fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-        assert(fd_ >= 0);
+        CHECK(fd_ >= 0);
         sockaddr_in address {};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
-        assert(::bind(fd_, reinterpret_cast<sockaddr *>(&address),
-                      sizeof(address)) == 0);
+        CHECK(::bind(fd_, reinterpret_cast<sockaddr *>(&address),
+                     sizeof(address)) == 0);
         socklen_t length = sizeof(address);
-        assert(::getsockname(fd_, reinterpret_cast<sockaddr *>(&address),
-                             &length) == 0);
+        CHECK(::getsockname(fd_, reinterpret_cast<sockaddr *>(&address),
+                            &length) == 0);
         port_ = ntohs(address.sin_port);
-        assert(::listen(fd_, 1) == 0);
+        CHECK(::listen(fd_, 1) == 0);
         thread_ = std::thread([this] { serve(); });
     }
 
@@ -53,8 +55,8 @@ public:
     void wait_for_accept()
     {
         std::unique_lock<std::mutex> lock(mutex_);
-        assert(changed_.wait_for(lock, std::chrono::seconds(2),
-                                 [this] { return accepted_; }));
+        CHECK(changed_.wait_for(lock, std::chrono::seconds(2),
+                                [this] { return accepted_; }));
     }
 
 private:
@@ -102,35 +104,34 @@ HttpRequestPtr request_for(int port)
 
 }  // namespace
 
-int main()
+TEST_CASE("LhvHttpClient completes a GET request with the server response")
 {
-    {
-        LocalServer server(true);
-        zclaw::LhvHttpClient client;
-        std::promise<HttpResponsePtr> completed;
-        assert(client.send(request_for(server.port()),
-                           [&completed](const HttpResponsePtr &response) {
-                               completed.set_value(response);
-                           }));
-        const HttpResponsePtr response = completed.get_future().get();
-        assert(response && response->status_code == 200);
-        assert(response->body == "ok");
-    }
+    LocalServer server(true);
+    zclaw::LhvHttpClient client;
+    std::promise<HttpResponsePtr> completed;
+    REQUIRE(client.send(request_for(server.port()),
+                        [&completed](const HttpResponsePtr &response) {
+                            completed.set_value(response);
+                        }));
+    const HttpResponsePtr response = completed.get_future().get();
+    REQUIRE(response);
+    CHECK(response->status_code == 200);
+    CHECK(response->body == "ok");
+}
 
-    {
-        LocalServer server(false);
-        zclaw::LhvHttpClient client;
-        std::promise<HttpResponsePtr> completed;
-        assert(client.send(request_for(server.port()),
-                           [&completed](const HttpResponsePtr &response) {
-                               completed.set_value(response);
-                           }));
-        std::future<HttpResponsePtr> result = completed.get_future();
-        server.wait_for_accept();
-        client.shutdown();
-        assert(result.wait_for(std::chrono::seconds(2)) ==
-               std::future_status::ready);
-        assert(!result.get());
-    }
-    return 0;
+TEST_CASE("LhvHttpClient shutdown completes a pending request with a null response")
+{
+    LocalServer server(false);
+    zclaw::LhvHttpClient client;
+    std::promise<HttpResponsePtr> completed;
+    REQUIRE(client.send(request_for(server.port()),
+                        [&completed](const HttpResponsePtr &response) {
+                            completed.set_value(response);
+                        }));
+    std::future<HttpResponsePtr> result = completed.get_future();
+    server.wait_for_accept();
+    client.shutdown();
+    REQUIRE(result.wait_for(std::chrono::seconds(2)) ==
+            std::future_status::ready);
+    CHECK(!result.get());
 }

@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_osinfo_contract.hpp"
 
-#include <cassert>
 #include <cstring>
 #include <string>
 #include <stdexcept>
 
-int main()
+TEST_CASE("osinfo contract dispatch")
 {
     cp0::osinfo::Operations operations;
     bool default_network = false;
@@ -24,7 +26,7 @@ int main()
     };
     int network_count = 1;
     operations.list_networks = [&](cp0_netif_info_t *entries, int capacity, int *count) {
-        assert(capacity == 64);
+        CHECK(capacity == 64);
         std::strcpy(entries[0].iface, "eth0");
         entries[0].is_up = 1;
         *count = network_count;
@@ -59,54 +61,54 @@ int main()
     operations.update_launcher_background = [] { return 4; };
 
     auto result = cp0::osinfo::dispatch({"NetworkDefaultInfoRead"}, operations);
-    assert(result.code == 0 && default_network);
-    assert(result.payload == "192.0.2.10\n192.0.2.1\n00:11:22:33:44:55");
+    CHECK((result.code == 0 && default_network));
+    CHECK(result.payload == "192.0.2.10\n192.0.2.1\n00:11:22:33:44:55");
     result = cp0::osinfo::dispatch({"EthInfoRead"}, operations);
-    assert(result.code == 0 && !default_network);
+    CHECK((result.code == 0 && !default_network));
     result = cp0::osinfo::dispatch({"NetworkList"}, operations);
-    assert(result.code == 0 && result.payload == "eth0\t\t\t1\n");
+    CHECK((result.code == 0 && result.payload == "eth0\t\t\t1\n"));
     network_count = 65;
     result = cp0::osinfo::dispatch({"NetworkList"}, operations);
-    assert(result.code == -1 && result.payload.empty());
+    CHECK((result.code == -1 && result.payload.empty()));
     network_count = -1;
-    assert(cp0::osinfo::dispatch({"NetworkList"}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"NetworkList"}, operations).code == -1);
 
     result = cp0::osinfo::dispatch({"AccountInfoRead"}, operations);
-    assert(result.code == 0 && result.payload == "user\nhost");
+    CHECK((result.code == 0 && result.payload == "user\nhost"));
     result = cp0::osinfo::dispatch({"TimeSet", "2024-02-29 23:59:59"}, operations);
-    assert(result.code == 7 && timestamp == "2024-02-29 23:59:59");
-    assert(cp0::osinfo::dispatch({"TimeSet", ""}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"TimeSet", "2023-02-29 00:00:00"}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"TimeSet", "2024-01-01 00:00:00junk"}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"TimeSet", "999999999999-01-01 00:00:00"}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"TimeSet", "2024-01-01 24:00:00"}, operations).code == -1);
+    CHECK((result.code == 7 && timestamp == "2024-02-29 23:59:59"));
+    CHECK(cp0::osinfo::dispatch({"TimeSet", ""}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"TimeSet", "2023-02-29 00:00:00"}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"TimeSet", "2024-01-01 00:00:00junk"}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"TimeSet", "999999999999-01-01 00:00:00"}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"TimeSet", "2024-01-01 24:00:00"}, operations).code == -1);
 
-    assert(cp0::osinfo::dispatch({"LocalTime"}, operations).payload == "2026,7,22,0,0,0");
-    assert(cp0::osinfo::dispatch({"RandomU32"}, operations).payload == "4294967295");
-    assert(cp0::osinfo::dispatch({"NtpGet"}, operations).code == 1);
-    assert(cp0::osinfo::dispatch({"NtpSet", "1"}, operations).code == 0);
-    assert(ntp_enabled && ntp_calls == 1);
-    assert(cp0::osinfo::dispatch({"NtpSet", "0"}, operations).code == 0);
-    assert(!ntp_enabled && ntp_calls == 2);
-    assert(cp0::osinfo::dispatch({"NtpSet"}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"NtpSet", "2"}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"NtpSet", "1junk"}, operations).code == -1);
-    assert(ntp_calls == 2);
+    CHECK(cp0::osinfo::dispatch({"LocalTime"}, operations).payload == "2026,7,22,0,0,0");
+    CHECK(cp0::osinfo::dispatch({"RandomU32"}, operations).payload == "4294967295");
+    CHECK(cp0::osinfo::dispatch({"NtpGet"}, operations).code == 1);
+    CHECK(cp0::osinfo::dispatch({"NtpSet", "1"}, operations).code == 0);
+    CHECK((ntp_enabled && ntp_calls == 1));
+    CHECK(cp0::osinfo::dispatch({"NtpSet", "0"}, operations).code == 0);
+    CHECK((!ntp_enabled && ntp_calls == 2));
+    CHECK(cp0::osinfo::dispatch({"NtpSet"}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"NtpSet", "2"}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"NtpSet", "1junk"}, operations).code == -1);
+    CHECK(ntp_calls == 2);
 
-    assert(cp0::osinfo::dispatch({"AptUpdateBackground"}, operations).code == 3);
-    assert(cp0::osinfo::dispatch({"UpdateLauncherBackground"}, operations).code == 4);
-    assert(cp0::osinfo::dispatch({}, operations).code == -1);
-    assert(cp0::osinfo::dispatch({"Unknown"}, operations).payload == "unknown osinfo api command");
+    CHECK(cp0::osinfo::dispatch({"AptUpdateBackground"}, operations).code == 3);
+    CHECK(cp0::osinfo::dispatch({"UpdateLauncherBackground"}, operations).code == 4);
+    CHECK(cp0::osinfo::dispatch({}, operations).code == -1);
+    CHECK(cp0::osinfo::dispatch({"Unknown"}, operations).payload == "unknown osinfo api command");
 
     cp0::osinfo::Operations missing;
-    assert(cp0::osinfo::dispatch({"RandomU32"}, missing).code == -1);
+    CHECK(cp0::osinfo::dispatch({"RandomU32"}, missing).code == -1);
 
     operations.random_u32 = []() -> uint32_t { throw std::runtime_error("backend"); };
     result = cp0::osinfo::dispatch({"RandomU32"}, operations);
-    assert(result.code == -1 && result.payload == "osinfo backend failure");
+    CHECK((result.code == -1 && result.payload == "osinfo backend failure"));
     operations.list_networks = [](cp0_netif_info_t *, int, int *) -> int {
         throw std::runtime_error("backend");
     };
     result = cp0::osinfo::dispatch({"NetworkList"}, operations);
-    assert(result.code == -1 && result.payload == "osinfo backend failure");
+    CHECK((result.code == -1 && result.payload == "osinfo backend failure"));
 }

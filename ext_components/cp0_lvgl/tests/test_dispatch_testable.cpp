@@ -4,21 +4,23 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_dispatch_testable.hpp"
 
-#include <cassert>
 #include <functional>
 #include <vector>
 
-int main()
+TEST_CASE("dispatch_task forwards the scheduler result and only runs scheduled tasks")
 {
     int calls = 0;
     auto success = [&](auto task) { task(); return true; };
     auto failure = [&](auto) { return false; };
-    assert(cp0_testable::dispatch_task(success, [&] { ++calls; }));
-    assert(calls == 1);
-    assert(!cp0_testable::dispatch_task(failure, [&] { ++calls; }));
-    assert(calls == 1);
+    CHECK(cp0_testable::dispatch_task(success, [&] { ++calls; }));
+    CHECK(calls == 1);
+    CHECK_FALSE(cp0_testable::dispatch_task(failure, [&] { ++calls; }));
+    CHECK(calls == 1);
 
     std::vector<std::function<void()>> scheduled;
     int attempts = 0;
@@ -27,10 +29,10 @@ int main()
         scheduled.emplace_back(task);
         return true;
     };
-    assert(!cp0_testable::dispatch_task(fake_async, [&] { calls += 10; }));
-    assert(cp0_testable::dispatch_task(fake_async, [&] { calls += 100; }));
-    assert(calls == 1);
+    CHECK_FALSE(cp0_testable::dispatch_task(fake_async, [&] { calls += 10; }));
+    REQUIRE(cp0_testable::dispatch_task(fake_async, [&] { calls += 100; }));
+    CHECK(calls == 1);
     // A failed scheduler must not retain or execute the task.
     scheduled.front()();
-    assert(calls == 101);
+    CHECK(calls == 101);
 }

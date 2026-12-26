@@ -4,23 +4,28 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_init_once.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <future>
 #include <thread>
 #include <vector>
 
-int main()
+TEST_CASE("InitOnce retries a failing initializer until it succeeds")
 {
     cp0::InitOnce retryable;
     int attempts = 0;
-    assert(!retryable.run([&] { ++attempts; return false; }));
-    assert(retryable.run([&] { ++attempts; return true; }));
-    assert(retryable.run([&] { ++attempts; return true; }));
-    assert(attempts == 2);
+    CHECK(!retryable.run([&] { ++attempts; return false; }));
+    CHECK(retryable.run([&] { ++attempts; return true; }));
+    CHECK(retryable.run([&] { ++attempts; return true; }));
+    CHECK(attempts == 2);
+}
 
+TEST_CASE("InitOnce supports asynchronous initialization")
+{
     cp0::InitOnce asynchronous;
     std::atomic<int> asynchronous_attempts{0};
     auto asynchronous_result = [&](bool success) {
@@ -34,26 +39,32 @@ int main()
             return readiness.get();
         });
     };
-    assert(!asynchronous_result(false));
-    assert(asynchronous_result(true));
-    assert(asynchronous_result(true));
-    assert(asynchronous_attempts.load() == 2);
+    CHECK(!asynchronous_result(false));
+    CHECK(asynchronous_result(true));
+    CHECK(asynchronous_result(true));
+    CHECK(asynchronous_attempts.load() == 2);
+}
 
+TEST_CASE("InitOnce initializes exactly once under concurrent callers")
+{
     cp0::InitOnce concurrent;
     std::atomic<int> initializations{0};
     std::vector<std::thread> threads;
     for (int index = 0; index < 16; ++index) {
         threads.emplace_back([&] {
-            assert(concurrent.run([&] { ++initializations; return true; }));
+            CHECK(concurrent.run([&] { ++initializations; return true; }));
         });
     }
     for (auto &thread : threads) thread.join();
-    assert(initializations == 1);
+    CHECK(initializations == 1);
+}
 
+TEST_CASE("InitOnce retries a failed initializer under concurrent callers")
+{
     cp0::InitOnce concurrent_retry;
     std::atomic<int> retry_attempts{0};
     std::atomic<int> successful_callers{0};
-    threads.clear();
+    std::vector<std::thread> threads;
     for (int index = 0; index < 16; ++index) {
         threads.emplace_back([&] {
             if (concurrent_retry.run([&] {
@@ -70,6 +81,6 @@ int main()
         });
     }
     for (auto &thread : threads) thread.join();
-    assert(retry_attempts.load() == 2);
-    assert(successful_callers.load() == 15);
+    CHECK(retry_attempts.load() == 2);
+    CHECK(successful_callers.load() == 15);
 }

@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 // CardputerQ first-boot coverage with LAUNCH_WIZARD_DRY_RUN=1:
 // platform detection/defaults, the fixed arduino account, systemd SSH, skipped
 // Zero desktop/expansion work, the Q APPLaunch handoff, and the keyboard guide
@@ -35,14 +38,9 @@ namespace fs = std::filesystem;
 constexpr const char *kRearmMarker = "/tmp/LaunchWizard-dry-run/rearm-run-oobe";
 constexpr const char *kFactoryMarker = "/tmp/LaunchWizard-dry-run/run-oobe";
 
-int failures = 0;
-
 void expect(bool condition, const std::string &message)
 {
-    if (condition)
-        return;
-    std::cerr << "CardputerQ first-boot test failed: " << message << '\n';
-    ++failures;
+    CHECK_MESSAGE(condition, message);
 }
 
 std::string make_test_directory()
@@ -166,7 +164,7 @@ ApplyRun run_apply(const launch_wizard::WizardModel &model,
     return run;
 }
 
-void test_platform_profiles()
+TEST_CASE("CardputerQ platform profiles")
 {
     using namespace launch_wizard;
 
@@ -264,7 +262,7 @@ void test_platform_profiles()
            "Zero must keep the binary's built-in keyboard device");
 }
 
-void test_platform_kv_detection()
+TEST_CASE("CardputerQ platform detection from cached KV")
 {
     using namespace launch_wizard;
 
@@ -322,7 +320,7 @@ void test_platform_kv_detection()
     cp0_cpos_kv_clear();
 }
 
-void test_platform_kv_cache_files()
+TEST_CASE("CardputerQ platform compatible cache files")
 {
     using namespace launch_wizard;
 
@@ -400,7 +398,7 @@ void test_platform_kv_cache_files()
     remove_test_directory(directory);
 }
 
-void test_platform_env_override()
+TEST_CASE("CardputerQ platform environment override")
 {
     using namespace launch_wizard;
 
@@ -457,7 +455,7 @@ void test_platform_env_override()
     cp0_cpos_kv_clear();
 }
 
-void test_platform_defaults_apply()
+TEST_CASE("CardputerQ platform defaults apply")
 {
     using namespace launch_wizard;
 
@@ -494,7 +492,7 @@ void test_platform_defaults_apply()
     expect(zero.account_focus == 0, "Zero account focus must stay on USERNAME");
 }
 
-void test_q_policy_states()
+TEST_CASE("CardputerQ first-boot policy states")
 {
     using namespace launch_wizard;
 
@@ -522,7 +520,7 @@ void test_q_policy_states()
            "Q with no markers and no legacy signal must skip the wizard");
 }
 
-void test_q_apply_pipeline()
+TEST_CASE("CardputerQ apply pipeline")
 {
     using namespace launch_wizard;
 
@@ -645,7 +643,7 @@ void test_q_apply_pipeline()
     remove_test_directory(directory);
 }
 
-void test_q_apply_rejects_non_arduino_account()
+TEST_CASE("CardputerQ apply rejects non-arduino account")
 {
     using namespace launch_wizard;
 
@@ -700,7 +698,7 @@ void test_q_apply_rejects_non_arduino_account()
     remove_test_directory(directory);
 }
 
-void test_q_apply_disables_ssh()
+TEST_CASE("CardputerQ apply disables ssh")
 {
     using namespace launch_wizard;
 
@@ -754,7 +752,7 @@ void test_q_apply_disables_ssh()
     remove_test_directory(directory);
 }
 
-void test_q_finish_configured_system()
+TEST_CASE("CardputerQ finish configured system")
 {
     using namespace launch_wizard;
 
@@ -842,30 +840,12 @@ void test_q_finish_configured_system()
 
 }  // namespace
 
-int main()
+TEST_CASE("CardputerQ first-boot environment cleanup")
 {
-    test_platform_profiles();
-    test_platform_kv_detection();
-    test_platform_kv_cache_files();
-    test_platform_env_override();
-    test_platform_defaults_apply();
-    test_q_policy_states();
-    test_q_apply_pipeline();
-    test_q_apply_rejects_non_arduino_account();
-    test_q_apply_disables_ssh();
-    test_q_finish_configured_system();
-
     unsetenv("LAUNCH_WIZARD_PLATFORM");
     unsetenv("LAUNCH_WIZARD_APPLY_CHECKPOINT");
     unsetenv("LAUNCH_WIZARD_EXPANSION_ATTEMPT");
     unsetenv("LAUNCH_WIZARD_DESKTOP_ROOT");
     unsetenv("LAUNCH_WIZARD_DRY_RUN_FAIL_COMMAND");
     unsetenv("LAUNCH_WIZARD_DRY_RUN_APPLAUNCH_ACTIVE");
-
-    if (failures != 0) {
-        std::cerr << "CardputerQ first-boot tests failed (" << failures << ")\n";
-        return 1;
-    }
-    std::cout << "CardputerQ first-boot tests passed\n";
-    return 0;
 }
