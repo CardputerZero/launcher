@@ -84,7 +84,7 @@ def test_board_type_enum_and_kv_key_are_declared():
 
 def test_cache_stores_compatible_then_board_type_enum():
     assert '#include "cp0_enum_cast.h"' in MODEL
-    body = normalized(function_body(MODEL, "bool cache_compatible_file("))
+    body = normalized(function_body(MODEL, "bool cache_compatible_content("))
     string_call = "cp0_cpos_kv_set_str(kCompatibleKvKey, encoded.c_str())"
     int_call = "cp0_cpos_kv_set_int(kBoardTypeKvKey"
     assert string_call in body

@@ -234,14 +234,12 @@ static std::unique_ptr<DComponens::LvglComponensBase> bluetooth_roller_page_fact
     }
 #endif
     const auto platform = launcher_bluetooth_platform::resolve_current();
-    if (platform.log_emitted)
-        SLOGW("[PLATFORM] %s; page-open auto-unblock disabled", platform.issue_message.c_str());
     if (launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(platform.mode)) {
         // CardputerZero keeps its legacy entry behavior: request one
         // asynchronous rfkill unblock when the Bluetooth page opens.  The
         // request itself never broadcasts on mixed controllers and is a no-op
-        // when unblocked/hard-blocked.  CardputerQ and a fail-closed platform
-        // identity never run this automatic action.
+        // when unblocked/hard-blocked.  CardputerQ never runs this automatic
+        // action.
         try {
             cp0_signal_bt_api({"BtRfkillUnblock"}, [](int code, std::string data) {
                 if (code != 0) SLOGW("[BT] page-open rfkill unblock failed: %s", data.c_str());
@@ -255,8 +253,6 @@ static std::unique_ptr<DComponens::LvglComponensBase> bluetooth_roller_page_fact
     if (platform.mode != launcher_bluetooth_rfkill::PlatformMode::CardputerZero) {
         // CardputerQ opening the Bluetooth page is read-only: it only reads the
         // rfkill state and shows a dismissible hint when a block is present.
-        // A fail-closed identity reads nothing automatically and only installs
-        // the notice poll so an explicit user toggle can report its result.
         bluetooth_mark_power_errors_seen();
         page->set_notice_poll([](std::string &title, std::string &message) {
             return bluetooth_take_power_error(title, message);
@@ -742,9 +738,6 @@ void bluetooth_toggle_api(int cmd, void *data, bool &state, const char *command)
             const auto platform = launcher_bluetooth_platform::resolve_current();
             const bool q_safety =
                 launcher_bluetooth_rfkill::requires_q_rfkill_safety(platform.mode);
-            if (platform.log_emitted)
-                SLOGW("[PLATFORM] %s; using Q safety for explicit Bluetooth toggle",
-                      platform.issue_message.c_str());
             const uint64_t generation = launcher_bluetooth_rfkill::begin_power_operation();
             bluetooth_power_pending            = true;
             bluetooth_power_pending_q_safety   = q_safety;
@@ -756,8 +749,7 @@ void bluetooth_toggle_api(int cmd, void *data, bool &state, const char *command)
                 if (q_safety && next) {
                     // CardputerQ explicit on: read rfkill first; only a pure
                     // software block is unblocked before Powered, while hard
-                    // or mixed states fail with an explicit error.  A
-                    // fail-closed platform identity uses this same safe path.
+                    // or mixed states fail with an explicit error.
                     cp0_signal_bt_api(
                         {"BtRfkillStatus"},
                         [generation, next, previous_config,

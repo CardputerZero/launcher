@@ -5,14 +5,14 @@
  */
 
 #include "../main/ui/model/bluetooth_platform_policy.hpp"
+#include "cp0_cpos_kv.h"
+#include "cp0_enum_cast.h"
 
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <string>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <unistd.h>
 
 using launcher_bluetooth_rfkill::PlatformMode;
@@ -39,157 +39,108 @@ struct TempDir {
     }
 };
 
-bool write_regular(const std::string &file_path, const std::string &content,
-                   mode_t mode = 0644)
+bool write_regular(const std::string &file_path, const std::string &content)
 {
     std::ofstream output(file_path, std::ios::binary | std::ios::trunc);
     if (!output) return false;
     output.write(content.data(), static_cast<std::streamsize>(content.size()));
     output.close();
-    return output.good() && ::chmod(file_path.c_str(), mode) == 0;
+    return output.good();
 }
 
-launcher_platform::ProductMarkerPolicy current_user_policy()
+std::string devicetree_list(const std::string &first, const std::string &second)
 {
-    launcher_platform::ProductMarkerPolicy policy;
-    policy.owner = static_cast<uid_t>(::geteuid());
-    policy.group = static_cast<gid_t>(::getegid());
-    policy.mode = 0644;
-    return policy;
+    std::string result = first;
+    result.push_back('\0');
+    result += second;
+    result.push_back('\0');
+    return result;
+}
+
+void seed_board_type(launcher_board_info::BoardType type)
+{
+    cp0_cpos_kv_clear();
+    assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
+                               CP0_ENUM_CAST_INT(type)) == 1);
 }
 
 } // namespace
 
 int main()
 {
-    using launcher_platform::ProductMarkerPolicy;
-    using launcher_platform::ProductPlatformPolicy;
+    using launcher_platform::ProductPlatform;
     using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
     using launcher_bluetooth_platform::ResolvedPlatform;
 
-    const ProductMarkerPolicy policy = current_user_policy();
-
-    // Trusted CardputerZero (no marker, no UNO Q provenance): the only policy
-    // that keeps Zero's automatic page-open unblock and direct power toggle.
+    // No cached board_type (cache missing or failed): CardputerZero mode and
+    // Zero automatic actions.
     {
-        TempDir dir;
-        const auto inspection = launcher_platform::inspect_product_platform(
-            dir.path + "/platform", dir.path + "/buildinfo", policy);
+        cp0_cpos_kv_clear();
+        const auto inspection = launcher_platform::inspect_product_platform();
         assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
         const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
         assert(resolved.mode == PlatformMode::CardputerZero);
-        assert(!resolved.fail_closed);
-        assert(!resolved.log_emitted);
         assert(launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
         assert(!launcher_bluetooth_rfkill::requires_q_rfkill_safety(resolved.mode));
-        assert(launcher_bluetooth_rfkill::startup_restore_allowed(resolved.mode));
     }
 
-    // Trusted Q marker and legacy Q buildinfo fallback both use Q behavior.
+    // Unknown or out-of-range cached board_type values keep the CardputerZero
+    // mode rather than guessing CardputerQ.
     {
-        TempDir dir;
-        const std::string marker = dir.path + "/platform";
-        const std::string buildinfo = dir.path + "/buildinfo";
-        assert(write_regular(marker, "cardputerq\n"));
-        const auto inspection = launcher_platform::inspect_product_platform(marker, buildinfo, policy);
+        cp0_cpos_kv_clear();
+        assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
+                                   CP0_ENUM_CAST_INT(launcher_board_info::BoardType::Unknown)) == 1);
+        ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
+        assert(inspection.platform == ProductPlatform::CardputerZero);
+        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
+        ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
+        assert(resolved.mode == PlatformMode::CardputerZero);
+        assert(launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
+
+        assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey, 99) == 1);
+        resolved = launcher_bluetooth_platform::resolve(
+            launcher_platform::inspect_product_platform());
+        assert(resolved.mode == PlatformMode::CardputerZero);
+
+        assert(cp0_cpos_kv_set_str(launcher_board_info::kBoardTypeKvKey, "1") == 1);
+        resolved = launcher_bluetooth_platform::resolve(
+            launcher_platform::inspect_product_platform());
+        assert(resolved.mode == PlatformMode::CardputerZero);
+    }
+
+    // Cached CardputerZero board type selects CardputerZero mode and automatic
+    // actions.
+    {
+        seed_board_type(launcher_board_info::BoardType::CardputerZero);
+        const auto inspection = launcher_platform::inspect_product_platform();
+        assert(inspection.platform == ProductPlatform::CardputerZero);
+        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
+        const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
+        assert(resolved.mode == PlatformMode::CardputerZero);
+        assert(launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
+        assert(!launcher_bluetooth_rfkill::requires_q_rfkill_safety(resolved.mode));
+    }
+
+    // Cached CardputerQ board type selects CardputerQ mode: no automatic
+    // page-open unblock and Q safety for explicit toggles.
+    {
+        seed_board_type(launcher_board_info::BoardType::CardputerQ);
+        const auto inspection = launcher_platform::inspect_product_platform();
+        assert(inspection.platform == ProductPlatform::CardputerQ);
         assert(inspection.policy == ProductPlatformPolicy::CardputerQ);
         const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
         assert(resolved.mode == PlatformMode::CardputerQ);
-        assert(!resolved.fail_closed);
-        assert(!resolved.log_emitted);
         assert(!launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
         assert(launcher_bluetooth_rfkill::requires_q_rfkill_safety(resolved.mode));
-        assert(launcher_bluetooth_rfkill::startup_restore_allowed(resolved.mode));
-    }
-    {
-        TempDir dir;
-        const std::string buildinfo = dir.path + "/buildinfo";
-        assert(write_regular(buildinfo, "PIPELINE=unoq-image-pipeline\n"));
-        const auto inspection = launcher_platform::inspect_product_platform(
-            dir.path + "/platform", buildinfo, policy);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerQ);
-        const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
-        assert(resolved.mode == PlatformMode::CardputerQ);
-        assert(!resolved.fail_closed);
-        assert(!resolved.log_emitted);
-        assert(!launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
-        assert(launcher_bluetooth_rfkill::requires_q_rfkill_safety(resolved.mode));
-        assert(launcher_bluetooth_rfkill::startup_restore_allowed(resolved.mode));
+        launcher_bluetooth_rfkill::RfkillSample soft;
+        soft.state = launcher_bluetooth_rfkill::RfkillState::Soft;
+        assert(launcher_bluetooth_rfkill::plan_manual_power(resolved.mode, true, soft).action ==
+               launcher_bluetooth_rfkill::ManualPowerAction::UnblockThenPowerOn);
     }
 
-    // A conflicting identity is fail-closed: no page-open auto-unblock, no
-    // startup action, Q safety for explicit toggles, and one content-free log.
-    {
-        TempDir dir;
-        const std::string marker = dir.path + "/platform";
-        const std::string buildinfo = dir.path + "/buildinfo";
-        assert(write_regular(marker, "cardputerq\n"));
-        assert(write_regular(buildinfo, "PRODUCT=cardputerzero\n"));
-        const auto inspection = launcher_platform::inspect_product_platform(marker, buildinfo, policy);
-        assert(inspection.policy == ProductPlatformPolicy::FailClosed);
-        assert(inspection.reason == "buildinfo-conflict");
-        const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
-        assert(resolved.mode == PlatformMode::FailClosed);
-        assert(resolved.fail_closed);
-        assert(resolved.log_emitted);
-        assert(resolved.issue_message.find("buildinfo-conflict") != std::string::npos);
-        // The log message never echoes marker/buildinfo content or paths.
-        assert(resolved.issue_message.find("cardputerzero") == std::string::npos);
-        assert(resolved.issue_message.find(dir.path) == std::string::npos);
-        assert(!launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
-        assert(launcher_bluetooth_rfkill::requires_q_rfkill_safety(resolved.mode));
-        assert(!launcher_bluetooth_rfkill::startup_restore_allowed(resolved.mode));
-
-        // The invalid-identity log is rate-limited to one line per process.
-        const ResolvedPlatform second = launcher_bluetooth_platform::resolve(inspection);
-        assert(second.mode == PlatformMode::FailClosed);
-        assert(second.fail_closed);
-        assert(!second.log_emitted);
-        assert(second.issue_message.empty());
-    }
-
-    // A damaged marker is also fail-closed, never falling back to Zero; its
-    // reason is not logged a second time in the same process.
-    {
-        TempDir dir;
-        const std::string marker = dir.path + "/platform";
-        const std::string buildinfo = dir.path + "/buildinfo";
-        assert(write_regular(marker, "cardputerzero\n"));
-        const auto inspection = launcher_platform::inspect_product_platform(marker, buildinfo, policy);
-        assert(inspection.policy == ProductPlatformPolicy::FailClosed);
-        assert(inspection.reason == "marker-invalid-content");
-        const std::string marker_message =
-            launcher_platform::product_platform_issue_message(inspection);
-        assert(marker_message.find("marker-invalid-content") != std::string::npos);
-        assert(marker_message.find("cardputerzero") == std::string::npos);
-        assert(marker_message.find(dir.path) == std::string::npos);
-        const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
-        assert(resolved.mode == PlatformMode::FailClosed);
-        assert(resolved.fail_closed);
-        assert(!resolved.log_emitted);
-        assert(resolved.issue_message.empty());
-        assert(!launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(resolved.mode));
-        assert(launcher_bluetooth_rfkill::requires_q_rfkill_safety(resolved.mode));
-        assert(!launcher_bluetooth_rfkill::startup_restore_allowed(resolved.mode));
-    }
-    {
-        TempDir dir;
-        const std::string target = dir.path + "/target";
-        const std::string marker = dir.path + "/platform";
-        assert(write_regular(target, "cardputerq\n"));
-        assert(::symlink(target.c_str(), marker.c_str()) == 0);
-        const auto inspection = launcher_platform::inspect_product_platform(
-            marker, dir.path + "/buildinfo", policy);
-        assert(inspection.policy == ProductPlatformPolicy::FailClosed);
-        assert(inspection.reason == "marker-invalid-symlink");
-        const ResolvedPlatform resolved = launcher_bluetooth_platform::resolve(inspection);
-        assert(resolved.mode == PlatformMode::FailClosed);
-        assert(resolved.fail_closed);
-        assert(!resolved.log_emitted);
-    }
-
-    // Explicit toggles under fail-closed follow Q safety, never Zero's direct
-    // path: soft block unblocks first, hard/mixed refuse.
+    // Explicit toggles under Q mode follow Q safety, never Zero's direct path:
+    // soft block unblocks first, hard/mixed refuse.
     {
         launcher_bluetooth_rfkill::RfkillSample soft;
         soft.state = launcher_bluetooth_rfkill::RfkillState::Soft;
@@ -197,12 +148,58 @@ int main()
         hard.state = launcher_bluetooth_rfkill::RfkillState::Hard;
         launcher_bluetooth_rfkill::RfkillSample mixed;
         mixed.state = launcher_bluetooth_rfkill::RfkillState::Mixed;
-        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::FailClosed, true, soft).action ==
+        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::CardputerQ, true, soft).action ==
                launcher_bluetooth_rfkill::ManualPowerAction::UnblockThenPowerOn);
-        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::FailClosed, true, hard).action ==
+        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::CardputerQ, true, hard).action ==
                launcher_bluetooth_rfkill::ManualPowerAction::Refuse);
-        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::FailClosed, true, mixed).action ==
+        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::CardputerQ, true, mixed).action ==
                launcher_bluetooth_rfkill::ManualPowerAction::Refuse);
+        assert(launcher_bluetooth_rfkill::plan_manual_power(PlatformMode::CardputerZero, true, soft).action ==
+               launcher_bluetooth_rfkill::ManualPowerAction::PowerOn);
+    }
+
+    // End-to-end: the startup cache writes board_type into KV and the Bluetooth
+    // policy reads only that cached enum.
+    {
+        TempDir dir;
+        const std::string compatible = dir.path + "/compatible";
+
+        assert(write_regular(compatible, devicetree_list("arduino,imola", "brcm,bcm2712")));
+        assert(launcher_board_info::cache_compatible_file(compatible));
+        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
+        assert(launcher_bluetooth_platform::resolve_current().mode == PlatformMode::CardputerQ);
+
+        assert(write_regular(compatible,
+                             devicetree_list("raspberrypi,0-compute-module", "brcm,bcm2712")));
+        assert(launcher_board_info::cache_compatible_file(compatible));
+        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 1);
+        assert(launcher_bluetooth_platform::resolve_current().mode == PlatformMode::CardputerZero);
+
+        assert(!launcher_board_info::cache_compatible_file(dir.path + "/missing"));
+        assert(launcher_bluetooth_platform::resolve_current().mode == PlatformMode::CardputerZero);
+    }
+
+    // resolve_current() matches resolving the shared inspection on this host.
+    {
+        const ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
+        const ResolvedPlatform current = launcher_bluetooth_platform::resolve_current();
+        assert(current.mode == launcher_bluetooth_platform::resolve(inspection).mode);
+    }
+
+    // APPLAUNCH_BOARD_COMPATIBLE replaces the devicetree read at startup and
+    // feeds the Bluetooth policy through the cached board_type.
+    {
+        ::setenv(launcher_board_info::kCompatibleEnv, "arduino,imola", 1);
+        cp0_cpos_kv_clear();
+        assert(launcher_board_info::cache_compatible_at_startup());
+        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
+        assert(launcher_bluetooth_platform::resolve_current().mode == PlatformMode::CardputerQ);
+
+        ::setenv(launcher_board_info::kCompatibleEnv, "raspberrypi,0-compute-module", 1);
+        assert(launcher_board_info::cache_compatible_at_startup());
+        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 1);
+        assert(launcher_bluetooth_platform::resolve_current().mode == PlatformMode::CardputerZero);
+        ::unsetenv(launcher_board_info::kCompatibleEnv);
     }
 
     return 0;

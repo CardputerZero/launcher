@@ -10,6 +10,7 @@
 #include "cp0_enum_cast.h"
 
 #include <cstddef>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <utility>
@@ -81,30 +82,14 @@ std::string encode_compatible(const std::vector<std::string> &lines)
     return encoded;
 }
 
-bool cache_compatible_file(const std::string &path)
+bool cache_compatible_content(const std::string &raw)
 {
     const auto clear_cached_values = [] {
         cp0_cpos_kv_remove(kCompatibleKvKey);
         cp0_cpos_kv_remove(kBoardTypeKvKey);
     };
 
-    /* cp0_file_* only exposes a single-line text helper, which would truncate
-     * this binary NUL-separated property at the first string. Read the sysfs
-     * file directly like the other settings read-only models do. */
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        clear_cached_values();
-        return false;
-    }
-
-    std::ostringstream contents;
-    contents << file.rdbuf();
-    if (file.bad() || contents.bad()) {
-        clear_cached_values();
-        return false;
-    }
-
-    const std::vector<std::string> lines = parse_compatible(contents.str());
+    const std::vector<std::string> lines = parse_compatible(raw);
     if (lines.empty()) {
         clear_cached_values();
         return false;
@@ -124,8 +109,35 @@ bool cache_compatible_file(const std::string &path)
     return true;
 }
 
+bool cache_compatible_file(const std::string &path)
+{
+    /* cp0_file_* only exposes a single-line text helper, which would truncate
+     * this binary NUL-separated property at the first string. Read the sysfs
+     * file directly like the other settings read-only models do. */
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        cp0_cpos_kv_remove(kCompatibleKvKey);
+        cp0_cpos_kv_remove(kBoardTypeKvKey);
+        return false;
+    }
+
+    std::ostringstream contents;
+    contents << file.rdbuf();
+    if (file.bad() || contents.bad()) {
+        cp0_cpos_kv_remove(kCompatibleKvKey);
+        cp0_cpos_kv_remove(kBoardTypeKvKey);
+        return false;
+    }
+    return cache_compatible_content(contents.str());
+}
+
 bool cache_compatible_at_startup()
 {
+    /* APPLAUNCH_BOARD_COMPATIBLE replaces the devicetree file when non-empty;
+     * the value uses the same compatible-list format (NUL/newline/CR split). */
+    const char *override_value = std::getenv(kCompatibleEnv);
+    if (override_value != nullptr && override_value[0] != '\0')
+        return cache_compatible_content(override_value);
     return cache_compatible_file(kCompatiblePath);
 }
 

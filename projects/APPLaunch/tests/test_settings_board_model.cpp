@@ -10,6 +10,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -278,6 +279,67 @@ void test_cache_at_startup_when_path_absent()
     expect_cache_cleared();
 }
 
+void test_cache_compatible_content()
+{
+    using launcher_board_info::BoardType;
+    cp0_cpos_kv_clear();
+    assert(launcher_board_info::cache_compatible_content("  arduino,imola \n brcm,bcm2712 "));
+    std::string stored;
+    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    assert(stored == "arduino,imola\nbrcm,bcm2712");
+    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+           CP0_ENUM_CAST_INT(BoardType::CardputerQ));
+    assert(launcher_board_info::board_type() == BoardType::CardputerQ);
+
+    assert(launcher_board_info::cache_compatible_content("raspberrypi,0-compute-module"));
+    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+           CP0_ENUM_CAST_INT(BoardType::CardputerZero));
+
+    assert(launcher_board_info::cache_compatible_content("unknown,board"));
+    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+           CP0_ENUM_CAST_INT(BoardType::Unknown));
+
+    seed_stale_cache();
+    assert(!launcher_board_info::cache_compatible_content(" \n\t "));
+    expect_cache_cleared();
+    seed_stale_cache();
+    assert(!launcher_board_info::cache_compatible_content(""));
+    expect_cache_cleared();
+}
+
+void test_cache_at_startup_uses_environment_override()
+{
+    using launcher_board_info::BoardType;
+    const char *env_name = launcher_board_info::kCompatibleEnv;
+
+    seed_stale_cache();
+    assert(::setenv(env_name, "arduino,imola", 1) == 0);
+    assert(launcher_board_info::cache_compatible_at_startup());
+    std::string stored;
+    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    assert(stored == "arduino,imola");
+    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+           CP0_ENUM_CAST_INT(BoardType::CardputerQ));
+
+    assert(::setenv(env_name, "  raspberrypi,0-compute-module\r\n  brcm,bcm2712", 1) == 0);
+    assert(launcher_board_info::cache_compatible_at_startup());
+    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    assert(stored == "raspberrypi,0-compute-module\nbrcm,bcm2712");
+    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+           CP0_ENUM_CAST_INT(BoardType::CardputerZero));
+
+    // Empty environment value must fall back to the devicetree path; only
+    // assert that on hosts where the devicetree file exists or not.
+    assert(::setenv(env_name, "", 1) == 0);
+    std::ifstream probe(launcher_board_info::kCompatiblePath, std::ios::binary);
+    if (!probe) {
+        seed_stale_cache();
+        assert(!launcher_board_info::cache_compatible_at_startup());
+        expect_cache_cleared();
+    }
+    assert(::unsetenv(env_name) == 0);
+}
+
 } // namespace
 
 int main()
@@ -298,6 +360,8 @@ int main()
     test_cache_empty_file_removes_key();
     test_cache_overwrite();
     test_cached_lines_absent_or_empty();
+    test_cache_compatible_content();
+    test_cache_at_startup_uses_environment_override();
     test_cache_at_startup_when_path_absent();
     cp0_cpos_kv_clear();
 }

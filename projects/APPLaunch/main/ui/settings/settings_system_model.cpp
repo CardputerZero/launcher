@@ -389,12 +389,6 @@ UpdateEntryAccess update_entry_access(bool cardputerq)
                       : UpdateEntryAccess::Available;
 }
 
-UpdateEntryAccess update_entry_access_for_platform(bool cardputerq, bool fail_closed)
-{
-    if (fail_closed) return UpdateEntryAccess::PlatformIdentityInvalid;
-    return update_entry_access(cardputerq);
-}
-
 bool update_entry_allows_check(UpdateEntryAccess access)
 {
     return access == UpdateEntryAccess::Available;
@@ -415,8 +409,6 @@ const char *update_entry_status(UpdateEntryAccess access)
     switch (access) {
     case UpdateEntryAccess::WholeImageUpgradeOnly:
         return "Updates unavailable; use a full system image upgrade";
-    case UpdateEntryAccess::PlatformIdentityInvalid:
-        return "Platform identity invalid; updates locked";
     case UpdateEntryAccess::Available:
         break;
     }
@@ -436,9 +428,6 @@ const char *update_entry_body(UpdateEntryAccess access)
     case UpdateEntryAccess::WholeImageUpgradeOnly:
         return "In-app updates are unavailable on this device.\n"
                "Use a full system image upgrade to update APPLaunch.";
-    case UpdateEntryAccess::PlatformIdentityInvalid:
-        return "The platform marker is invalid or conflicts with the image "
-               "buildinfo.\nIn-app updates are refused; use a full system image upgrade.";
     case UpdateEntryAccess::Available:
         break;
     }

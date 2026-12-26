@@ -15,6 +15,11 @@ namespace launcher_board_info {
 /* Devicetree `compatible` property exposed by the kernel for the running board. */
 inline constexpr char kCompatiblePath[] = "/sys/firmware/devicetree/base/compatible";
 
+/* Environment override: when set and non-empty, its value is parsed exactly like
+ * the devicetree compatible property and cached directly; the devicetree file
+ * is not read. */
+inline constexpr char kCompatibleEnv[] = "APPLAUNCH_BOARD_COMPATIBLE";
+
 /* Runtime KV key holding the newline-joined compatible list for the Board page. */
 inline constexpr char kCompatibleKvKey[] = "board.compatible";
 
@@ -35,12 +40,19 @@ std::vector<std::string> parse_compatible(std::string_view raw);
 /* Join compatible lines with '\n' (no trailing newline); empty input -> "". */
 std::string encode_compatible(const std::vector<std::string> &lines);
 
+/* Parse `raw` (same rules as the devicetree compatible property) and store the
+ * compatible list and detected board type in the runtime KV database. Empty or
+ * all-whitespace input removes both cached keys and returns false. */
+bool cache_compatible_content(const std::string &raw);
+
 /* Read `path`, parse it and store the compatible list and detected board type
  * in the runtime KV database. Missing, unreadable or empty files remove both
  * cached keys and return false. */
 bool cache_compatible_file(const std::string &path);
 
-/* Cache the board's devicetree compatible list at launcher startup. */
+/* Cache the board's compatible list at launcher startup. A non-empty
+ * APPLAUNCH_BOARD_COMPATIBLE environment value is used instead of reading the
+ * devicetree file. */
 bool cache_compatible_at_startup();
 
 /* Cached compatible lines from the runtime KV database; empty when absent. */

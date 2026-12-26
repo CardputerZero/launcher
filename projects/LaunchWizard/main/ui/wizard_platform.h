@@ -34,10 +34,24 @@ struct WizardPlatform {
     bool legacy_piwiz_signal = true;
 };
 
-// Product marker written by the image build. CardputerQ images carry exactly
-// "cardputerq" (optionally followed by one newline); every other content or a
-// missing marker stays on the CardputerZero path.
-inline constexpr const char *kWizardPlatformMarkerPath = "/etc/applaunch/platform";
+// Devicetree `compatible` property exposed by the kernel for the running board.
+// It is a NUL-separated list; the first non-empty entry selects the product.
+// "arduino,imola" selects CardputerQ; "raspberrypi,0-compute-module", any other
+// entry, or a missing/unreadable/empty property stays on CardputerZero.
+inline constexpr const char *kWizardDevicetreeCompatiblePath =
+    "/sys/firmware/devicetree/base/compatible";
+
+// Environment override shared with APPLaunch: when set and non-empty, its value
+// is parsed exactly like the devicetree compatible property and cached directly;
+// the devicetree file is not read.
+inline constexpr const char *kWizardBoardCompatibleEnv = "APPLAUNCH_BOARD_COMPATIBLE";
+
+// Runtime cp0_cpos_kv keys shared with APPLaunch. `board.compatible` holds the
+// parsed non-empty compatible entries joined with newlines; `board_type` holds
+// the product enum as an int (0=Unknown, 1=CardputerZero, 2=CardputerQ). The
+// numeric values must stay identical to APPLaunch's launcher_board_info.
+inline constexpr const char *kWizardBoardCompatibleKvKey = "board.compatible";
+inline constexpr const char *kWizardBoardTypeKvKey = "board_type";
 
 // Keyboard-Guide v1.0.1 defaults to the CardputerZero I2C keyboard node
 // (/dev/input/by-path/platform-3f804000.i2c-event) and checks the Zero
@@ -51,18 +65,35 @@ inline constexpr const char *kCardputerQKeyboardGuideDevice =
 
 using PlatformEnvironmentProvider = const char *(*)();
 
-// Dry-run/test and SDL builds may allow LAUNCH_WIZARD_PLATFORM to override the
-// marker-based detection. wizard_service.cpp installs this provider only in
+// Dry-run/test and SDL builds may allow LAUNCH_WIZARD_PLATFORM to override
+// the cached board type. wizard_service.cpp installs this provider only in
 // those builds; production and library consumers leave it unset, so the
 // environment is ignored there.
 void set_platform_environment_provider(PlatformEnvironmentProvider provider);
 
 WizardPlatform platform_profile_for(DevicePlatform device);
-DevicePlatform platform_from_marker_content(const std::string &content);
-DevicePlatform resolve_device_platform(const char *env_value,
-                                       const std::string &marker_content);
-// Reads the image marker and consults the environment provider when one is
-// installed (dry-run/SDL builds only); production is marker-only.
+// Parses a raw devicetree `compatible` property: NUL, newline or carriage
+// return separated segments, each trimmed of ASCII whitespace, empty segments
+// ignored. The first non-empty entry selects the product.
+DevicePlatform platform_from_compatible_content(const std::string &content);
+// Parses `content` (same rules as platform_from_compatible_content) and stores
+// the newline-joined list in `board.compatible` plus the product enum in
+// `board_type`. Empty or all-whitespace content removes both cached keys and
+// returns false. Unknown entries cache `board_type` 0.
+bool cache_platform_compatible_content(const std::string &content);
+// Reads `path` (binary, at most 4096 bytes), parses the compatible entries and
+// stores the newline-joined list in `board.compatible` plus the product enum in
+// `board_type`. A missing, unreadable, oversized or empty file removes both
+// cached keys and returns false. Unknown entries cache `board_type` 0.
+bool cache_platform_compatible_file(const std::string &path);
+// Caches the devicetree compatible property once at startup. A non-empty
+// APPLAUNCH_BOARD_COMPATIBLE environment value is used instead of reading the
+// devicetree file.
+bool cache_platform_at_startup();
+// Consults the environment provider when one is installed (dry-run/SDL builds
+// only), otherwise reads the cached `board_type` int from cp0_cpos_kv; never
+// re-reads the devicetree file. Only `board_type` 2 selects CardputerQ; every
+// other value (1/0/missing/invalid type) selects CardputerZero.
 DevicePlatform detect_device_platform();
 const WizardPlatform &platform_profile();
 bool platform_is_cardputerq();

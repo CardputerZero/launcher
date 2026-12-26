@@ -27,17 +27,13 @@ serial bridge).
 
 > **CardputerQ note.** CardputerQ uses Arduino's existing ADB stack and does
 > not expose the CardputerZero ADB switch or guide. The shared `applaunch`
-> package detects CardputerQ from `/etc/applaunch/platform` (or, for older Q
-> images without the marker, from trusted UNO Q keys in `/etc/buildinfo`) and
-> skips `cardputer-adb migrate` and `cardputer-adb-hotplug` installation, so
-> package upgrades leave `adbd.service` and `/adb_keys` untouched. The
-> `cardputer-adb` helper and the Developer menu documented below are for
-> CardputerZero.
->
-> A damaged marker (symlink, wrong owner/mode, wrong content, unsafe parent)
-> or one that conflicts with trusted buildinfo is handled fail-closed:
-> migration and hotplug setup are skipped and the reason is logged, rather
-> than guessing the product.
+> package detects CardputerQ from the device-tree `compatible` property
+> (`/sys/firmware/devicetree/base/compatible`; first entry `arduino,imola`;
+> CardputerZero is `raspberrypi,0-compute-module`, and a missing or unknown
+> value defaults to CardputerZero) and skips `cardputer-adb migrate` and
+> `cardputer-adb-hotplug` installation, so package upgrades leave
+> `adbd.service` and `/adb_keys` untouched. The `cardputer-adb` helper and
+> the Developer menu documented below are for CardputerZero.
 
 ---
 

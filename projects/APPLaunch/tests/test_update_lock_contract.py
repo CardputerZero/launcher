@@ -33,6 +33,8 @@ assert SPEC.loader
 sys.modules[SPEC.name] = PACKAGER
 SPEC.loader.exec_module(PACKAGER)
 
+DEVICETREE_COMPATIBLE = "/sys/firmware/devicetree/base/compatible"
+
 
 def brace_body(source: str, marker: str) -> str:
     """Return the first {...} block following ``marker``."""
@@ -70,10 +72,10 @@ def function_body(signature: str) -> str:
 def test_model_defines_whole_image_upgrade_access():
     assert "enum class UpdateEntryAccess" in SETTINGS_MODEL_HPP
     assert "WholeImageUpgradeOnly" in SETTINGS_MODEL_HPP
-    assert "PlatformIdentityInvalid" in SETTINGS_MODEL_HPP
+    assert "UpdateEntryAccess update_entry_access(bool cardputerq);" in SETTINGS_MODEL_HPP
+    assert "UpdateEntryAccess update_entry_access(bool cardputerq)" in SETTINGS_MODEL_CPP
     for function in (
         "update_entry_access",
-        "update_entry_access_for_platform",
         "update_entry_allows_check",
         "update_entry_allows_launcher_update",
         "update_entry_allows_app_update",
@@ -84,25 +86,41 @@ def test_model_defines_whole_image_upgrade_access():
         assert function in SETTINGS_MODEL_HPP, function
         assert function in SETTINGS_MODEL_CPP, function
     assert "full system image upgrade" in SETTINGS_MODEL_CPP
-    assert "The platform marker is invalid or conflicts with the image" in SETTINGS_MODEL_CPP
-    assert "Platform identity invalid; updates locked" in SETTINGS_MODEL_CPP
+    assert "In-app updates are unavailable on this device." in SETTINGS_MODEL_CPP
     assert '"Updates unavailable on this device"' in SETTINGS_MODEL_CPP
+    for source, name in (
+        (SETTINGS_MODEL_HPP, "settings_system_model.hpp"),
+        (SETTINGS_MODEL_CPP, "settings_system_model.cpp"),
+    ):
+        assert "PlatformIdentityInvalid" not in source, name
+        assert "update_entry_access_for_platform" not in source, name
+        assert "platform marker is invalid" not in source.lower(), name
+        assert "Platform identity invalid" not in source, name
 
 
-def test_update_page_reads_product_marker_once_and_guards_actions():
+def test_update_page_reads_product_platform_once_and_guards_actions():
     assert '#include "launcher_platform.hpp"' in SETTINGS_PAGE
-    assert '#include "sample_log.h"' in SETTINGS_PAGE
     assert "launcher_platform::inspect_product_platform()" in SETTINGS_PAGE
-    assert "settings_system::update_entry_access_for_platform(" in SETTINGS_PAGE
+    assert "settings_system::update_entry_access(" in SETTINGS_PAGE
+
+    for forbidden in (
+        "update_entry_access_for_platform",
+        "product_platform_is_fail_closed",
+        "product_platform_log_issue_once",
+        'SLOGW("[PLATFORM]',
+        "product_is_cardputerq",
+    ):
+        assert forbidden not in SETTINGS_PAGE, forbidden
 
     constructor = function_body("LvSettingUpdatePage3::LvSettingUpdatePage3(")
-    assert "state_->update_access = settings_system::update_entry_access_for_platform(" in constructor
+    assert "state_->update_access = settings_system::update_entry_access(" in constructor
     assert "launcher_platform::inspect_product_platform()" in constructor
     assert "launcher_platform::ProductPlatformPolicy::CardputerQ" in constructor
-    assert "launcher_platform::product_platform_is_fail_closed(" in constructor
-    assert "launcher_platform::product_platform_log_issue_once(platform" in constructor
-    assert 'SLOGW("[PLATFORM]' in constructor
-    assert "product_is_cardputerq" not in SETTINGS_PAGE
+    assert "platform.policy == launcher_platform::ProductPlatformPolicy::CardputerQ" in constructor
+    assert "update_entry_access_for_platform" not in constructor
+    assert "product_platform_is_fail_closed" not in constructor
+    assert "product_platform_log_issue_once" not in constructor
+    assert 'SLOGW("[PLATFORM]' not in constructor
 
     for signature, allows in (
         ("void start_software_check(LvSettingUpdatePage3 *page)", "update_entry_allows_check"),
@@ -158,7 +176,7 @@ def test_locked_ui_shows_full_image_upgrade_message_and_keeps_zero_ui():
     create_ui = function_body("void LvSettingUpdatePage3::create_ui(lv_obj_t *parent)")
     assert "settings_system::update_entry_body(state_->update_access)" in create_ui
     assert '"In-app updates are unavailable' not in SETTINGS_PAGE  # text lives in model
-    assert '"The platform marker is invalid' not in SETTINGS_PAGE  # text lives in model
+    assert '"The platform marker is invalid' not in SETTINGS_PAGE  # no marker text at all
     assert "settings_system::update_entry_status(state_->update_access)" in create_ui
     assert "!settings_system::update_entry_allows_check(state_->update_access)" in create_ui
     # The CardputerZero page still lists installed software and can check.
@@ -177,27 +195,44 @@ def test_locked_ui_shows_full_image_upgrade_message_and_keeps_zero_ui():
     assert "applaunch-updater" not in factory
 
 
-def test_platform_header_exposes_strict_marker_contract():
+def test_platform_header_reads_cached_board_type_contract():
+    # Product identity is cached once at startup by launcher_board_info into
+    # cp0_cpos_kv (board.compatible / board_type); the policy probe only reads
+    # the cached board_type enum and never re-reads the device tree itself.
     for token in (
-        "product_marker_metadata_valid",
-        "product_marker_content_valid",
+        "launcher_board_info::board_type()",
+        "launcher_board_info::BoardType::CardputerQ",
+        "launcher_board_info::BoardType::CardputerZero",
         "inspect_product_platform",
         "product_is_cardputerq",
-        "ProductPlatform::LegacyCardputerQ",
         "ProductPlatformPolicy",
-        "ProductPlatformPolicy::FailClosed",
+        "ProductPlatformPolicy::CardputerQ",
         "product_platform_allows_zero_auto",
         "product_platform_requires_q_safety",
-        "product_platform_is_fail_closed",
         "product_platform_locks_in_app_updates",
+        "platform-board-type",
+        "platform-board-type-unknown",
+        "platform-default",
+    ):
+        assert token in PLATFORM_HEADER, token
+    # The policy header must not read any product source file directly and must
+    # not contain marker/buildinfo/fail-closed identity logic.
+    for forbidden in (
+        "kProductCompatiblePath",
+        "/sys/firmware/devicetree/base/compatible",
+        "arduino,imola",
+        "raspberrypi,0-compute-module",
+        "ifstream",
+        "read_compatible_file",
+        "first_compatible_entry",
+        "ProductPlatform::LegacyCardputerQ",
+        "ProductPlatformPolicy::FailClosed",
+        "product_marker_metadata_valid",
+        "product_marker_content_valid",
+        "product_platform_is_fail_closed",
         "product_platform_log_issue_once",
         "product_platform_issue_message",
-        "marker-invalid-symlink",
-        "marker-invalid-not-regular",
-        "marker-invalid-owner-or-mode",
-        "marker-invalid-parent-directory",
-        "marker-invalid-content",
-        "marker-invalid-stat",
+        "marker-invalid-",
         "buildinfo-conflict",
         "platform-buildinfo-fallback",
         "/etc/applaunch/platform",
@@ -205,10 +240,11 @@ def test_platform_header_exposes_strict_marker_contract():
         "PIPELINE",
         "PRODUCT",
         "CPQ_",
+        "getpwuid",
+        "getpwnam",
+        "/proc/device-tree",
+        "DISPLAY",
     ):
-        assert token in PLATFORM_HEADER, token
-    # Detection must never use accounts, UID, desktop, or device-tree strings.
-    for forbidden in ("getpwuid", "getpwnam", "/proc/device-tree", "DISPLAY"):
         assert forbidden not in PLATFORM_HEADER, forbidden
 
 
@@ -222,14 +258,40 @@ def test_updater_package_lock_and_untouched_app_or_apt_updates():
 
     assert "applaunch_detect_platform" in updater
     assert "in-app updates are disabled" in updater
-    assert "invalid platform identity (" in updater
-    assert "refusing to update" in updater
     assert "exit 3" in updater
-    assert "ConditionPathExists=!/etc/applaunch/platform" in updater_unit
-    assert "marker-invalid-" in postinst
-    assert "buildinfo-conflict" in postinst
-    assert "platform-buildinfo-fallback" in postinst
-    assert "failing closed" in postinst and "failing closed" in updater
+    assert f"APPLAUNCH_PLATFORM_DEVICETREE={DEVICETREE_COMPATIBLE}" in updater
+    assert "arduino,imola" in updater
+    assert "raspberrypi,0-compute-module" in updater
+    assert "platform-devicetree" in updater
+    assert "platform-env" in updater
+    assert "platform-default" in updater
+    assert "APPLAUNCH_BOARD_COMPATIBLE" in updater
+    assert "applaunch_detect_platform" in postinst
+    assert "skipping CardputerZero ADB migration" in postinst
+    assert '"$ADB_HELPER" migrate' in postinst
+    assert "cardputerq)" in postinst
+    assert "platform-env" in postinst
+    assert "APPLAUNCH_BOARD_COMPATIBLE" in postinst
+    assert "buildinfo" not in updater
+    assert "buildinfo" not in postinst
+    assert "marker" not in updater
+    assert "marker" not in postinst
+    for forbidden in (
+        "ConditionPathExists=!/etc/applaunch/platform",
+        "/etc/applaunch/platform",
+        "legacy-cardputerq",
+        "failing closed",
+        "invalid platform identity",
+        "platform-buildinfo-fallback",
+    ):
+        assert forbidden not in updater, forbidden
+        assert forbidden not in postinst, forbidden
+
+    # No marker-based unit condition: the device-tree check lives in the
+    # updater script itself.
+    assert "ConditionPathExists" not in updater_unit
+    assert "/etc/applaunch/platform" not in updater_unit
+    assert "device tree" in updater_unit
 
     # AppStore application updates and system apt updates are not disabled.
     assert "applaunch_detect_platform" not in apps_updater
@@ -247,10 +309,10 @@ def test_updater_package_lock_and_untouched_app_or_apt_updates():
 
 def main() -> None:
     test_model_defines_whole_image_upgrade_access()
-    test_update_page_reads_product_marker_once_and_guards_actions()
+    test_update_page_reads_product_platform_once_and_guards_actions()
     test_locked_key_handler_only_scrolls_or_leaves()
     test_locked_ui_shows_full_image_upgrade_message_and_keeps_zero_ui()
-    test_platform_header_exposes_strict_marker_contract()
+    test_platform_header_reads_cached_board_type_contract()
     test_updater_package_lock_and_untouched_app_or_apt_updates()
 
 

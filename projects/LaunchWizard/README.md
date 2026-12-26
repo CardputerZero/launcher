@@ -35,11 +35,25 @@ fixed account, apply/skip paths and handoff.
 
 ## CardputerZero and CardputerQ
 
-The runtime platform comes from `/etc/applaunch/platform`: only the exact
-content `cardputerq` (optionally followed by one newline) selects CardputerQ; a
-missing marker or any other content keeps CardputerZero. Dry-run/test and SDL
-builds additionally accept `LAUNCH_WIZARD_PLATFORM=cardputerq` or
-`cardputerzero`; production builds never read that environment variable.
+At startup LaunchWizard reads the kernel devicetree property
+`/sys/firmware/devicetree/base/compatible` once (a NUL-separated list; tests may
+also use newline or carriage-return separators) and caches the result in the
+process-wide `cp0_cpos_kv` database. The content is split on NUL, newline and
+carriage return, each segment is trimmed of leading/trailing ASCII whitespace,
+empty segments are ignored, and the non-empty entries are joined with newlines
+into `board.compatible`; the first non-empty entry also selects the `board_type`
+int enum, whose values match APPLaunch (`0`=Unknown, `1`=CardputerZero,
+`2`=CardputerQ). `arduino,imola` caches `2`; `raspberrypi,0-compute-module`
+caches `1`; any other entry, or a missing/unreadable/empty property, caches `0`
+and still runs the CardputerZero path. Runtime platform decisions only read the
+cached `board_type` integer and never touch sysfs again; only `2` selects
+CardputerQ. A non-empty `APPLAUNCH_BOARD_COMPATIBLE` environment value replaces
+the devicetree read: it is parsed as the compatible content and cached directly
+(newline-separated entries allowed; an empty value is treated as unset).
+Dry-run/test and SDL builds additionally accept
+`LAUNCH_WIZARD_PLATFORM=cardputerq` or `cardputerzero` (an unknown value falls
+back to the cached `board_type`); production builds never read that environment
+variable.
 
 | | CardputerZero | CardputerQ |
 | --- | --- | --- |

@@ -291,16 +291,6 @@ void restore_startup_power()
 {
     if (g_state) return;
     const auto platform = launcher_bluetooth_platform::resolve_current();
-    if (!launcher_bluetooth_rfkill::startup_restore_allowed(platform.mode)) {
-        // Fail-closed platform identity: skip the entire automatic action and
-        // leave the persisted bt_power intention untouched.  The shared helper
-        // rate-limits the fixed reason and never includes marker/buildinfo
-        // contents.
-        if (platform.log_emitted)
-            SLOGW("[PLATFORM] %s; skipping automatic Bluetooth restore",
-                  platform.issue_message.c_str());
-        return;
-    }
     const int saved = read_saved_power();
     if (saved < 0) {
         // Nothing was ever chosen, so keep the BlueZ default.

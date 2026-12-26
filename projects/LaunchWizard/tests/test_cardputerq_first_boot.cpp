@@ -10,6 +10,7 @@
 // environment. Every system command is printed instead of executed so the test
 // never touches the host.
 
+#include "cp0_cpos_kv.h"
 #include "first_boot_policy.h"
 #include "wizard_model.h"
 #include "wizard_platform.h"
@@ -85,6 +86,23 @@ void set_environment(const char *name, const std::string &value)
            std::string("could not set ") + name);
 }
 
+bool write_binary_file(const std::string &path, const std::string &content)
+{
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output)
+        return false;
+    output.write(content.data(), static_cast<std::streamsize>(content.size()));
+    return static_cast<bool>(output);
+}
+
+std::string cached_string(const char *key)
+{
+    char buffer[8192];
+    if (cp0_cpos_kv_get_str(key, "", buffer, static_cast<int>(sizeof(buffer))) != 0)
+        return {};
+    return std::string(buffer);
+}
+
 // Redirects std::printf output produced by the dry-run command logger.
 class StdoutCapture {
 public:
@@ -152,31 +170,59 @@ void test_platform_profiles()
 {
     using namespace launch_wizard;
 
-    expect(platform_from_marker_content("cardputerq") == DevicePlatform::CardputerQ,
-           "marker without newline must select CardputerQ");
-    expect(platform_from_marker_content("cardputerq\n") == DevicePlatform::CardputerQ,
-           "marker with newline must select CardputerQ");
-    expect(platform_from_marker_content("cardputerq\r\n") ==
-               DevicePlatform::CardputerZero,
-           "CRLF marker must keep CardputerZero");
-    expect(platform_from_marker_content("cardputerzero\n") ==
-               DevicePlatform::CardputerZero,
-           "CardputerZero marker must keep CardputerZero");
-    expect(platform_from_marker_content(" cardputerq") == DevicePlatform::CardputerZero,
-           "padded marker must keep CardputerZero");
-    expect(platform_from_marker_content("") == DevicePlatform::CardputerZero,
-           "empty marker must keep CardputerZero");
-    expect(resolve_device_platform(nullptr, "cardputerq\n") ==
+    expect(std::string(kWizardDevicetreeCompatiblePath) ==
+               "/sys/firmware/devicetree/base/compatible",
+           "devicetree compatible property path changed");
+    expect(std::string(kWizardBoardCompatibleKvKey) == "board.compatible",
+           "board.compatible KV key changed");
+    expect(std::string(kWizardBoardTypeKvKey) == "board_type",
+           "board_type KV key changed");
+    expect(platform_from_compatible_content("arduino,imola") ==
                DevicePlatform::CardputerQ,
-           "marker-only detection must select CardputerQ");
-    expect(resolve_device_platform("cardputerq", "") == DevicePlatform::CardputerQ,
-           "Q environment override must select CardputerQ");
-    expect(resolve_device_platform("cardputerzero", "cardputerq\n") ==
-               DevicePlatform::CardputerZero,
-           "Zero environment override must win over the marker");
-    expect(resolve_device_platform("unknown", "cardputerq\n") ==
+           "arduino,imola must select CardputerQ");
+    expect(platform_from_compatible_content("arduino,imola\n") ==
                DevicePlatform::CardputerQ,
-           "unknown environment value must fall back to the marker");
+           "newline-terminated compatible must select CardputerQ");
+    expect(platform_from_compatible_content("arduino,imola\r\n") ==
+               DevicePlatform::CardputerQ,
+           "CRLF compatible must select CardputerQ");
+    expect(platform_from_compatible_content(" \tarduino,imola \t") ==
+               DevicePlatform::CardputerQ,
+           "ASCII-whitespace-padded compatible must select CardputerQ");
+    expect(platform_from_compatible_content(
+               std::string("arduino,imola") + '\0' + "brcm,bcm2712") ==
+               DevicePlatform::CardputerQ,
+           "first NUL-separated compatible entry must select CardputerQ");
+    expect(platform_from_compatible_content(
+               std::string("raspberrypi,0-compute-module") + '\0' +
+               "arduino,imola") == DevicePlatform::CardputerZero,
+           "first NUL-separated Zero entry must win over later entries");
+    expect(platform_from_compatible_content(
+               "raspberrypi,0-compute-module\narduino,imola\n") ==
+               DevicePlatform::CardputerZero,
+           "first newline-separated entry must select CardputerZero");
+    expect(platform_from_compatible_content(
+               "unknown,board\narduino,imola\n") ==
+               DevicePlatform::CardputerZero,
+           "unknown first entry must not fall through to a later entry");
+    expect(platform_from_compatible_content("raspberrypi,0-compute-module") ==
+               DevicePlatform::CardputerZero,
+           "raspberrypi,0-compute-module must select CardputerZero");
+    expect(platform_from_compatible_content("unknown,board") ==
+               DevicePlatform::CardputerZero,
+           "unknown compatible must keep CardputerZero");
+    expect(platform_from_compatible_content("cardputerq") ==
+               DevicePlatform::CardputerZero,
+           "legacy marker text must not select CardputerQ");
+    expect(platform_from_compatible_content("") == DevicePlatform::CardputerZero,
+           "empty compatible must keep CardputerZero");
+    expect(platform_from_compatible_content(std::string("\0\n\r", 3)) ==
+               DevicePlatform::CardputerZero,
+           "compatible with only empty segments must keep CardputerZero");
+    expect(platform_from_compatible_content(std::string("\0  ", 3) +
+                                            "arduino,imola") ==
+               DevicePlatform::CardputerQ,
+           "empty and whitespace-only leading segments must be skipped");
 
     const WizardPlatform &zero = platform_profile_for(DevicePlatform::CardputerZero);
     expect(std::string(zero.brand) == "CardputerZero", "Zero brand changed");
@@ -216,6 +262,199 @@ void test_platform_profiles()
            "Q must receive the verified keyboard guide device");
     expect(keyboard_guide_device_for(DevicePlatform::CardputerZero) == nullptr,
            "Zero must keep the binary's built-in keyboard device");
+}
+
+void test_platform_kv_detection()
+{
+    using namespace launch_wizard;
+
+    unsetenv("LAUNCH_WIZARD_PLATFORM");
+
+    cp0_cpos_kv_clear();
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "missing cached board_type must keep CardputerZero");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 2);
+    expect(detect_device_platform() == DevicePlatform::CardputerQ,
+           "cached board_type=2 must select CardputerQ");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 1);
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "cached board_type=1 must select CardputerZero");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 0);
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "cached board_type=0 must select CardputerZero");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 99);
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "unknown cached board_type must select CardputerZero");
+
+    cp0_cpos_kv_set_str(kWizardBoardTypeKvKey, "2");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "non-int cached board_type must keep CardputerZero");
+
+    cp0_cpos_kv_clear();
+    cp0_cpos_kv_set_str(kWizardBoardCompatibleKvKey, "arduino,imola");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "cached board.compatible alone must not select CardputerQ");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 2);
+    set_environment("LAUNCH_WIZARD_PLATFORM", "cardputerzero");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "Zero environment override must win over cached board_type=2");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 1);
+    set_environment("LAUNCH_WIZARD_PLATFORM", "cardputerq");
+    expect(detect_device_platform() == DevicePlatform::CardputerQ,
+           "Q environment override must win over cached board_type=1");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 2);
+    set_environment("LAUNCH_WIZARD_PLATFORM", "unknown");
+    expect(detect_device_platform() == DevicePlatform::CardputerQ,
+           "unknown environment value must fall back to cached board_type=2");
+
+    cp0_cpos_kv_set_int(kWizardBoardTypeKvKey, 1);
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "unknown environment value must fall back to cached board_type=1");
+
+    unsetenv("LAUNCH_WIZARD_PLATFORM");
+    cp0_cpos_kv_clear();
+}
+
+void test_platform_kv_cache_files()
+{
+    using namespace launch_wizard;
+
+    unsetenv("LAUNCH_WIZARD_PLATFORM");
+
+    const std::string directory = make_test_directory();
+    if (directory.empty()) {
+        expect(false, "could not create the platform cache test directory");
+        return;
+    }
+    const std::string q_path = directory + "/imola";
+    const std::string zero_path = directory + "/zero";
+    const std::string unknown_path = directory + "/unknown";
+    const std::string empty_path = directory + "/empty";
+    const std::string missing_path = directory + "/missing";
+
+    expect(write_binary_file(
+               q_path, std::string("arduino,imola") + '\0' + "brcm,bcm2712"),
+           "could not write the Q compatible file");
+    cp0_cpos_kv_clear();
+    expect(cache_platform_compatible_file(q_path),
+           "caching the imola compatible file must succeed");
+    expect(cached_string(kWizardBoardCompatibleKvKey) ==
+               "arduino,imola\nbrcm,bcm2712",
+           "board.compatible must newline-join the parsed entries");
+    expect(cp0_cpos_kv_get_int(kWizardBoardTypeKvKey, -1) == 2,
+           "imola must cache board_type=2");
+    expect(detect_device_platform() == DevicePlatform::CardputerQ,
+           "cached imola board_type must select CardputerQ");
+
+    expect(write_binary_file(zero_path, "raspberrypi,0-compute-module\n"),
+           "could not write the Zero compatible file");
+    expect(cache_platform_compatible_file(zero_path),
+           "caching the Zero compatible file must succeed");
+    expect(cached_string(kWizardBoardCompatibleKvKey) ==
+               "raspberrypi,0-compute-module",
+           "Zero board.compatible must drop the trailing separator");
+    expect(cp0_cpos_kv_get_int(kWizardBoardTypeKvKey, -1) == 1,
+           "0-compute-module must cache board_type=1");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "cached Zero board_type must select CardputerZero");
+
+    expect(write_binary_file(unknown_path, "unknown,board"),
+           "could not write the unknown compatible file");
+    expect(cache_platform_compatible_file(unknown_path),
+           "caching the unknown compatible file must succeed");
+    expect(cached_string(kWizardBoardCompatibleKvKey) == "unknown,board",
+           "unknown board.compatible must keep the parsed entry");
+    expect(cp0_cpos_kv_get_int(kWizardBoardTypeKvKey, -1) == 0,
+           "unknown compatible must cache board_type=0");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "unknown cached board_type must select CardputerZero");
+
+    expect(write_binary_file(empty_path, ""),
+           "could not write the empty compatible file");
+    expect(!cache_platform_compatible_file(empty_path),
+           "an empty compatible file must fail to cache");
+    expect(!cp0_cpos_kv_has(kWizardBoardCompatibleKvKey) &&
+               !cp0_cpos_kv_has(kWizardBoardTypeKvKey),
+           "an empty compatible file must clear both cached keys");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "an empty compatible file must select CardputerZero");
+
+    expect(cache_platform_compatible_file(q_path),
+           "re-seeding the imola compatible file must succeed");
+    expect(!cache_platform_compatible_file(missing_path),
+           "a missing compatible file must fail to cache");
+    expect(!cp0_cpos_kv_has(kWizardBoardCompatibleKvKey) &&
+               !cp0_cpos_kv_has(kWizardBoardTypeKvKey),
+           "a missing compatible file must clear both cached keys");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "a missing compatible file must select CardputerZero");
+
+    cp0_cpos_kv_clear();
+    remove_test_directory(directory);
+}
+
+void test_platform_env_override()
+{
+    using namespace launch_wizard;
+
+    unsetenv("LAUNCH_WIZARD_PLATFORM");
+    expect(std::string(kWizardBoardCompatibleEnv) == "APPLAUNCH_BOARD_COMPATIBLE",
+           "environment override name must stay APPLAUNCH_BOARD_COMPATIBLE");
+
+    // A non-empty environment value is cached directly; the devicetree file is
+    // not read (this host has none).
+    set_environment(kWizardBoardCompatibleEnv, "arduino,imola");
+    cp0_cpos_kv_clear();
+    expect(cache_platform_at_startup(),
+           "non-empty environment override must cache successfully");
+    expect(cached_string(kWizardBoardCompatibleKvKey) == "arduino,imola",
+           "environment override must populate board.compatible");
+    expect(cp0_cpos_kv_get_int(kWizardBoardTypeKvKey, -1) == 2,
+           "environment override arduino,imola must cache board_type=2");
+    expect(detect_device_platform() == DevicePlatform::CardputerQ,
+           "environment override board_type=2 must select CardputerQ");
+
+    set_environment(kWizardBoardCompatibleEnv,
+                    "  raspberrypi,0-compute-module \n brcm,bcm2712 ");
+    expect(cache_platform_at_startup(),
+           "multi-entry environment override must cache successfully");
+    expect(cached_string(kWizardBoardCompatibleKvKey) ==
+               "raspberrypi,0-compute-module\nbrcm,bcm2712",
+           "environment override must trim and newline-join the entries");
+    expect(cp0_cpos_kv_get_int(kWizardBoardTypeKvKey, -1) == 1,
+           "environment override 0-compute-module must cache board_type=1");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "environment override board_type=1 must select CardputerZero");
+
+    set_environment(kWizardBoardCompatibleEnv, "unknown,board");
+    expect(cache_platform_at_startup(),
+           "unknown environment override must cache successfully");
+    expect(cached_string(kWizardBoardCompatibleKvKey) == "unknown,board",
+           "unknown environment override must populate board.compatible");
+    expect(cp0_cpos_kv_get_int(kWizardBoardTypeKvKey, -1) == 0,
+           "unknown environment override must cache board_type=0");
+    expect(detect_device_platform() == DevicePlatform::CardputerZero,
+           "unknown environment override must select CardputerZero");
+
+    // An empty environment value falls back to the devicetree path; only
+    // assert the missing-file case on hosts without a devicetree property.
+    set_environment(kWizardBoardCompatibleEnv, "");
+    if (access(kWizardDevicetreeCompatiblePath, F_OK) != 0) {
+        expect(!cache_platform_at_startup(),
+               "empty environment override must fall back to the missing file");
+        expect(!cp0_cpos_kv_has(kWizardBoardCompatibleKvKey) &&
+                   !cp0_cpos_kv_has(kWizardBoardTypeKvKey),
+               "empty environment fallback on a missing file must clear both keys");
+    }
+    unsetenv(kWizardBoardCompatibleEnv);
+    cp0_cpos_kv_clear();
 }
 
 void test_platform_defaults_apply()
@@ -606,6 +845,9 @@ void test_q_finish_configured_system()
 int main()
 {
     test_platform_profiles();
+    test_platform_kv_detection();
+    test_platform_kv_cache_files();
+    test_platform_env_override();
     test_platform_defaults_apply();
     test_q_policy_states();
     test_q_apply_pipeline();
