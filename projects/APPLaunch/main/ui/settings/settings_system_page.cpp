@@ -12,7 +12,6 @@
 #include "input_keys.h"
 #include "keyboard_input.h"
 #include "launcher_platform.hpp"
-#include "sample_log.h"
 #include "settings_about_info_model.hpp"
 #include "settings_software_model.hpp"
 #include "settings_http_worker.hpp"
@@ -2641,13 +2640,8 @@ LvSettingUpdatePage3::LvSettingUpdatePage3(lv_obj_t *parent,
     state_->action = action;
     const launcher_platform::ProductPlatformInspection platform =
         launcher_platform::inspect_product_platform();
-    state_->update_access = settings_system::update_entry_access_for_platform(
-        platform.policy == launcher_platform::ProductPlatformPolicy::CardputerQ,
-        launcher_platform::product_platform_is_fail_closed(platform.policy));
-    std::string platform_log;
-    if (launcher_platform::product_platform_log_issue_once(platform, &platform_log)) {
-        SLOGW("[PLATFORM] %s", platform_log.c_str());
-    }
+    state_->update_access = settings_system::update_entry_access(
+        platform.policy == launcher_platform::ProductPlatformPolicy::CardputerQ);
     if (page_node.node &&
         (page_node->label == "System update" || page_node->label == "Check system"))
         state_->action = settings_system::UpdateAction::CheckSystem;

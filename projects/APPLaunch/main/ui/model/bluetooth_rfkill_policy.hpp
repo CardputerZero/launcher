@@ -32,16 +32,13 @@ inline constexpr const char *kErrorTimeout = "timeout";
 inline constexpr const char *kErrorCancelled = "cancelled";
 inline constexpr const char *kErrorMixed = "mixed";
 inline constexpr const char *kErrorUnblockFailed = "unblock-failed";
-inline constexpr const char *kErrorPlatformInvalid = "platform-invalid";
 
 // Product policy as seen by Bluetooth/rfkill code.  Callers derive this from
-// launcher_platform::inspect_product_platform().policy; an invalid or
-// conflicting identity is FailClosed, never silently CardputerZero.
-enum class PlatformMode { CardputerZero, CardputerQ, FailClosed };
+// launcher_platform::inspect_product_platform().policy.
+enum class PlatformMode { CardputerZero, CardputerQ };
 
-inline PlatformMode platform_mode_from_policy(bool allows_zero_auto, bool fail_closed)
+inline PlatformMode platform_mode_from_policy(bool allows_zero_auto)
 {
-    if (fail_closed) return PlatformMode::FailClosed;
     return allows_zero_auto ? PlatformMode::CardputerZero : PlatformMode::CardputerQ;
 }
 
@@ -50,17 +47,11 @@ inline bool requires_q_rfkill_safety(PlatformMode mode)
     return mode != PlatformMode::CardputerZero;
 }
 
-inline bool startup_restore_allowed(PlatformMode mode)
-{
-    return mode != PlatformMode::FailClosed;
-}
-
 inline const char *platform_mode_name(PlatformMode mode)
 {
     switch (mode) {
     case PlatformMode::CardputerZero: return "CardputerZero";
     case PlatformMode::CardputerQ: return "CardputerQ";
-    case PlatformMode::FailClosed: return "FailClosed";
     }
     return "unknown";
 }
@@ -125,8 +116,7 @@ inline void invalidate_power_operations()
 }
 
 // Zero keeps its existing behavior: opening the Bluetooth page requests one
-// asynchronous unblock.  CardputerQ opening the page is strictly read-only, and
-// a fail-closed platform identity must not run automatic rfkill actions.
+// asynchronous unblock.  CardputerQ opening the page is strictly read-only.
 inline bool should_auto_unblock_on_page_open(PlatformMode mode)
 {
     return mode == PlatformMode::CardputerZero;
@@ -140,12 +130,11 @@ struct ManualPowerPlan
     std::string error;
 };
 
-// Decides the sequence for an explicit user Power toggle.  CardputerQ and a
-// fail-closed platform identity use the safe sequence (read rfkill, unblock
-// only soft, refuse hard/mixed).  CardputerZero keeps its direct behavior.
-// Unknown/no-device rfkill state never blocks an explicit power-on: the
-// BtPower result remains authoritative and reports "no bluetooth adapter"
-// when the adapter is absent.
+// Decides the sequence for an explicit user Power toggle.  CardputerQ uses the
+// safe sequence (read rfkill, unblock only soft, refuse hard/mixed).
+// CardputerZero keeps its direct behavior.  Unknown/no-device rfkill state
+// never blocks an explicit power-on: the BtPower result remains authoritative
+// and reports "no bluetooth adapter" when the adapter is absent.
 inline ManualPowerPlan plan_manual_power(PlatformMode mode, bool desired_on, const RfkillSample &rfkill)
 {
     if (!desired_on)
@@ -232,9 +221,6 @@ inline PowerErrorNotice describe_power_error(const std::string &raw_reason)
                 "Could not read the rfkill state. Check driver and permissions."};
     if (reason == kErrorUnblockFailed)
         return {"Bluetooth unblock failed", "rfkill did not clear the software block."};
-    if (reason == kErrorPlatformInvalid)
-        return {"Platform identity invalid",
-                "Automatic Bluetooth actions are disabled; explicit changes use safe mode."};
     if (reason == "no bluetooth adapter")
         return {"Bluetooth adapter unavailable", "The Bluetooth adapter is not ready yet. Please retry."};
     if (reason == "bluetooth reset in progress" || reason == "bluetooth request canceled by reset")
@@ -247,8 +233,7 @@ inline PowerErrorNotice describe_power_error(const std::string &raw_reason)
 // Startup restore pre-phase for CardputerQ: only a saved on-choice that is
 // purely soft-blocked triggers one controlled unblock.  Saved off/no choice,
 // hard blocks, mixed controllers and Zero never unblock.  A failed automatic
-// unblock stops the restore without touching the persisted intention.  A
-// fail-closed platform identity fails without any automatic action, and an
+// unblock stops the restore without touching the persisted intention.  An
 // unblock still pending at the restore deadline fails as timeout even if its
 // completion callback is lost or arrives late.
 enum class RfkillRestoreAction { Wait, RequestUnblock, Proceed, Fail };
@@ -277,8 +262,6 @@ public:
                                   TimePoint now,
                                   TimePoint deadline)
     {
-        if (mode == PlatformMode::FailClosed)
-            return {RfkillRestoreAction::Fail, kErrorPlatformInvalid};
         if (!requires_q_rfkill_safety(mode) || saved_power != 1) {
             resolved_ = true;
             return {RfkillRestoreAction::Proceed, {}};

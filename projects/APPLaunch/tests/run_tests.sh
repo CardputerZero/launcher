@@ -67,11 +67,16 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
 "$build_dir/test_settings_software_model"
 python3 "$test_root/test_updater_packaging.py"
 python3 "$test_root/test_appstore_packaging.py"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$test_root/../main/include" \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/components/anyany/include" \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     -I"$test_root/../../../SDK/github_source/eventpp/include" \
     "$test_root/test_launcher_platform.cpp" \
+    "$test_root/../main/ui/model/board_info_model.cpp" \
+    "$test_root/../../../ext_components/cp0_lvgl/src/cp0_cpos_kv.cpp" \
+    "$test_root/../../../SDK/components/anyany/src/any.cpp" \
     -o "$build_dir/test_launcher_platform"
 "$build_dir/test_launcher_platform"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
@@ -170,11 +175,16 @@ ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$test_root/test_bluetooth_rfkill_policy.cpp" \
     -o "$build_dir/test_bluetooth_rfkill_policy"
 "$build_dir/test_bluetooth_rfkill_policy"
-${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
+${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \
     -I"$test_root/../main/include" \
     -I"$test_root/../../../ext_components/cp0_lvgl/include" \
+    -I"$test_root/../../../SDK/components/anyany/include" \
+    -I"$test_root/../../../SDK/components/utilities/include" \
     -I"$test_root/../../../SDK/github_source/eventpp/include" \
     "$test_root/test_bluetooth_platform_policy.cpp" \
+    "$test_root/../main/ui/model/board_info_model.cpp" \
+    "$test_root/../../../ext_components/cp0_lvgl/src/cp0_cpos_kv.cpp" \
+    "$test_root/../../../SDK/components/anyany/src/any.cpp" \
     -o "$build_dir/test_bluetooth_platform_policy"
 "$build_dir/test_bluetooth_platform_policy"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread \

@@ -8,6 +8,7 @@ project(LaunchWizard VERSION 1.0.0 LANGUAGES CXX)
 include(CTest)
 include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
+find_package(Threads REQUIRED)
 
 option(LAUNCH_WIZARD_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
@@ -23,6 +24,8 @@ add_library(launch_wizard_core
     main/ui/timezone_setup.cpp
     main/ui/wizard_model.cpp
     main/ui/wizard_platform.cpp
+    ../../ext_components/cp0_lvgl/src/cp0_cpos_kv.cpp
+    ../../SDK/components/anyany/src/any.cpp
 )
 add_library(LaunchWizard::core ALIAS launch_wizard_core)
 set_target_properties(launch_wizard_core PROPERTIES EXPORT_NAME core)
@@ -32,8 +35,12 @@ target_include_directories(launch_wizard_core
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/main/ui>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../ext_components/cp0_lvgl/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../SDK/components/anyany/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../SDK/components/utilities/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../SDK/github_source/eventpp/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
+target_link_libraries(launch_wizard_core PUBLIC Threads::Threads)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(launch_wizard_core PRIVATE -Wall -Wextra -Wpedantic)
@@ -69,7 +76,6 @@ if(BUILD_TESTING)
         target_link_libraries(launch_wizard_timezone_tests PRIVATE LaunchWizard::core)
         add_test(NAME launch_wizard.timezone COMMAND launch_wizard_timezone_tests)
 
-        find_package(Threads REQUIRED)
         add_executable(launch_wizard_key_sound_tests
             tests/test_key_sound.cpp
             main/ui/wizard_key_sound.cpp

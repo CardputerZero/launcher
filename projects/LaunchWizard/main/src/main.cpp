@@ -7,6 +7,7 @@
 #include "application.h"
 #include "first_boot_entry.h"
 #include "wizard_key_sound.h"
+#include "wizard_platform.h"
 
 #include <chrono>
 #include <cstdio>
@@ -46,6 +47,12 @@ int main(int argc, char *argv[])
 
     if (force)
         printf("LaunchWizard: test mode, bypassing first-boot detection\n");
+
+    // Read the devicetree compatible property once and cache the product enum
+    // in the process-wide cp0_cpos_kv database; platform decisions below only
+    // read the cached board_type entry. The result is advisory: a missing or
+    // unknown devicetree keeps the CardputerZero path.
+    (void)launch_wizard::cache_platform_at_startup();
 
     launch_wizard::FirstBootEntryOps ops;
     ops.run_keyboard_guide = [] { launch_wizard_run_keyboard_guide(); };

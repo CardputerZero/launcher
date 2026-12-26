@@ -87,12 +87,11 @@ def test_bluetooth_page_open_is_read_only_on_cardputerq_and_legacy_on_zero():
     body = function_body(
         SETTINGS_PAGE, "bluetooth_roller_page_factory(lv_obj_t *parent,"
     )
-    # Invalid/conflicting platform identities are fail-closed: automatic
-    # page-open work runs only for an unambiguous CardputerZero identity.
+    # Automatic page-open work runs only for a CardputerZero identity.
     assert "launcher_bluetooth_platform::resolve_current()" in body
-    assert "platform.log_emitted" in body
-    assert '"[PLATFORM]' in body
-    assert "page-open auto-unblock disabled" in body
+    assert "platform.log_emitted" not in body
+    assert '"[PLATFORM]' not in body
+    assert "platform.issue_message" not in body
     zero_block = block_after(
         body,
         "if (launcher_bluetooth_rfkill::should_auto_unblock_on_page_open(platform.mode))",
@@ -102,8 +101,8 @@ def test_bluetooth_page_open_is_read_only_on_cardputerq_and_legacy_on_zero():
     assert "BtRfkillStatus" not in zero_block
     # The only automatic unblock in the whole factory is Zero's block.
     assert body.count("BtRfkillUnblock") == 1
-    # CardputerQ and fail-closed install the notice poll (for explicit toggles),
-    # but only CardputerQ issues the read-only status query on page open.
+    # CardputerQ installs the notice poll (for explicit toggles) and issues the
+    # read-only status query on page open.
     outer_guard = (
         "if (platform.mode != launcher_bluetooth_rfkill::PlatformMode::CardputerZero)"
     )
@@ -128,15 +127,13 @@ def test_q_explicit_power_toggle_unblocks_soft_before_powered():
     assert "persist_bluetooth_power_config(previous_config, next ? 1 : 0)" in body
     assert "launcher_bluetooth_platform::resolve_current()" in body
     assert "requires_q_rfkill_safety(platform.mode)" in body
-    assert "platform.log_emitted" in body
-    assert "using Q safety for explicit Bluetooth toggle" in body
+    assert "platform.log_emitted" not in body
     assert "launcher_bluetooth_rfkill::begin_power_operation()" in body
     assert "bluetooth_power_pending_q_safety   = q_safety;" in body
     assert "operation_started->store(pending, std::memory_order_release)" in body
     assert "if (q_safety && next)" in body
     assert '{"BtRfkillStatus"}' in body
-    # Q, LegacyQ and fail-closed use the safe branch; plain off and Zero go
-    # straight to BtPower.
+    # Q uses the safe branch; plain off and Zero go straight to BtPower.
     assert '{"BtPower", next ? "1" : "0"}' in body
 
     finish_body = function_body(SETTINGS_PAGE, "void bluetooth_finish_power_attempt(")
@@ -170,8 +167,8 @@ def test_power_pending_preemption_and_shared_generation():
     # Opposite-direction activation supersedes (explicit off wins over on).
     assert "bluetooth_power_pending_generation = generation;" in body
     assert "begin_power_operation()" in body
-    # The Q/fail-closed safety choice follows the pending generation and is
-    # cleared when the request finishes or fails to dispatch.
+    # The Q safety choice follows the pending generation and is cleared when
+    # the request finishes or fails to dispatch.
     assert "bluetooth_power_pending_q_safety   = q_safety;" in body
     assert "bluetooth_power_pending_q_safety   = false;" in body
     # Power status is polled on the LVGL thread so pending/wait and rollback
@@ -231,16 +228,14 @@ def test_q_startup_restore_policy_and_async_handoff():
 
     start_body = function_body(POWER_RESTORE, "void restore_startup_power(")
     assert "launcher_bluetooth_platform::resolve_current()" in start_body
-    assert "launcher_bluetooth_rfkill::startup_restore_allowed(platform.mode)" in start_body
-    assert "platform.log_emitted" in start_body
-    assert "skipping automatic Bluetooth restore" in start_body
-    assert '"[PLATFORM]' in start_body
-    skip_guard = start_body.index("startup_restore_allowed(platform.mode)")
-    assert skip_guard < start_body.index("read_saved_power()")
-    assert skip_guard < start_body.index("begin_power_operation()")
-    assert skip_guard < start_body.index("lv_timer_create(timer_cb")
+    assert "startup_restore_allowed" not in start_body
+    assert "platform.log_emitted" not in start_body
+    assert "platform.issue_message" not in start_body
+    assert "[PLATFORM]" not in start_body
     assert "read_saved_power()" in start_body
     assert "if (saved < 0)" in start_body
+    assert start_body.index("read_saved_power()") < start_body.index("begin_power_operation()")
+    assert start_body.index("read_saved_power()") < start_body.index("lv_timer_create(timer_cb")
     assert "begin_power_operation()" in start_body
     assert "state->platform_mode = platform.mode;" in start_body
     assert "lv_timer_create(timer_cb" in start_body
@@ -290,31 +285,35 @@ def test_pending_unblock_deadline_is_bounded():
     assert deadline_guard < timer.index("state->step = next_restore_step")
 
 
-def test_invalid_platform_is_fail_closed():
-    # The shared probe's policy is the only source of the rfkill platform mode;
-    # an invalid/conflicting identity must never degrade to CardputerZero.
+def test_devicetree_platform_policy():
+    # The shared devicetree probe's policy is the only source of the rfkill
+    # platform mode.
     for token in (
         "launcher_platform::inspect_product_platform()",
         "launcher_platform::product_platform_allows_zero_auto(",
-        "launcher_platform::product_platform_is_fail_closed(",
-        "launcher_platform::product_platform_log_issue_once(",
         "launcher_bluetooth_rfkill::platform_mode_from_policy(",
     ):
         assert token in PLATFORM_POLICY, token
-    assert PLATFORM_POLICY.count("product_platform_log_issue_once(") == 1
-    assert "if (result.fail_closed)" in PLATFORM_POLICY
+    for forbidden in (
+        "product_platform_is_fail_closed",
+        "product_platform_log_issue_once",
+        "fail_closed",
+        "issue_message",
+        "log_emitted",
+    ):
+        assert forbidden not in PLATFORM_POLICY, forbidden
 
-    assert "enum class PlatformMode { CardputerZero, CardputerQ, FailClosed };" in POLICY
-    assert "if (fail_closed) return PlatformMode::FailClosed;" in POLICY
+    assert "enum class PlatformMode { CardputerZero, CardputerQ };" in POLICY
+    assert "inline PlatformMode platform_mode_from_policy(bool allows_zero_auto)" in POLICY
     assert "return mode == PlatformMode::CardputerZero;" in POLICY
     assert "return mode != PlatformMode::CardputerZero;" in POLICY
-    assert "return mode != PlatformMode::FailClosed;" in POLICY
-    assert "if (mode == PlatformMode::FailClosed)" in POLICY
-    assert "return {RfkillRestoreAction::Fail, kErrorPlatformInvalid};" in POLICY
     assert "if (!requires_q_rfkill_safety(mode))" in POLICY
+    for forbidden in ("FailClosed", "kErrorPlatformInvalid", "platform-invalid",
+                      "startup_restore_allowed"):
+        assert forbidden not in POLICY, forbidden
 
     # Automatic page-open unblock: only Zero's branch, guarded by the resolved
-    # mode.  Fail-closed returns before any automatic BtRfkillStatus query too.
+    # mode; CardputerQ only issues the read-only BtRfkillStatus query.
     factory = function_body(
         SETTINGS_PAGE, "bluetooth_roller_page_factory(lv_obj_t *parent,"
     )
@@ -323,24 +322,27 @@ def test_invalid_platform_is_fail_closed():
         "if (platform.mode == launcher_bluetooth_rfkill::PlatformMode::CardputerQ)"
         in factory
     )
-    # Invalid logging goes through the shared helper's fixed message and is
-    # gated by log_emitted; raw inspection reasons/contents are never printed.
-    assert "platform.log_emitted" in factory
-    assert "platform.issue_message" in factory
+    # No platform log remains in the Bluetooth page factory.
+    assert "platform.log_emitted" not in factory
+    assert "platform.issue_message" not in factory
+    assert '"[PLATFORM]' not in factory
     assert "inspection.reason" not in factory and "identity.reason" not in factory
     assert "inspection.reason" not in POWER_RESTORE and "identity.reason" not in POWER_RESTORE
 
-    # Startup restore skips the entire automatic action for fail-closed.
+    # Startup restore always runs with the resolved mode and no platform log.
     start_body = function_body(POWER_RESTORE, "void restore_startup_power(")
-    assert "if (!launcher_bluetooth_rfkill::startup_restore_allowed(platform.mode))" in start_body
-    assert "platform.log_emitted" in start_body
-    assert "platform.issue_message" in start_body
-    assert start_body.index("startup_restore_allowed") < start_body.index("read_saved_power()")
+    assert "startup_restore_allowed" not in start_body
+    assert "platform.log_emitted" not in start_body
+    assert "platform.issue_message" not in start_body
+    assert "[PLATFORM]" not in start_body
+    assert "state->platform_mode = platform.mode;" in start_body
 
-    # Explicit toggles on fail-closed use Q safety, never Zero's direct path.
+    # Explicit toggles use the resolved mode's safety plan.
     toggle = function_body(SETTINGS_PAGE, "void bluetooth_toggle_api(")
     assert "const auto platform = launcher_bluetooth_platform::resolve_current();" in toggle
     assert "requires_q_rfkill_safety(platform.mode)" in toggle
+    assert "platform.log_emitted" not in toggle
+    assert '"[PLATFORM]' not in toggle
     assert "plan_manual_power(mode, desired_on, sample)" in function_body(
         SETTINGS_PAGE, "void bluetooth_handle_rfkill_status_result("
     )
@@ -436,7 +438,7 @@ if __name__ == "__main__":
     test_power_pending_preemption_and_shared_generation()
     test_q_startup_restore_policy_and_async_handoff()
     test_pending_unblock_deadline_is_bounded()
-    test_invalid_platform_is_fail_closed()
+    test_devicetree_platform_policy()
     test_bluetooth_status_page_displays_rfkill_state()
     test_async_notice_marshals_to_lvgl_thread()
     test_policy_tokens_match_cp0_contract()

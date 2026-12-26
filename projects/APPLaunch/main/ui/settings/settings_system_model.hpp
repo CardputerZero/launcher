@@ -57,7 +57,6 @@ enum class UpdateEntryAccess
 {
     Available,
     WholeImageUpgradeOnly,
-    PlatformIdentityInvalid,
 };
 
 enum class UpdatePhase
@@ -100,13 +99,10 @@ std::string password_unsupported_label();
  *
  * The shared package ships the in-app updater for CardputerZero.  On
  * CardputerQ the image owns a whole-image upgrade path, so the Software page
- * is read-only and no updater unit may be triggered from it.  A damaged or
- * conflicting platform identity fails closed to the same read-only state with
- * an explicit invalid/conflict message and logs the reason once.  The platform
+ * is read-only and no updater unit may be triggered from it.  The platform
  * probe is passed in so this stays pure logic and unit-testable.
  */
 UpdateEntryAccess update_entry_access(bool cardputerq);
-UpdateEntryAccess update_entry_access_for_platform(bool cardputerq, bool fail_closed);
 bool update_entry_allows_check(UpdateEntryAccess access);
 bool update_entry_allows_launcher_update(UpdateEntryAccess access);
 bool update_entry_allows_app_update(UpdateEntryAccess access);
@@ -212,11 +208,6 @@ inline std::string password_unsupported_label()
 inline UpdateEntryAccess update_entry_access(bool cardputerq)
 {
     return settings_system::update_entry_access(cardputerq);
-}
-
-inline UpdateEntryAccess update_entry_access_for_platform(bool cardputerq, bool fail_closed)
-{
-    return settings_system::update_entry_access_for_platform(cardputerq, fail_closed);
 }
 
 inline bool update_entry_allows_check(UpdateEntryAccess access)

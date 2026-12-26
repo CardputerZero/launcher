@@ -74,29 +74,6 @@ void test_manual_power_plan()
            ManualPowerAction::PowerOn);
     assert(plan_manual_power(PlatformMode::CardputerQ, true, sample(RfkillState::Unknown)).action ==
            ManualPowerAction::PowerOn);
-
-    // A fail-closed platform identity (invalid/conflicting marker) applies the
-    // same Q safety plan instead of silently using CardputerZero's direct mode.
-    assert(plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::Soft)).action ==
-           ManualPowerAction::UnblockThenPowerOn);
-    assert(plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::Unblocked)).action ==
-           ManualPowerAction::PowerOn);
-    assert(plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::NoDevice)).action ==
-           ManualPowerAction::PowerOn);
-    assert(plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::ReadFailed)).action ==
-           ManualPowerAction::PowerOn);
-    assert(plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::Unknown)).action ==
-           ManualPowerAction::PowerOn);
-    const auto fail_closed_hard =
-        plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::Hard));
-    assert(fail_closed_hard.action == ManualPowerAction::Refuse);
-    assert(fail_closed_hard.error == kErrorHardBlocked);
-    const auto fail_closed_mixed =
-        plan_manual_power(PlatformMode::FailClosed, true, sample(RfkillState::Mixed));
-    assert(fail_closed_mixed.action == ManualPowerAction::Refuse);
-    assert(fail_closed_mixed.error == kErrorMixed);
-    assert(plan_manual_power(PlatformMode::FailClosed, false, sample(RfkillState::Soft)).action ==
-           ManualPowerAction::PowerOff);
 }
 
 void test_error_descriptions()
@@ -115,7 +92,6 @@ void test_error_descriptions()
         {kErrorNoDevice, "Bluetooth controller not found"},
         {kErrorReadFailed, "Bluetooth rfkill status unavailable"},
         {kErrorUnblockFailed, "Bluetooth unblock failed"},
-        {kErrorPlatformInvalid, "Platform identity invalid"},
         {"no bluetooth adapter", "Bluetooth adapter unavailable"},
         {"bluetooth reset in progress", "Bluetooth is restarting"},
     };
@@ -159,20 +135,14 @@ void test_generation_and_zero_page_policy()
 
     assert(should_auto_unblock_on_page_open(PlatformMode::CardputerZero));
     assert(!should_auto_unblock_on_page_open(PlatformMode::CardputerQ));
-    assert(!should_auto_unblock_on_page_open(PlatformMode::FailClosed));
     assert(!requires_q_rfkill_safety(PlatformMode::CardputerZero));
     assert(requires_q_rfkill_safety(PlatformMode::CardputerQ));
-    assert(requires_q_rfkill_safety(PlatformMode::FailClosed));
-    assert(startup_restore_allowed(PlatformMode::CardputerZero));
-    assert(startup_restore_allowed(PlatformMode::CardputerQ));
-    assert(!startup_restore_allowed(PlatformMode::FailClosed));
 
-    // Shared-policy mapping: an invalid/conflicting identity is FailClosed and
-    // never degrades to CardputerZero.
-    assert(platform_mode_from_policy(true, false) == PlatformMode::CardputerZero);
-    assert(platform_mode_from_policy(false, false) == PlatformMode::CardputerQ);
-    assert(platform_mode_from_policy(false, true) == PlatformMode::FailClosed);
-    assert(platform_mode_from_policy(true, true) == PlatformMode::FailClosed);
+    // Shared-policy mapping: only CardputerZero allows Zero automatic actions.
+    assert(platform_mode_from_policy(true) == PlatformMode::CardputerZero);
+    assert(platform_mode_from_policy(false) == PlatformMode::CardputerQ);
+    assert(std::string(platform_mode_name(PlatformMode::CardputerZero)) == "CardputerZero");
+    assert(std::string(platform_mode_name(PlatformMode::CardputerQ)) == "CardputerQ");
 }
 
 void test_startup_restore_model()
@@ -180,16 +150,6 @@ void test_startup_restore_model()
     const auto start = Clock::now();
     const auto deadline = start + std::chrono::seconds(15);
 
-    // FailClosed skips every automatic action and never resolves/proceeds.
-    for (int saved : {0, 1}) {
-        RestoreRfkillModel model;
-        const auto decision = model.advance(PlatformMode::FailClosed, saved,
-                                            sample(RfkillState::Unblocked), true, start, deadline);
-        assert(decision.action == RfkillRestoreAction::Fail);
-        assert(decision.error == kErrorPlatformInvalid);
-        assert(!model.unblock_requested());
-        assert(!model.resolved());
-    }
     // Zero keeps the existing policy: even a soft block is not auto-unblocked.
     {
         RestoreRfkillModel model;

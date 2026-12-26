@@ -50,24 +50,31 @@ def test_board_model_path_key_and_kv_helpers():
         'inline constexpr char kCompatiblePath[] = "/sys/firmware/devicetree/base/compatible";'
         in HEADER
     )
+    assert 'inline constexpr char kCompatibleEnv[] = "APPLAUNCH_BOARD_COMPATIBLE";' in HEADER
     assert 'inline constexpr char kCompatibleKvKey[] = "board.compatible";' in HEADER
     for signature in (
         "std::vector<std::string> parse_compatible(std::string_view raw);",
         "std::string encode_compatible(const std::vector<std::string> &lines);",
+        "bool cache_compatible_content(const std::string &raw);",
         "bool cache_compatible_file(const std::string &path);",
         "bool cache_compatible_at_startup();",
         "std::vector<std::string> cached_compatible_lines();",
     ):
         assert signature in HEADER, signature
 
-    cache_body = normalized(function_body(MODEL, "bool cache_compatible_file("))
+    cache_body = normalized(function_body(MODEL, "bool cache_compatible_content("))
     assert "cp0_cpos_kv_set_str(" in cache_body and "kCompatibleKvKey" in cache_body
     assert "cp0_cpos_kv_remove(" in cache_body
+    file_body = normalized(function_body(MODEL, "bool cache_compatible_file("))
+    assert "cache_compatible_content(" in file_body
+    assert "cp0_cpos_kv_remove(" in file_body
     read_body = normalized(function_body(MODEL, "std::vector<std::string> cached_compatible_lines()"))
     assert "cp0_cpos_kv_get_value<std::string>(" in read_body
     assert "kCompatibleKvKey" in read_body
     assert "parse_compatible" in read_body
     startup_body = normalized(function_body(MODEL, "bool cache_compatible_at_startup()"))
+    assert "getenv(kCompatibleEnv)" in startup_body
+    assert "cache_compatible_content(" in startup_body
     assert "cache_compatible_file(" in startup_body
     assert "kCompatiblePath" in startup_body
 
