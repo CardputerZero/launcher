@@ -1,0 +1,205 @@
+# SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+# SPDX-License-Identifier: MIT
+#
+# cpos.conf default configuration template (calibration reference)
+#
+# This file is the default-value reference template for
+# /usr/share/APPLaunch/etc/cpos.conf.  The program only reads cpos.conf in
+# the same directory; this file (cpos.conf.temple) is never loaded, so
+# shipping it with the package does not change any default behavior.
+#
+# Usage:
+#   sudo cp /usr/share/APPLaunch/etc/cpos.conf.temple /usr/share/APPLaunch/etc/cpos.conf
+#   sudo chmod 0644 /usr/share/APPLaunch/etc/cpos.conf
+#   Uncomment and edit the keys you need for your board calibration, then
+#   restart the APPLaunch service.
+#
+# Every key below is commented out: copying this file to cpos.conf verbatim is
+# equivalent to having no cpos.conf at all and keeps all compiled defaults
+# (including auto-selection by node existence / hardware detection).
+#
+# Format and activation rules:
+#   - One key=value pair per line; whitespace around key and value is trimmed;
+#     "key = value" is accepted.
+#   - Comments are whole lines starting with # or ; (no inline comments: a #
+#     after a value is part of the value).
+#   - No quotes, escapes, includes, variable expansion or conditionals; do not
+#     quote paths.
+#   - Duplicate keys: the last one wins; unknown keys and malformed lines are
+#     ignored without affecting other keys.
+#   - Must be a regular file, <= 64 KiB, UTF-8 without BOM; it must be readable
+#     by the user running APPLaunch.
+#   - Read once on the first hardware-parameter access and cached; restart
+#     APPLaunch after editing.
+#   - Precedence: environment variable > explicit cpos.conf key > compiled default.
+#     Environment variables win even when cpos.conf sets the same key:
+#       input.keyboard_device  APPLAUNCH_LINUX_KEYBOARD_DEVICE > LV_LINUX_KEYBOARD_DEVICE
+#       input.keyboard_map     LV_LINUX_KEYBOARD_MAP > APPLAUNCH_LINUX_KEYBOARD_MAP
+#       framebuffer.device     LV_LINUX_FBDEV_DEVICE > APPLAUNCH_LINUX_FBDEV_DEVICE
+#       backlight.* / power.*  no environment override
+#   - Candidate lists in cpos.conf are comma-separated (probed in order; the
+#     first existing entry wins).
+#
+# These are NOT cpos.conf keys (compiled-in fixed defaults; writing them is
+# ignored): BACKLIGHT GPIO (m5ioe1 line 9), the ACT LED
+# (/sys/class/leds/ACT), cpufreq governor paths, the GPIO debugfs path
+# (/sys/kernel/debug/gpio), battery, etc.
+#
+# See docs/cpos-config.md in the project for the full reference.
+
+# ---------------------------------------------------------------------------
+# 1. Input (keyboard)
+# ---------------------------------------------------------------------------
+# input.keyboard_device: built-in keypad evdev node; comma-separated
+#   candidates accepted.
+#   Compiled default candidates (newline-separated; the first existing node
+#   wins, and the first candidate is kept when none exists):
+#     CardputerZero (legacy, I2C): /dev/input/by-path/platform-3f804000.i2c-event
+#     CardputerQ (SPI): /dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
+#   The environment (APPLAUNCH_LINUX_KEYBOARD_DEVICE > LV_LINUX_KEYBOARD_DEVICE)
+#   overrides this verbatim (no candidate splitting, no probing).
+#
+# Multi-model writing equivalent to the default (usually not needed):
+# input.keyboard_device=/dev/input/by-path/platform-3f804000.i2c-event,/dev/input/by-path/platform-4a80000.spi-cs-0-platform-4a80000.spi:spidev@0:i2c-event
+# CardputerQ may also use the stable symlink (same event as the SPI by-path):
+# input.keyboard_device=/dev/input/cardputer-zero-internal
+#
+# input.keyboard_map: TCA8418 keymap file path.
+#   Default: /usr/share/keymaps/tca8418_keypad_m5stack_keymap.map
+#   (the built-in mapping table is used when the file is absent)
+# input.keyboard_map=/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map
+
+# ---------------------------------------------------------------------------
+# 2. Framebuffer
+# ---------------------------------------------------------------------------
+# framebuffer.device: fb device path or comma-separated candidates.
+#   Compiled default auto-detection order:
+#     /dev/fb_lcd -> panel entry /dev/fb<N> containing st7789 in /proc/fb -> /dev/fb0
+#     Falls back to /dev/fb_lcd when none exists.
+#   Note: an explicit framebuffer.device disables the /proc/fb panel scan and
+#   only probes the listed candidates by existence.
+#   The environment (LV_LINUX_FBDEV_DEVICE > APPLAUNCH_LINUX_FBDEV_DEVICE)
+#   overrides it verbatim.
+#
+# Multi-model candidates (same result on CardputerZero / CardputerQ as the
+# default detection, but skips the /proc/fb panel scan):
+# framebuffer.device=/dev/fb_lcd,/dev/fb0
+# Single-model example:
+# framebuffer.device=/dev/fb0
+
+# ---------------------------------------------------------------------------
+# 3. Backlight
+# ---------------------------------------------------------------------------
+# backlight.devices: backlight sysfs class directory candidates (comma-
+#   separated); the first existing directory wins.
+#   backlight.devices takes precedence over backlight.device.
+#   Compiled default candidates (in order):
+#     legacy/generic: /sys/class/backlight/backlight
+#     CardputerQ SPI panel: /sys/class/backlight/4a80000.spi:spidev@0:backlight
+# Explicit default writing:
+# backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.spi:spidev@0:backlight
+#
+# backlight.device: single directory or comma-separated candidates; used only
+# when backlight.devices is unset or empty.
+# backlight.device=/sys/class/backlight/backlight
+
+# ---------------------------------------------------------------------------
+# 4. ExtPort 5V power switches
+# ---------------------------------------------------------------------------
+# Four rails: ext5v, grove5v, grove5v_iic, qwiic (DT ext_5v_out,
+# grove_5v_out_uart, grove_5v_out_iic, qwiic_out).
+# Each rail takes four keys: power.<port>.chip / .line / .active_low / .led
+#   chip: /dev/gpiochipN, gpiochipN, or a chip name/label (e.g.
+#         m5io-hub-gpio; chip numbers may change across boots, so a label is
+#         recommended).
+#   line: numeric offset, or a GPIO line name (e.g. HAT_EN).
+#   active_low: 0/1/true/false (case-insensitive); invalid values fall back to
+#               the default.
+#   led: LED brightness sysfs path; an explicitly empty value
+#        (power.<port>.led=) disables the LED route and uses GPIO directly.
+#
+# Automatic defaults when not configured explicitly (in priority order):
+#   1) /proc/cardputerzero_hw_id exists (legacy CardputerZero):
+#      ext5v:   chip=/dev/gpiochip1 line=12 active_low=0 led=/sys/class/leds/ext_5v_out/brightness
+#      grove5v: chip=/dev/gpiochip1 line=3  active_low=0 led=/sys/class/leds/grove_5v_out/brightness
+#      grove5v_iic / qwiic: empty by default (can be enabled explicitly)
+#   2) otherwise /sys/bus/platform/drivers/m5io-hub-gpio exists (CardputerQ):
+#      ext5v:       chip=m5io-hub-gpio line=13 active_low=0 led=/sys/class/leds/ext_5v_out/brightness
+#      grove5v:     chip=m5io-hub-gpio line=9  active_low=0 led=/sys/class/leds/grove_5v_out_uart/brightness
+#      grove5v_iic: chip=m5io-hub-gpio line=14 active_low=0 led=/sys/class/leds/grove_5v_out_iic/brightness
+#      qwiic:       chip=m5io-hub-gpio line=12 active_low=0 led=/sys/class/leds/qwiic_out/brightness
+#   3) otherwise the historical gpiochip0 fallback:
+#      ext5v:   chip=/dev/gpiochip0 line=5  active_low=1 led=/sys/class/leds/ext_5v_out/brightness
+#      grove5v: chip=/dev/gpiochip0 line=17 active_low=0 led=/sys/class/leds/grove_5v_out/brightness
+#   Notes: APPLaunch resets all four rails to 0 on every start; a missing LED
+#   node falls back to GPIO; switching ext_5v_out off cuts HAT/CAP_EXT 5V and
+#   the HAT_3V3 level-shifter domain.
+#
+# CardputerQ explicit calibration block (equivalent to the auto defaults;
+# uncomment as needed):
+# power.ext5v.chip=m5io-hub-gpio
+# power.ext5v.line=13
+# power.ext5v.active_low=0
+# power.ext5v.led=/sys/class/leds/ext_5v_out/brightness
+# power.grove5v.chip=m5io-hub-gpio
+# power.grove5v.line=9
+# power.grove5v.active_low=0
+# power.grove5v.led=/sys/class/leds/grove_5v_out_uart/brightness
+# power.grove5v_iic.chip=m5io-hub-gpio
+# power.grove5v_iic.line=14
+# power.grove5v_iic.active_low=0
+# power.grove5v_iic.led=/sys/class/leds/grove_5v_out_iic/brightness
+# power.qwiic.chip=m5io-hub-gpio
+# power.qwiic.line=12
+# power.qwiic.active_low=0
+# power.qwiic.led=/sys/class/leds/qwiic_out/brightness
+#
+# Legacy CardputerZero explicit calibration block (the default mapping when
+# hw_id is present):
+# power.ext5v.chip=/dev/gpiochip1
+# power.ext5v.line=12
+# power.ext5v.active_low=0
+# power.ext5v.led=/sys/class/leds/ext_5v_out/brightness
+# power.grove5v.chip=/dev/gpiochip1
+# power.grove5v.line=3
+# power.grove5v.active_low=0
+# power.grove5v.led=/sys/class/leds/grove_5v_out/brightness
+
+# ---------------------------------------------------------------------------
+# 5. Per-model calibration blocks (uncomment one; both equal the auto defaults)
+# ---------------------------------------------------------------------------
+# Legacy CardputerZero:
+# input.keyboard_device=/dev/input/by-path/platform-3f804000.i2c-event
+# input.keyboard_map=/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map
+# framebuffer.device=/dev/fb_lcd,/dev/fb0
+# backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.spi:spidev@0:backlight
+# power.ext5v.chip=/dev/gpiochip1
+# power.ext5v.line=12
+# power.ext5v.active_low=0
+# power.ext5v.led=/sys/class/leds/ext_5v_out/brightness
+# power.grove5v.chip=/dev/gpiochip1
+# power.grove5v.line=3
+# power.grove5v.active_low=0
+# power.grove5v.led=/sys/class/leds/grove_5v_out/brightness
+#
+# CardputerQ:
+# input.keyboard_device=/dev/input/cardputer-zero-internal
+# input.keyboard_map=/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map
+# framebuffer.device=/dev/fb0
+# backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.spi:spidev@0:backlight
+# power.ext5v.chip=m5io-hub-gpio
+# power.ext5v.line=13
+# power.ext5v.active_low=0
+# power.ext5v.led=/sys/class/leds/ext_5v_out/brightness
+# power.grove5v.chip=m5io-hub-gpio
+# power.grove5v.line=9
+# power.grove5v.active_low=0
+# power.grove5v.led=/sys/class/leds/grove_5v_out_uart/brightness
+# power.grove5v_iic.chip=m5io-hub-gpio
+# power.grove5v_iic.line=14
+# power.grove5v_iic.active_low=0
+# power.grove5v_iic.led=/sys/class/leds/grove_5v_out_iic/brightness
+# power.qwiic.chip=m5io-hub-gpio
+# power.qwiic.line=12
+# power.qwiic.active_low=0
+# power.qwiic.led=/sys/class/leds/qwiic_out/brightness

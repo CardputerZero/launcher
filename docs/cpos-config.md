@@ -21,6 +21,8 @@
 sudo install -D -m 0644 ./cpos.conf /usr/share/APPLaunch/etc/cpos.conf
 ```
 
+- 仓库随包提供一份**仅含注释**的参考模板 `/usr/share/APPLaunch/etc/cpos.conf.temple`（源码位置 `projects/APPLaunch/APPLaunch/etc/cpos.conf.temple`，后缀 `.temple` 沿用仓库已有模板命名如 `vim.desktop.temple`）。它不会被 `cp0_lvgl` 读取（程序只读 `cpos.conf`），原样复制为 `cpos.conf` 与没有配置文件等价，用于按机型标定/覆盖默认值时的参考。
+
 ## 2. 文件格式
 
 扁平的点分键 `key=value`，每行一项：
@@ -338,7 +340,7 @@ backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.sp
 ```
 
 - **环境变量优先**：环境变量值原样使用、不做逗号拆分与存在性探测，且始终高于 `cpos.conf` 显式键；如需使用 `cpos.conf` 的多候选值，请先取消对应环境变量（如 systemd 服务里的 `Environment=LV_LINUX_KEYBOARD_DEVICE=...` / `LV_LINUX_FBDEV_DEVICE=...`）。
-- **不预置**：默认安装不提供 `cpos.conf`；未配置时上述自动候选/检测已能跨机型启动，只有需要覆盖默认值时才显式创建文件。
+- **不预置**：默认安装不提供 `cpos.conf`（只随包提供不生效的 `cpos.conf.temple` 参考模板）；未配置时上述自动候选/检测已能跨机型启动，只有需要覆盖默认值时才显式创建文件。
 
 ## 8. 懒加载与快照语义
 
@@ -353,9 +355,9 @@ backlight.devices=/sys/class/backlight/backlight,/sys/class/backlight/4a80000.sp
 
 - `cp0_lvgl` 生产代码只以只读方式打开 `cpos.conf`（`O_RDONLY`），不会写入、创建、截断或删除它。
 - 文件不存在时直接使用编译默认值，**不会生成**默认 `cpos.conf`。
-- 仓库与默认安装包不预置 `cpos.conf`；设备镜像若创建了空的 `cpos.conf`，其效果与文件不存在相同（全部使用默认值）。
+- 仓库与默认安装包不预置 `cpos.conf`（只随包提供不生效的 `cpos.conf.temple` 参考模板）；设备镜像若创建了空的 `cpos.conf`，其效果与文件不存在相同（全部使用默认值）。
 - 未知键、重复键和注释不会被整理或回写；不要依赖程序帮你“清洗”配置。
-- 默认安装包不包含 `/usr/share/APPLaunch/etc/cpos.conf`；需要覆盖时由用户/镜像显式提供。
+- 默认安装包不包含 `/usr/share/APPLaunch/etc/cpos.conf`；需要覆盖时由用户/镜像显式提供。同目录的 `cpos.conf.temple` 只是参考模板，不生效。
 
 ## 10. 源码与 C ABI 位置
 

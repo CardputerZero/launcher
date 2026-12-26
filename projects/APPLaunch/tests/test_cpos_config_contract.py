@@ -8,8 +8,8 @@ Pins the compiled board defaults (cp0_cpos_defaults.h), the flat dotted
 key=value parser and the lazily-once resolved snapshot (cp0_cpos_config.*), the
 C ABI used by C sources, and the wiring that moves keyboard, framebuffer,
 backlight and ExtPort 5V power switches onto the configured values.  The file
-is read-only: production code must never write cpos.conf back, and no
-cpos.conf is shipped preinstalled.
+is read-only: production code must never write cpos.conf back, and no active
+cpos.conf is shipped preinstalled (only an inert reference template).
 """
 
 import re
@@ -651,6 +651,30 @@ assert path_referrers <= {"include/cp0_cpos_defaults.h", "src/cp0_cpos_config.cp
 # No production code writes cpos.conf, and packaging does not ship it.
 assert "cpos.conf" not in PACKAGER
 assert not list((ROOT / "APPLaunch").rglob("cpos.conf"))
+
+# The shipped reference template is inert (comments and blank lines only) and
+# documents every configurable key; because its name is not cpos.conf, the
+# parser never reads it.
+TEMPLATE = ROOT / "APPLaunch/etc/cpos.conf.temple"
+assert TEMPLATE.is_file()
+template_text = TEMPLATE.read_text()
+template_lines = template_text.splitlines()
+assert template_lines
+assert all(not line.strip() or line.lstrip().startswith(("#", ";")) for line in template_lines), (
+    "cpos.conf.temple must stay fully commented so copying it is a no-op"
+)
+for key in (
+    "input.keyboard_device",
+    "input.keyboard_map",
+    "framebuffer.device",
+    "backlight.devices",
+    "backlight.device",
+):
+    assert key in template_text
+for port in ("ext5v", "grove5v", "grove5v_iic", "qwiic"):
+    for field in ("chip", "line", "active_low", "led"):
+        assert f"power.{port}.{field}" in template_text
+
 for base in (ROOT / "main", ROOT / "../../scripts"):
     for path in base.rglob("*"):
         if path.is_file() and path.suffix in {".c", ".cpp", ".h", ".hpp", ".py", ".sh"}:
