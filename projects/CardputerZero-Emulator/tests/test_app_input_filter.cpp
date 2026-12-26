@@ -3,12 +3,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "lvgl/lvgl.h"
 #include "keyboard_input.h"
 #include "ui_screensaver.h"
 
 #include <cstdio>
-#include <cstdlib>
 
 extern "C" void ui_init(void);
 extern "C" void ui_deinit(void);
@@ -21,13 +23,6 @@ unsigned lock_calls, battery_calls, base_calls, battery_restores;
 #if defined(__EMSCRIPTEN__)
 unsigned resource_init_calls, service_stub_calls;
 #endif
-
-void check(bool condition, const char *message)
-{
-    if (condition) return;
-    std::fprintf(stderr, "input-filter test failed: %s\n", message);
-    std::exit(1);
-}
 
 int base_filter(const key_item *)
 {
@@ -100,7 +95,7 @@ void deinit()
 }
 }
 
-int main()
+TEST_CASE("app input filter: priority, nested teardown, reset, and ownership")
 {
     key_item item{};
     item.key_state = KBD_KEY_PRESSED;
@@ -111,30 +106,30 @@ int main()
         ui_init();
         reset_counts();
 #if defined(__APPLE__) || defined(__EMSCRIPTEN__)
-        check(installed != battery_filter, "platform shim installed after battery filter");
-        check(installed(&item) == 1, "lock screen consumes before visible reminder");
-        check(lock_calls == 1 && battery_calls == 0 && base_calls == 0,
-              "locked input never reaches reminder or underlying UI");
+        CHECK_MESSAGE(installed != battery_filter, "platform shim installed after battery filter");
+        CHECK_MESSAGE(installed(&item) == 1, "lock screen consumes before visible reminder");
+        CHECK_MESSAGE((lock_calls == 1 && battery_calls == 0 && base_calls == 0),
+                      "locked input never reaches reminder or underlying UI");
 #if defined(__EMSCRIPTEN__)
-        check(resource_init_calls == cycle + 1, "Web resource paths initialize on each ui_init");
-        check(service_stub_calls == cycle + 1, "Web service stubs initialize on each ui_init");
+        CHECK_MESSAGE(resource_init_calls == cycle + 1, "Web resource paths initialize on each ui_init");
+        CHECK_MESSAGE(service_stub_calls == cycle + 1, "Web service stubs initialize on each ui_init");
 #endif
 #else
-        check(installed == battery_filter, "non-Darwin chain remains unchanged");
+        CHECK_MESSAGE(installed == battery_filter, "non-Darwin chain remains unchanged");
 #endif
         locked = false;
         reset_counts();
-        check(installed(&item) == 2, "unlocked input reaches visible reminder");
-        check(battery_calls == 1 && base_calls == 0, "reminder consumes before base filter");
+        CHECK_MESSAGE(installed(&item) == 2, "unlocked input reaches visible reminder");
+        CHECK_MESSAGE((battery_calls == 1 && base_calls == 0), "reminder consumes before base filter");
         battery_visible = false;
         reset_counts();
-        check(installed(&item) == 3, "unlocked input reaches original filter");
-        check(battery_calls == 1 && base_calls == 1, "predecessors called once");
+        CHECK_MESSAGE(installed(&item) == 3, "unlocked input reaches original filter");
+        CHECK_MESSAGE((battery_calls == 1 && base_calls == 1), "predecessors called once");
         locked = battery_visible = true;
         ui_deinit();
-        check(battery_restores == restores_before + 1,
-              "app shim restored reminder before shutdown_warning unwinds it");
-        check(installed == base_filter, "reset restores original filter with both overlays active");
+        CHECK_MESSAGE(battery_restores == restores_before + 1,
+                      "app shim restored reminder before shutdown_warning unwinds it");
+        CHECK_MESSAGE(installed == base_filter, "reset restores original filter with both overlays active");
     }
 
     installed = base_filter;
@@ -143,21 +138,21 @@ int main()
     ui_init();
     ui_init();
 #if defined(__APPLE__) || defined(__EMSCRIPTEN__)
-    check(installed(&item) == 3, "unlocked input after double init reaches base filter");
-    check(lock_calls == 1 && battery_calls == 1 && base_calls == 1,
-          "double init does not duplicate or self-reference the filter chain");
+    CHECK_MESSAGE(installed(&item) == 3, "unlocked input after double init reaches base filter");
+    CHECK_MESSAGE((lock_calls == 1 && battery_calls == 1 && base_calls == 1),
+                  "double init does not duplicate or self-reference the filter chain");
 #else
-    check(installed == battery_filter, "non-Darwin double init keeps reminder filter");
+    CHECK_MESSAGE(installed == battery_filter, "non-Darwin double init keeps reminder filter");
 #endif
     ui_deinit();
-    check(installed == base_filter, "single teardown after double init restores base filter");
+    CHECK_MESSAGE(installed == base_filter, "single teardown after double init restores base filter");
 
     installed = base_filter;
     ui_init();
     installed = foreign_filter;
     const unsigned restores_before = battery_restores;
     ui_deinit();
-    check(installed == foreign_filter, "teardown preserves another owner's replacement");
-    check(battery_restores == restores_before, "reminder guard also preserves replacement");
+    CHECK_MESSAGE(installed == foreign_filter, "teardown preserves another owner's replacement");
+    CHECK_MESSAGE(battery_restores == restores_before, "reminder guard also preserves replacement");
     std::puts("app input filter: priority, nested teardown, reset, and ownership passed");
 }

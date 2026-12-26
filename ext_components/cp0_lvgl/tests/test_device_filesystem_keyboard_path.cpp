@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_lvgl_app.h"
 #include "hal_lvgl_bsp.h"
 
-#include <cassert>
 #include <cstdlib>
 #include <cstring>
 #include <list>
@@ -55,31 +57,31 @@ extern "C" int __wrap_access(const char *path, int mode)
     return __real_access(path, mode);
 }
 
-int main()
+TEST_CASE("device filesystem keyboard path and plain file path")
 {
-    assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
-    assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
+    CHECK(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+    CHECK(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
     cp0_keyboard_device_clear_rejected_candidates();
     init_filesystem();
 
     g_i2c_exists = false;
     g_spi_exists = false;
-    assert(cp0_file_path("keyboard_device") == kI2c);
+    CHECK(cp0_file_path("keyboard_device") == kI2c);
 
     g_i2c_exists = true;
-    assert(cp0_file_path("keyboard_device") == kI2c);
+    CHECK(cp0_file_path("keyboard_device") == kI2c);
     g_i2c_exists = false;
     g_spi_exists = true;
-    assert(cp0_file_path("keyboard_device") == kSpi);
+    CHECK(cp0_file_path("keyboard_device") == kSpi);
 
-    assert(std::strcmp(cp0_file_path_c("keyboard_device"), kSpi) == 0);
+    CHECK(std::strcmp(cp0_file_path_c("keyboard_device"), kSpi) == 0);
     g_spi_exists = false;
     g_i2c_exists = true;
-    assert(std::strcmp(cp0_file_path_c("keyboard_device"), kI2c) == 0);
+    CHECK(std::strcmp(cp0_file_path_c("keyboard_device"), kI2c) == 0);
 
     const char *first_plain = cp0_file_path_c("plain.txt");
     const char *second_plain = cp0_file_path_c("plain.txt");
-    assert(first_plain != nullptr && second_plain == first_plain);
-    assert(std::strcmp(first_plain, "plain.txt") == 0);
-    return 0;
+    REQUIRE(first_plain != nullptr);
+    CHECK(second_plain == first_plain);
+    CHECK(std::strcmp(first_plain, "plain.txt") == 0);
 }

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../../SDK/components/utilities/include/doctest.h"
 #include "../../main/ui/settings/settings_wifi_page.hpp"
 #include "hal_lvgl_bsp.h"
-#include <cassert>
 #include <cstring>
 
 decltype(cp0_signal_filesystem_api) cp0_signal_filesystem_api;
@@ -75,7 +76,7 @@ static void drain(LvSettingWifiScanPage3 &page)
     }
 }
 
-int main()
+TEST_CASE("wifi settings page key handling and scan/connect/forget")
 {
     lv_init();
     auto *display = lv_display_create(320, 150);
@@ -92,25 +93,25 @@ int main()
         key(KEY_R, false, KEY_R, "r");
         key(KEY_D, false, KEY_D, "d");
         drain(page);
-        assert(!page.scanning_);
-        assert(scan_calls == 0);
-        assert(forget_calls == 0);
-        assert(connect_calls == 0);
-        assert(!page.connection_pending_);
+        CHECK(!page.scanning_);
+        CHECK(scan_calls == 0);
+        CHECK(forget_calls == 0);
+        CHECK(connect_calls == 0);
+        CHECK(!page.connection_pending_);
 
         native_key(page, LV_KEY_RIGHT);
         drain(page);
-        assert(connect_calls == 1);
-        assert(scan_calls == 0);
-        assert(forget_calls == 0);
+        CHECK(connect_calls == 1);
+        CHECK(scan_calls == 0);
+        CHECK(forget_calls == 0);
 
         page.view_ = LvSettingWifiScanPage3::View::List;
         scan_calls = 0;
         connect_calls = 0;
         key(KEY_R, true, KEY_R, "r");
         native_key(page, LV_KEY_RIGHT);
-        assert(page.scanning_);
-        assert(connect_calls == 0);
+        CHECK(page.scanning_);
+        CHECK(connect_calls == 0);
         page.stop_scan();
         drain(page);
 
@@ -122,20 +123,20 @@ int main()
         key(KEY_R, true, KEY_R, "r", KBD_KEY_REPEATED);
         native_key(page, LV_KEY_RIGHT);
         drain(page);
-        assert(connect_calls == 1);
+        CHECK(connect_calls == 1);
 
         page.show_password_prompt("TestNet", "WPA");
-        assert(page.view_ == LvSettingWifiScanPage3::View::Password);
+        CHECK(page.view_ == LvSettingWifiScanPage3::View::Password);
         key(KEY_B, false, KEY_B, "b");
         key(KEY_D, false, KEY_D, "d");
-        assert(page.password_ == "bd");
+        CHECK(page.password_ == "bd");
         page.cancel_password_prompt();
         page.stop_scan();
         drain(page);
 
         key(KEY_D, true, KEY_D, "d");
         drain(page);
-        assert(forget_calls == 1);
+        CHECK(forget_calls == 1);
     }
     lv_display_delete(display);
     lv_deinit();

@@ -15,9 +15,11 @@
 // across environment changes: it tests default_lock_path() directly and only
 // calls instance() once at the end.
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/launcher_ui_lock.hpp"
 
-#include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -58,13 +60,13 @@ std::string make_temp_dir()
 {
     char pattern[] = "/tmp/applaunch-ui-lock-path.XXXXXX";
     const char *dir = mkdtemp(pattern);
-    assert(dir);
+    REQUIRE(dir != nullptr);
     return dir;
 }
 
 void remove_temp_dir(const std::string &dir)
 {
-    assert(rmdir(dir.c_str()) == 0);
+    CHECK(rmdir(dir.c_str()) == 0);
 }
 
 bool writable_dir(const std::string &dir)
@@ -112,7 +114,7 @@ struct EnvGuard {
 
 void set_env(const char *name, const std::string &value)
 {
-    assert(setenv(name, value.c_str(), 1) == 0);
+    REQUIRE(setenv(name, value.c_str(), 1) == 0);
 }
 
 // Redirects the process stdout fd to a temporary file and returns its text.
@@ -125,12 +127,12 @@ public:
         std::fflush(stdout);
         char pattern[] = "/tmp/applaunch-ui-lock-stdout.XXXXXX";
         const int file_fd = mkstemp(pattern);
-        assert(file_fd >= 0);
+        REQUIRE(file_fd >= 0);
         path_ = pattern;
         saved_fd_ = dup(STDOUT_FILENO);
-        assert(saved_fd_ >= 0);
-        assert(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
-        assert(close(file_fd) == 0);
+        REQUIRE(saved_fd_ >= 0);
+        REQUIRE(dup2(file_fd, STDOUT_FILENO) == STDOUT_FILENO);
+        REQUIRE(close(file_fd) == 0);
     }
 
     ~CapturedLog()
@@ -148,7 +150,7 @@ public:
         std::ifstream input(path_, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
         input.close();
-        assert(unlink(path_.c_str()) == 0);
+        CHECK(unlink(path_.c_str()) == 0);
         path_.clear();
         return text;
     }
@@ -158,8 +160,8 @@ private:
     {
         if (saved_fd_ < 0) return;
         std::fflush(stdout);
-        assert(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
-        assert(close(saved_fd_) == 0);
+        CHECK(dup2(saved_fd_, STDOUT_FILENO) == STDOUT_FILENO);
+        CHECK(close(saved_fd_) == 0);
         saved_fd_ = -1;
     }
 
@@ -183,13 +185,13 @@ void test_xdg_runtime_dir(const std::string &dir)
     EnvGuard guard("XDG_RUNTIME_DIR");
 
     set_env("XDG_RUNTIME_DIR", dir);
-    assert(launcher_ui_lock::default_lock_path() == dir + "/" + kLockName);
+    CHECK(launcher_ui_lock::default_lock_path() == dir + "/" + kLockName);
 
     // Trailing separators are normalized; the lock name is appended once.
     set_env("XDG_RUNTIME_DIR", dir + "/");
-    assert(launcher_ui_lock::default_lock_path() == dir + "/" + kLockName);
+    CHECK(launcher_ui_lock::default_lock_path() == dir + "/" + kLockName);
     set_env("XDG_RUNTIME_DIR", dir + "///");
-    assert(launcher_ui_lock::default_lock_path() == dir + "/" + kLockName);
+    CHECK(launcher_ui_lock::default_lock_path() == dir + "/" + kLockName);
 }
 
 void test_invalid_xdg_falls_back_to_runtime_dir(const std::string &dir)
@@ -199,34 +201,34 @@ void test_invalid_xdg_falls_back_to_runtime_dir(const std::string &dir)
     const std::string not_a_dir = dir + "/plain-file";
     {
         std::ofstream file(not_a_dir);
-        assert(file.good());
+        CHECK(file.good());
     }
 
     // Relative, nonexistent, regular-file and empty XDG values are rejected.
     set_env("XDG_RUNTIME_DIR", "relative/runtime");
-    assert(launcher_ui_lock::default_lock_path() == expected);
+    CHECK(launcher_ui_lock::default_lock_path() == expected);
     set_env("XDG_RUNTIME_DIR", dir + "/missing");
-    assert(launcher_ui_lock::default_lock_path() == expected);
+    CHECK(launcher_ui_lock::default_lock_path() == expected);
     set_env("XDG_RUNTIME_DIR", not_a_dir);
-    assert(launcher_ui_lock::default_lock_path() == expected);
+    CHECK(launcher_ui_lock::default_lock_path() == expected);
     set_env("XDG_RUNTIME_DIR", "");
-    assert(launcher_ui_lock::default_lock_path() == expected);
+    CHECK(launcher_ui_lock::default_lock_path() == expected);
 
-    assert(unsetenv("XDG_RUNTIME_DIR") == 0);
-    assert(launcher_ui_lock::default_lock_path() == expected);
+    CHECK(unsetenv("XDG_RUNTIME_DIR") == 0);
+    CHECK(launcher_ui_lock::default_lock_path() == expected);
 
     // An existing but non-writable runtime directory is rejected too.
     if (::geteuid() != 0) {
         const std::string read_only_dir = dir + "/readonly";
-        assert(mkdir(read_only_dir.c_str(), 0700) == 0);
-        assert(chmod(read_only_dir.c_str(), 0555) == 0);
+        CHECK(mkdir(read_only_dir.c_str(), 0700) == 0);
+        CHECK(chmod(read_only_dir.c_str(), 0555) == 0);
         set_env("XDG_RUNTIME_DIR", read_only_dir);
-        assert(launcher_ui_lock::default_lock_path() == expected);
-        assert(chmod(read_only_dir.c_str(), 0700) == 0);
-        assert(rmdir(read_only_dir.c_str()) == 0);
+        CHECK(launcher_ui_lock::default_lock_path() == expected);
+        CHECK(chmod(read_only_dir.c_str(), 0700) == 0);
+        CHECK(rmdir(read_only_dir.c_str()) == 0);
     }
 
-    assert(unlink(not_a_dir.c_str()) == 0);
+    CHECK(unlink(not_a_dir.c_str()) == 0);
 }
 
 void test_default_lock_path_is_not_cached(const std::string &first, const std::string &second)
@@ -238,9 +240,9 @@ void test_default_lock_path_is_not_cached(const std::string &first, const std::s
     set_env("XDG_RUNTIME_DIR", second);
     const std::string second_path = launcher_ui_lock::default_lock_path();
 
-    assert(first_path == first + "/" + kLockName);
-    assert(second_path == second + "/" + kLockName);
-    assert(first_path != second_path);
+    CHECK(first_path == first + "/" + kLockName);
+    CHECK(second_path == second + "/" + kLockName);
+    CHECK(first_path != second_path);
 }
 
 void test_legacy_fallback_warning(const std::string &dir)
@@ -258,23 +260,27 @@ void test_legacy_fallback_warning(const std::string &dir)
         return;
     }
     EnvGuard guard("XDG_RUNTIME_DIR");
-    assert(unsetenv("XDG_RUNTIME_DIR") == 0);
+    CHECK(unsetenv("XDG_RUNTIME_DIR") == 0);
 #endif
     const std::string legacy = std::string("/tmp/") + kLockName;
+    std::string first_path;
+    std::string second_path;
     std::string text;
     {
         CapturedLog capture;
         // The fallback warning is one-time per process, even across calls.
-        assert(launcher_ui_lock::default_lock_path() == legacy);
-        assert(launcher_ui_lock::default_lock_path() == legacy);
+        first_path = launcher_ui_lock::default_lock_path();
+        second_path = launcher_ui_lock::default_lock_path();
         text = capture.finish();
     }
 #if defined(__linux__)
     g_block_access = false;
 #endif
-    assert(count_occurrences(text, "[UI_LOCK]") == 1);
-    assert(text.find("runtime dir unavailable") != std::string::npos);
-    assert(text.find(legacy) != std::string::npos);
+    CHECK(first_path == legacy);
+    CHECK(second_path == legacy);
+    CHECK(count_occurrences(text, "[UI_LOCK]") == 1);
+    CHECK(text.find("runtime dir unavailable") != std::string::npos);
+    CHECK(text.find(legacy) != std::string::npos);
 }
 
 void test_screen_token_unavailable_recovery(const std::string &dir)
@@ -282,48 +288,76 @@ void test_screen_token_unavailable_recovery(const std::string &dir)
     const std::string subdir = dir + "/late";
     const std::string path = subdir + "/screen.lock";
     ScreenToken token(path);
+    Acquire first_result = Acquire::unavailable;
+    bool first_owns = true;
+    bool first_unavailable = false;
+    Acquire second_result = Acquire::unavailable;
+    bool second_unavailable = false;
+    bool created_subdir = false;
+    Acquire recovered_result = Acquire::unavailable;
+    bool recovered_owns = false;
+    bool recovered_unavailable = true;
+    bool removed_file = false;
+    bool removed_subdir = false;
+    Acquire later_result = Acquire::acquired;
+    bool later_owns = true;
+    bool later_unavailable = false;
     std::string text;
     {
         CapturedLog capture;
-        assert(token.try_acquire() == Acquire::unavailable);
-        assert(!token.owns());
-        assert(token.unavailable());
+        first_result = token.try_acquire();
+        first_owns = token.owns();
+        first_unavailable = token.unavailable();
         // The warning is logged only once while the token stays unavailable.
-        assert(token.try_acquire() == Acquire::unavailable);
-        assert(token.unavailable());
+        second_result = token.try_acquire();
+        second_unavailable = token.unavailable();
 
         // The runtime directory appears (for example $XDG_RUNTIME_DIR is
         // created or the lock file is restored): recovery is logged once and
         // the warning state is reset.
-        assert(mkdir(subdir.c_str(), 0700) == 0);
-        assert(token.try_acquire() == Acquire::acquired);
-        assert(token.owns());
-        assert(!token.unavailable());
+        created_subdir = mkdir(subdir.c_str(), 0700) == 0;
+        recovered_result = token.try_acquire();
+        recovered_owns = token.owns();
+        recovered_unavailable = token.unavailable();
         token.release();
 
         // A later failure warns again because the recovery reset the state.
-        assert(unlink(path.c_str()) == 0);
-        assert(rmdir(subdir.c_str()) == 0);
-        assert(token.try_acquire() == Acquire::unavailable);
-        assert(!token.owns());
-        assert(token.unavailable());
+        removed_file = unlink(path.c_str()) == 0;
+        removed_subdir = rmdir(subdir.c_str()) == 0;
+        later_result = token.try_acquire();
+        later_owns = token.owns();
+        later_unavailable = token.unavailable();
         text = capture.finish();
     }
 
-    assert(count_occurrences(text, "[UI_LOCK] cannot take") == 2);
-    assert(count_occurrences(text, "[UI_LOCK] page UI lock available again (") == 1);
-    assert(text.find("[UI_LOCK] page UI lock available again (" + path + ")") != std::string::npos);
+    CHECK(first_result == Acquire::unavailable);
+    CHECK(!first_owns);
+    CHECK(first_unavailable);
+    CHECK(second_result == Acquire::unavailable);
+    CHECK(second_unavailable);
+    CHECK(created_subdir);
+    CHECK(recovered_result == Acquire::acquired);
+    CHECK(recovered_owns);
+    CHECK(!recovered_unavailable);
+    CHECK(removed_file);
+    CHECK(removed_subdir);
+    CHECK(later_result == Acquire::unavailable);
+    CHECK(!later_owns);
+    CHECK(later_unavailable);
+    CHECK(count_occurrences(text, "[UI_LOCK] cannot take") == 2);
+    CHECK(count_occurrences(text, "[UI_LOCK] page UI lock available again (") == 1);
+    CHECK(text.find("[UI_LOCK] page UI lock available again (" + path + ")") != std::string::npos);
 }
 
 void test_screen_token_rejects_fifo(const std::string &dir)
 {
     const std::string path = dir + "/fifo.lock";
-    assert(mkfifo(path.c_str(), 0444) == 0);
+    CHECK(mkfifo(path.c_str(), 0444) == 0);
     ScreenToken token(path);
-    assert(token.try_acquire() == Acquire::unavailable);
-    assert(!token.owns());
-    assert(token.unavailable());
-    assert(unlink(path.c_str()) == 0);
+    CHECK(token.try_acquire() == Acquire::unavailable);
+    CHECK(!token.owns());
+    CHECK(token.unavailable());
+    CHECK(unlink(path.c_str()) == 0);
 }
 
 void test_instance_resolves_once(const std::string &dir)
@@ -331,13 +365,13 @@ void test_instance_resolves_once(const std::string &dir)
     EnvGuard guard("XDG_RUNTIME_DIR");
     set_env("XDG_RUNTIME_DIR", dir);
     auto &lock = launcher_ui_lock::instance();
-    assert(lock.path() == dir + "/" + kLockName);
+    CHECK(lock.path() == dir + "/" + kLockName);
     lock.shutdown();
 }
 
 } // namespace
 
-int main()
+TEST_CASE("page UI lock path resolution and diagnostics (C6/C9)")
 {
     const std::string dir = make_temp_dir();
     const std::string second_dir = make_temp_dir();
@@ -355,6 +389,4 @@ int main()
 
     remove_temp_dir(dir);
     remove_temp_dir(second_dir);
-    std::puts("test_launcher_ui_lock_path: ok");
-    return 0;
 }

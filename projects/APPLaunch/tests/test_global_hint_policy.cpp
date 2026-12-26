@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/global_hint_policy.hpp"
 
 #include "input_keys.h"
 
-#include <cassert>
 #include <string>
 
 #ifndef KEY_RIGHTSHIFT
@@ -36,68 +38,86 @@
 #define KEY_PRINT 210
 #endif
 
-int main()
+TEST_CASE("global hint policy: volume, brightness and mute keys")
 {
     const GlobalHintPolicy policy;
 
-    assert(policy.action_for({KEY_BRIGHTNESSDOWN, nullptr, true}) ==
-           GlobalHintAction::BRIGHTNESS_DOWN);
-    assert(policy.action_for({KEY_VOLUMEUP, nullptr, false, true}) ==
-           GlobalHintAction::VOLUME_UP);
-    assert(policy.action_for({KEY_MUTE, nullptr, false, true}) == GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_MUTE, nullptr, true}) == GlobalHintAction::TOGGLE_MUTE);
+    CHECK(policy.action_for({KEY_BRIGHTNESSDOWN, nullptr, true}) ==
+          GlobalHintAction::BRIGHTNESS_DOWN);
+    CHECK(policy.action_for({KEY_VOLUMEUP, nullptr, false, true}) ==
+          GlobalHintAction::VOLUME_UP);
+    CHECK(policy.action_for({KEY_MUTE, nullptr, false, true}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_MUTE, nullptr, true}) == GlobalHintAction::TOGGLE_MUTE);
+}
 
-    assert(policy.action_for({KEY_S, nullptr, true, false, true, true}) ==
-           GlobalHintAction::TAKE_SCREENSHOT);
-    assert(policy.action_for({KEY_S, nullptr, true, false, true, false}) ==
-           GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_S, nullptr, false, true, true, true}) ==
-           GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_SYSRQ, "Print", true}) ==
-           GlobalHintAction::TAKE_SCREENSHOT);
-    assert(policy.action_for({KEY_PRINT, "Print", true}) ==
-           GlobalHintAction::TAKE_SCREENSHOT);
-    assert(policy.action_for({KEY_SYSRQ, "Print", false}) == GlobalHintAction::NONE);
+TEST_CASE("global hint policy: screenshot shortcuts")
+{
+    const GlobalHintPolicy policy;
 
-    assert(policy.action_for({KEY_F10, nullptr, true, false, false, false, true, true}) ==
-           GlobalHintAction::RESET_LCD);
-    assert(policy.action_for({KEY_F10, nullptr, true, false, false, false, true, false}) ==
-           GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_F10, nullptr, true}) == GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_F10, nullptr, false, true, false, false, true}) ==
-           GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_F10, nullptr, false, false, false, false, true}) ==
-           GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_F10, nullptr, true, false, true, false, true}) ==
-           GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_F10, nullptr, true, false, false, true, true}) ==
-           GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_S, nullptr, true, false, true, true}) ==
+          GlobalHintAction::TAKE_SCREENSHOT);
+    CHECK(policy.action_for({KEY_S, nullptr, true, false, true, false}) ==
+          GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_S, nullptr, false, true, true, true}) ==
+          GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_SYSRQ, "Print", true}) ==
+          GlobalHintAction::TAKE_SCREENSHOT);
+    CHECK(policy.action_for({KEY_PRINT, "Print", true}) ==
+          GlobalHintAction::TAKE_SCREENSHOT);
+    CHECK(policy.action_for({KEY_SYSRQ, "Print", false}) == GlobalHintAction::NONE);
+}
 
-    assert(policy.action_for({KEY_LEFTSHIFT, nullptr, true}) == GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_RIGHTSHIFT, nullptr, true}) == GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_COMPOSE, nullptr, true}) ==
-           GlobalHintAction::SHOW_LOCK_HINT);
-    assert(policy.action_for({999, "Multi_key", true}) == GlobalHintAction::SHOW_LOCK_HINT);
-    assert(policy.action_for({999, "SYM", true}) == GlobalHintAction::SHOW_LOCK_HINT);
-    assert(policy.action_for({999, "sym", true}) == GlobalHintAction::NONE);
-    assert(policy.action_for({999, "SYM", false}) == GlobalHintAction::NONE);
-    assert(policy.action_for({KEY_FN, "SYM", true}) == GlobalHintAction::NONE);
-    assert(policy.action_for({999, nullptr, true}) == GlobalHintAction::NONE);
+TEST_CASE("global hint policy: LCD reset shortcut")
+{
+    const GlobalHintPolicy policy;
 
-    assert(GlobalHintScreenshotPolicy::should_save(0));
-    assert(!GlobalHintScreenshotPolicy::should_save(-1));
-    assert(std::string(GlobalHintScreenshotPolicy::result_message(0, 0)) ==
-           "Saved to ~/Pictures/Screenshots");
-    assert(std::string(GlobalHintScreenshotPolicy::result_message(-1, 0)) ==
-           "Screenshot failed");
-    assert(std::string(GlobalHintScreenshotPolicy::result_message(0, -1)) ==
-           "Screenshot failed");
-    assert(GlobalHintScreenshotPolicy::saved_file_message(
-               "/home/test/Pictures/Screenshots/scr_20260727_151000.bmp", "/home/test") ==
-           "Saved: scr_20260727_151000.bmp\n~/Pictures/Screenshots");
-    assert(GlobalHintScreenshotPolicy::saved_file_message(
-               "/home/test2/Pictures/Screenshots/capture.bmp", "/home/test") ==
-           "Saved: capture.bmp\n/home/test2/Pictures/Screenshots");
-    assert(GlobalHintScreenshotPolicy::saved_file_message("capture.bmp", "/home/test") ==
-           "Screenshot saved\ncapture.bmp");
+    CHECK(policy.action_for({KEY_F10, nullptr, true, false, false, false, true, true}) ==
+          GlobalHintAction::RESET_LCD);
+    CHECK(policy.action_for({KEY_F10, nullptr, true, false, false, false, true, false}) ==
+          GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_F10, nullptr, true}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_F10, nullptr, false, true, false, false, true}) ==
+          GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_F10, nullptr, false, false, false, false, true}) ==
+          GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_F10, nullptr, true, false, true, false, true}) ==
+          GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_F10, nullptr, true, false, false, true, true}) ==
+          GlobalHintAction::NONE);
+}
+
+TEST_CASE("global hint policy: lock hint keys")
+{
+    const GlobalHintPolicy policy;
+
+    CHECK(policy.action_for({KEY_LEFTSHIFT, nullptr, true}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_RIGHTSHIFT, nullptr, true}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_COMPOSE, nullptr, true}) ==
+          GlobalHintAction::SHOW_LOCK_HINT);
+    CHECK(policy.action_for({999, "Multi_key", true}) == GlobalHintAction::SHOW_LOCK_HINT);
+    CHECK(policy.action_for({999, "SYM", true}) == GlobalHintAction::SHOW_LOCK_HINT);
+    CHECK(policy.action_for({999, "sym", true}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({999, "SYM", false}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({KEY_FN, "SYM", true}) == GlobalHintAction::NONE);
+    CHECK(policy.action_for({999, nullptr, true}) == GlobalHintAction::NONE);
+}
+
+TEST_CASE("global hint screenshot policy: save and messages")
+{
+    CHECK(GlobalHintScreenshotPolicy::should_save(0));
+    CHECK(!GlobalHintScreenshotPolicy::should_save(-1));
+    CHECK(std::string(GlobalHintScreenshotPolicy::result_message(0, 0)) ==
+          "Saved to ~/Pictures/Screenshots");
+    CHECK(std::string(GlobalHintScreenshotPolicy::result_message(-1, 0)) ==
+          "Screenshot failed");
+    CHECK(std::string(GlobalHintScreenshotPolicy::result_message(0, -1)) ==
+          "Screenshot failed");
+    CHECK(GlobalHintScreenshotPolicy::saved_file_message(
+              "/home/test/Pictures/Screenshots/scr_20260727_151000.bmp", "/home/test") ==
+          "Saved: scr_20260727_151000.bmp\n~/Pictures/Screenshots");
+    CHECK(GlobalHintScreenshotPolicy::saved_file_message(
+              "/home/test2/Pictures/Screenshots/capture.bmp", "/home/test") ==
+          "Saved: capture.bmp\n/home/test2/Pictures/Screenshots");
+    CHECK(GlobalHintScreenshotPolicy::saved_file_message("capture.bmp", "/home/test") ==
+          "Screenshot saved\ncapture.bmp");
 }

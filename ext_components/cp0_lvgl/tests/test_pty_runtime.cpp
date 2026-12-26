@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "hal_lvgl_bsp.h"
 
-#include <cassert>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -40,60 +42,67 @@ Reply call(std::list<std::string> arguments)
 
 } // namespace
 
-int main()
+TEST_CASE("pty runtime lifecycle")
 {
     init_pty();
     init_pty();
 
     Reply invalid = call({});
-    assert(invalid.callbacks == 1 && invalid.code == -1);
+    CHECK(invalid.callbacks == 1);
+    CHECK(invalid.code == -1);
 
     Reply opened = call({"Open", "/bin/sh", "80", "24", "/bin/sh", "-c",
                          "printf ready; sleep 0.05; exit 7"});
-    assert(opened.callbacks == 1 && opened.code == 0 && !opened.data.empty());
+    REQUIRE(opened.callbacks == 1);
+    REQUIRE(opened.code == 0);
+    REQUIRE(!opened.data.empty());
     const std::string handle = opened.data;
 
     Reply resized = call({"Resize", handle, "100", "30"});
-    assert(resized.code == 0);
+    CHECK(resized.code == 0);
 
     std::string output;
     for (int attempt = 0; attempt < 200 && output.find("ready") == std::string::npos; ++attempt) {
         Reply read = call({"Read", handle, "128"});
-        assert(read.code >= 0);
+        CHECK(read.code >= 0);
         output += read.data;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    assert(output.find("ready") != std::string::npos);
+    CHECK(output.find("ready") != std::string::npos);
 
     Reply child;
     for (int attempt = 0; attempt < 200; ++attempt) {
         child = call({"CheckChild", handle});
         if (child.code == 1) break;
-        assert(child.code == 0);
+        CHECK(child.code == 0);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    assert(child.code == 1 && child.data == "7");
+    CHECK(child.code == 1);
+    CHECK(child.data == "7");
     Reply repeated_check = call({"CheckChild", handle});
-    assert(repeated_check.code == 1 && repeated_check.data == "7");
+    CHECK(repeated_check.code == 1);
+    CHECK(repeated_check.data == "7");
 
-    assert(call({"Close", handle}).code == 0);
-    assert(call({"Close", handle}).code == -1);
-    assert(call({"Read", "999999999", "16"}).code == -1);
+    CHECK(call({"Close", handle}).code == 0);
+    CHECK(call({"Close", handle}).code == -1);
+    CHECK(call({"Read", "999999999", "16"}).code == -1);
 
     Reply active = call({"Open", "/bin/sh", "80", "24", "/bin/sh", "-c", "sleep 30"});
-    assert(active.code == 0 && !active.data.empty());
+    REQUIRE(active.code == 0);
+    REQUIRE(!active.data.empty());
     const std::string stale_handle = active.data;
     deinit_pty();
     deinit_pty();
-    assert(call({"Read", stale_handle, "16"}).callbacks == 0);
+    CHECK(call({"Read", stale_handle, "16"}).callbacks == 0);
 
     init_pty();
     Reply stale = call({"Read", stale_handle, "16"});
-    assert(stale.callbacks == 1 && stale.code == -1);
+    CHECK(stale.callbacks == 1);
+    CHECK(stale.code == -1);
     Reply reopened = call({"Open", "/bin/sh", "80", "24", "/bin/sh", "-c", "exit 0"});
-    assert(reopened.callbacks == 1 && reopened.code == 0);
-    assert(call({"Close", reopened.data}).code == 0);
+    REQUIRE(reopened.callbacks == 1);
+    REQUIRE(reopened.code == 0);
+    CHECK(call({"Close", reopened.data}).code == 0);
     deinit_pty();
-    assert(call({}).callbacks == 0);
-    return 0;
+    CHECK(call({}).callbacks == 0);
 }

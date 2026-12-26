@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/app_registry_callback.hpp"
 #include "../main/ui/model/app_directory_watcher_contract.hpp"
 #include "../main/ui/model/app_registry_descriptor_contract.hpp"
 #include "../main/ui/app_registry.h"
 
 #include <atomic>
-#include <cassert>
 #include <chrono>
 #include <limits>
 #include <string>
@@ -64,7 +66,7 @@ void replace_self(void *user_data)
 
 } // namespace
 
-int main()
+TEST_CASE("app_registry_descriptor_ids_unique")
 {
     const AppDescriptor unique_descriptors[] = {
         {"One", "one.png", "app_One", true, false},
@@ -74,48 +76,62 @@ int main()
         {"One", "one.png", "app_Duplicate", true, false},
         {"Two", "two.png", "app_Duplicate", true, false},
     };
-    assert(app_registry_descriptor_ids_unique(unique_descriptors, 2));
-    assert(!app_registry_descriptor_ids_unique(duplicate_descriptors, 2));
-    assert(!app_registry_descriptor_ids_unique<AppDescriptor>(nullptr, 1));
+    CHECK(app_registry_descriptor_ids_unique(unique_descriptors, 2));
+    CHECK(!app_registry_descriptor_ids_unique(duplicate_descriptors, 2));
+    CHECK(!app_registry_descriptor_ids_unique<AppDescriptor>(nullptr, 1));
+}
 
+TEST_CASE("parse_app_watcher_handle")
+{
     uintptr_t handle = 0;
-    assert(parse_app_watcher_handle("0x1234", handle) && handle == 0x1234);
-    assert(parse_app_watcher_handle("0Xffff", handle) && handle == 0xffff);
-    assert(parse_app_watcher_handle("1", handle) && handle == 1);
-    assert(!parse_app_watcher_handle("", handle));
-    assert(!parse_app_watcher_handle("0", handle));
+    CHECK((parse_app_watcher_handle("0x1234", handle) && handle == 0x1234));
+    CHECK((parse_app_watcher_handle("0Xffff", handle) && handle == 0xffff));
+    CHECK((parse_app_watcher_handle("1", handle) && handle == 1));
+    CHECK(!parse_app_watcher_handle("", handle));
+    CHECK(!parse_app_watcher_handle("0", handle));
     handle = 77;
-    assert(!parse_app_watcher_handle("0x", handle) && handle == 77);
-    assert(!parse_app_watcher_handle("0x0", handle) && handle == 77);
-    assert(!parse_app_watcher_handle("+1", handle) && handle == 77);
-    assert(!parse_app_watcher_handle(" 1", handle) && handle == 77);
-    assert(!parse_app_watcher_handle("12garbage", handle));
-    assert(handle == 77);
-    assert(!parse_app_watcher_handle("184467440737095516160", handle));
-    assert(handle == 77);
+    CHECK((!parse_app_watcher_handle("0x", handle) && handle == 77));
+    CHECK((!parse_app_watcher_handle("0x0", handle) && handle == 77));
+    CHECK((!parse_app_watcher_handle("+1", handle) && handle == 77));
+    CHECK((!parse_app_watcher_handle(" 1", handle) && handle == 77));
+    CHECK(!parse_app_watcher_handle("12garbage", handle));
+    CHECK(handle == 77);
+    CHECK(!parse_app_watcher_handle("184467440737095516160", handle));
+    CHECK(handle == 77);
+}
+
+TEST_CASE("parse_app_watcher_change_count")
+{
     int changes = -1;
-    assert(parse_app_watcher_change_count("0", changes) && changes == 0);
-    assert(parse_app_watcher_change_count("17", changes) && changes == 17);
-    assert(parse_app_watcher_change_count(
+    CHECK((parse_app_watcher_change_count("0", changes) && changes == 0));
+    CHECK((parse_app_watcher_change_count("17", changes) && changes == 17));
+    CHECK(parse_app_watcher_change_count(
         std::to_string(std::numeric_limits<int>::max()), changes));
-    assert(changes == std::numeric_limits<int>::max());
+    CHECK(changes == std::numeric_limits<int>::max());
     changes = 23;
-    assert(!parse_app_watcher_change_count("-1", changes));
-    assert(changes == 23);
-    assert(!parse_app_watcher_change_count("+1", changes));
-    assert(changes == 23);
-    assert(!parse_app_watcher_change_count("1 ", changes));
-    assert(changes == 23);
-    assert(!parse_app_watcher_change_count("2147483648", changes));
-    assert(changes == 23);
-    assert(!parse_app_watcher_change_count("changed", changes));
-    assert(changes == 23);
+    CHECK(!parse_app_watcher_change_count("-1", changes));
+    CHECK(changes == 23);
+    CHECK(!parse_app_watcher_change_count("+1", changes));
+    CHECK(changes == 23);
+    CHECK(!parse_app_watcher_change_count("1 ", changes));
+    CHECK(changes == 23);
+    CHECK(!parse_app_watcher_change_count("2147483648", changes));
+    CHECK(changes == 23);
+    CHECK(!parse_app_watcher_change_count("changed", changes));
+    CHECK(changes == 23);
+}
+
+TEST_CASE("app_watcher_timer_is_current")
+{
     int timer = 0;
     int stale_timer = 0;
-    assert(app_watcher_timer_is_current(&timer, &timer));
-    assert(!app_watcher_timer_is_current(&stale_timer, &timer));
-    assert(!app_watcher_timer_is_current(nullptr, &timer));
+    CHECK(app_watcher_timer_is_current(&timer, &timer));
+    CHECK(!app_watcher_timer_is_current(&stale_timer, &timer));
+    CHECK(!app_watcher_timer_is_current(nullptr, &timer));
+}
 
+TEST_CASE("AppDirectoryChangeCallbackSlot self-unregister and thread safety")
+{
     AppDirectoryChangeCallbackSlot directory_callback;
     int directory_calls = 0;
     directory_callback.set([&]() {
@@ -124,7 +140,7 @@ int main()
     });
     directory_callback.notify();
     directory_callback.notify();
-    assert(directory_calls == 1);
+    CHECK(directory_calls == 1);
 
     std::atomic<bool> directory_entered{false};
     std::atomic<bool> directory_release{false};
@@ -140,12 +156,15 @@ int main()
         directory_cleared = true;
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    assert(!directory_cleared);
+    CHECK(!directory_cleared);
     directory_release = true;
     directory_notifier.join();
     directory_clearer.join();
-    assert(directory_cleared);
+    CHECK(directory_cleared);
+}
 
+TEST_CASE("AppRegistryCallbackSlot notify lifecycle")
+{
     AppRegistryCallbackSlot slot;
     BlockingCallback state{&slot};
     slot.set(block, &state);
@@ -159,15 +178,15 @@ int main()
         unregistered = true;
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    assert(!unregistered);
+    CHECK(!unregistered);
 
     state.release = true;
     notifier.join();
     unregister_thread.join();
-    assert(unregistered);
-    assert(state.calls == 1);
+    CHECK(unregistered);
+    CHECK(state.calls == 1);
     slot.notify();
-    assert(state.calls == 1);
+    CHECK(state.calls == 1);
 
     slot.set(unregister_self, &slot);
     slot.notify();
@@ -176,18 +195,18 @@ int main()
     ReplacementState replacement{&slot};
     slot.set(replace_self, &replacement);
     slot.notify();
-    assert(replacement.old_calls == 1 && replacement.new_calls == 0);
+    CHECK((replacement.old_calls == 1 && replacement.new_calls == 0));
     slot.notify();
-    assert(replacement.old_calls == 1 && replacement.new_calls == 1);
+    CHECK((replacement.old_calls == 1 && replacement.new_calls == 1));
 
     int old_owner = 0;
     int new_owner = 0;
     slot.set(count_int, &old_owner);
     slot.set(count_int, &new_owner);
-    assert(!slot.clear_if_matches(count_int, &old_owner));
+    CHECK(!slot.clear_if_matches(count_int, &old_owner));
     slot.notify();
-    assert(new_owner == 1);
-    assert(slot.clear_if_matches(count_int, &new_owner));
+    CHECK(new_owner == 1);
+    CHECK(slot.clear_if_matches(count_int, &new_owner));
     slot.notify();
-    assert(new_owner == 1);
+    CHECK(new_owner == 1);
 }

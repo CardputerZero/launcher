@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_rpc_runtime_contract.hpp"
 
-#include <cassert>
 #include <stdexcept>
 #include <vector>
 
@@ -16,22 +18,22 @@ struct ThrowingFuture {
 };
 }
 
-int main()
+TEST_CASE("rpc runtime contract")
 {
     cp0::rpc::RuntimeState state;
-    assert(state.can_start());
+    CHECK(state.can_start());
     state.mark_started();
-    assert(state.running());
+    CHECK(state.running());
     state.mark_stopping();
-    assert(state.stopping());
-    assert(!state.can_start());
+    CHECK(state.stopping());
+    CHECK(!state.can_start());
     state.mark_stopped();
 
     ThrowingFuture broken;
-    assert(!cp0::rpc::await_readiness(broken));
-    assert(state.can_start());
+    CHECK(!cp0::rpc::await_readiness(broken));
+    CHECK(state.can_start());
     state.mark_started();
-    assert(state.running());
+    CHECK(state.running());
     state.mark_stopped();
 
     std::vector<int> order;
@@ -40,8 +42,9 @@ int main()
         [&] { order.push_back(2); },
         [&] { order.push_back(3); },
         [&] { order.push_back(4); });
-    assert(successful.context_shutdown && successful.workers_joined());
-    assert((order == std::vector<int>{1, 2, 3, 4}));
+    CHECK(successful.context_shutdown);
+    CHECK(successful.workers_joined());
+    CHECK((order == std::vector<int>{1, 2, 3, 4}));
 
     order.clear();
     const auto failed = cp0::rpc::shutdown_runtime(
@@ -49,7 +52,7 @@ int main()
         [&] { order.push_back(2); throw std::runtime_error("context"); },
         [&] { order.push_back(3); throw std::runtime_error("subscriber"); },
         [&] { order.push_back(4); throw std::runtime_error("broker"); });
-    assert(!failed.context_shutdown);
-    assert(!failed.workers_joined());
-    assert((order == std::vector<int>{1, 2, 3, 4}));
+    CHECK(!failed.context_shutdown);
+    CHECK(!failed.workers_joined());
+    CHECK((order == std::vector<int>{1, 2, 3, 4}));
 }

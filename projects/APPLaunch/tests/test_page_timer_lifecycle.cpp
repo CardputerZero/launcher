@@ -4,81 +4,83 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/page_timer_lifecycle.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <stdexcept>
 #include <thread>
 #include <vector>
 
-int main()
+TEST_CASE("PageTimerLifecycle handles start, stop, deletion and concurrency")
 {
     using Lifecycle = PageTimerLifecycle<int *>;
     int timer = 1;
     int deleted = 0;
     int creates = 0;
     Lifecycle lifecycle;
-    assert(!lifecycle.start([] { return static_cast<int *>(nullptr); },
-                            [&](int *) { ++deleted; }));
-    assert(!lifecycle.active());
-    assert(lifecycle.start([&] { ++creates; return &timer; },
+    CHECK(!lifecycle.start([] { return static_cast<int *>(nullptr); },
                            [&](int *) { ++deleted; }));
-    assert(lifecycle.active());
+    CHECK(!lifecycle.active());
+    CHECK(lifecycle.start([&] { ++creates; return &timer; },
+                          [&](int *) { ++deleted; }));
+    CHECK(lifecycle.active());
     lifecycle.stop();
 
     creates = 0;
     deleted = 0;
-    assert(lifecycle.start([&] { ++creates; return &timer; },
-                           [&](int *handle) {
-                               assert(handle == &timer);
-                               assert(!lifecycle.current(handle));
-                               assert(!lifecycle.active());
-                               lifecycle.stop();
-                               ++deleted;
-                           }));
-    assert(lifecycle.start([&] { ++creates; return &timer; }, [&](int *) { ++deleted; }));
-    assert(creates == 1);
-    assert(lifecycle.current(&timer));
+    CHECK(lifecycle.start([&] { ++creates; return &timer; },
+                          [&](int *handle) {
+                              CHECK(handle == &timer);
+                              CHECK(!lifecycle.current(handle));
+                              CHECK(!lifecycle.active());
+                              lifecycle.stop();
+                              ++deleted;
+                          }));
+    CHECK(lifecycle.start([&] { ++creates; return &timer; }, [&](int *) { ++deleted; }));
+    CHECK(creates == 1);
+    CHECK(lifecycle.current(&timer));
     lifecycle.stop();
     lifecycle.stop();
-    assert(deleted == 1);
+    CHECK(deleted == 1);
 
     int destructor_deletes = 0;
     {
         Lifecycle scoped;
-        assert(scoped.start([&] { return &timer; },
-                            [&](int *) { ++destructor_deletes; }));
+        CHECK(scoped.start([&] { return &timer; },
+                           [&](int *) { ++destructor_deletes; }));
     }
-    assert(destructor_deletes == 1);
+    CHECK(destructor_deletes == 1);
 
     int throwing_deletes = 0;
-    assert(lifecycle.start([&] { return &timer; }, [&](int *) {
+    CHECK(lifecycle.start([&] { return &timer; }, [&](int *) {
         ++throwing_deletes;
         throw std::runtime_error("timer delete failed");
     }));
     static_assert(noexcept(lifecycle.stop()));
     lifecycle.stop();
-    assert(throwing_deletes == 1);
-    assert(!lifecycle.active());
-    assert(lifecycle.start([&] { return &timer; }, [](int *) {}));
+    CHECK(throwing_deletes == 1);
+    CHECK(!lifecycle.active());
+    CHECK(lifecycle.start([&] { return &timer; }, [](int *) {}));
     lifecycle.stop();
 
     {
         Lifecycle scoped;
-        assert(scoped.start([&] { return &timer; }, [&](int *) {
+        CHECK(scoped.start([&] { return &timer; }, [&](int *) {
             ++throwing_deletes;
             throw std::runtime_error("destructor delete failed");
         }));
     }
-    assert(throwing_deletes == 2);
+    CHECK(throwing_deletes == 2);
 
     Lifecycle concurrent;
     std::atomic<int> concurrent_creates{0};
     std::vector<std::thread> threads;
     for (int index = 0; index < 16; ++index) {
         threads.emplace_back([&] {
-            assert(concurrent.start([&] {
+            CHECK(concurrent.start([&] {
                 ++concurrent_creates;
                 return &timer;
             }, [](int *) {}));
@@ -86,15 +88,15 @@ int main()
     }
     for (auto &thread : threads)
         thread.join();
-    assert(concurrent_creates.load() == 1);
+    CHECK(concurrent_creates.load() == 1);
 
     Lifecycle poll;
     Lifecycle cursor;
     int poll_timer = 2;
-    assert(poll.start([&] { return &poll_timer; }, [](int *) {}));
-    assert(!cursor.start([] { return static_cast<int *>(nullptr); }, [](int *) {}));
-    assert(poll.active());
-    assert(!cursor.active());
+    CHECK(poll.start([&] { return &poll_timer; }, [](int *) {}));
+    CHECK(!cursor.start([] { return static_cast<int *>(nullptr); }, [](int *) {}));
+    CHECK(poll.active());
+    CHECK(!cursor.active());
     poll.stop();
     cursor.stop();
 }

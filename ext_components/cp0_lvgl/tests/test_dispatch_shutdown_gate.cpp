@@ -4,52 +4,54 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_dispatch_shutdown_gate.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <chrono>
 #include <thread>
 #include <vector>
 
-int main()
+TEST_CASE("dispatch shutdown gate")
 {
     cp0::dispatch::ShutdownGate gate;
     const uint64_t first_generation = gate.generation();
 
     auto failed_enqueue = gate.reserve();
-    assert(failed_enqueue && gate.pending() == 1);
+    REQUIRE((failed_enqueue && gate.pending() == 1));
     failed_enqueue->release();
-    assert(gate.pending() == 0);
+    CHECK(gate.pending() == 0);
 
     auto old_callback = gate.reserve();
-    assert(old_callback);
-    assert(gate.begin_shutdown() == first_generation + 1);
-    assert(!gate.accepting());
-    assert(!gate.reserve());
+    REQUIRE(old_callback);
+    CHECK(gate.begin_shutdown() == first_generation + 1);
+    CHECK(!gate.accepting());
+    CHECK(!gate.reserve());
     {
         auto lease = gate.acquire(std::move(*old_callback));
-        assert(!lease);
-        assert(gate.pending() == 1);
+        CHECK(!lease);
+        CHECK(gate.pending() == 1);
     }
     gate.wait_for_drain();
-    assert(gate.pending() == 0);
+    CHECK(gate.pending() == 0);
 
     gate.resume();
     auto current_callback = gate.reserve();
-    assert(current_callback);
+    REQUIRE(current_callback);
     {
         auto lease = gate.acquire(std::move(*current_callback));
-        assert(lease);
+        CHECK(lease);
     }
-    assert(gate.pending() == 0);
+    CHECK(gate.pending() == 0);
 
     constexpr int kCallbacks = 32;
     std::vector<cp0::dispatch::ShutdownGate::Reservation> reservations;
     reservations.reserve(kCallbacks);
     for (int index = 0; index < kCallbacks; ++index) {
         auto reservation = gate.reserve();
-        assert(reservation);
+        REQUIRE(reservation);
         reservations.push_back(std::move(*reservation));
     }
 
@@ -74,12 +76,12 @@ int main()
     });
     while (gate.accepting()) std::this_thread::yield();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    assert(!drained.load());
-    assert(!gate.reserve());
+    CHECK(!drained.load());
+    CHECK(!gate.reserve());
 
     release_callbacks.store(true);
     for (auto &worker : workers) worker.join();
     shutdown.join();
-    assert(drained.load());
-    assert(gate.pending() == 0);
+    CHECK(drained.load());
+    CHECK(gate.pending() == 0);
 }

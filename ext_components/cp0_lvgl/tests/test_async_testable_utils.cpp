@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_async_testable_utils.hpp"
 
-#include <cassert>
 #include <string>
 
-int main()
+TEST_CASE("async testable utils helpers")
 {
     using namespace cp0_testable;
 
@@ -29,18 +31,18 @@ int main()
 
     std::string tail;
     append_tail(tail, "abc", 3, 5);
-    assert(tail == "abc");
+    CHECK(tail == "abc");
     append_tail(tail, "def", 3, 5);
-    assert(tail == "bcdef");
+    CHECK(tail == "bcdef");
     append_tail(tail, "0123456789", 10, 5);
-    assert(tail == "56789");
+    CHECK(tail == "56789");
     append_tail(tail, "ignored", 7, 0);
-    assert(tail.empty());
+    CHECK(tail.empty());
 
-    assert(pending_output_fits(0, 256, 256));
-    assert(pending_output_fits(255, 1, 256));
-    assert(!pending_output_fits(255, 2, 256));
-    assert(!pending_output_fits(257, 0, 256));
+    CHECK(pending_output_fits(0, 256, 256));
+    CHECK(pending_output_fits(255, 1, 256));
+    CHECK(!pending_output_fits(255, 2, 256));
+    CHECK(!pending_output_fits(257, 0, 256));
     static_assert(prefer_io_error(-5, 0) == -5);
     static_assert(prefer_io_error(0, 7) == 7);
 
@@ -48,19 +50,19 @@ int main()
     terminal_ids.remember(10);
     terminal_ids.remember(11);
     terminal_ids.remember(10);
-    assert(terminal_ids.size() == 2);
-    assert(terminal_ids.contains(10));
-    assert(terminal_ids.contains(11));
+    CHECK(terminal_ids.size() == 2);
+    CHECK(terminal_ids.contains(10));
+    CHECK(terminal_ids.contains(11));
     terminal_ids.remember(12);
     terminal_ids.remember(13);
-    assert(terminal_ids.size() == 3);
-    assert(!terminal_ids.contains(10));
-    assert(terminal_ids.contains(11));
-    assert(terminal_ids.contains(12));
-    assert(terminal_ids.contains(13));
+    CHECK(terminal_ids.size() == 3);
+    CHECK(!terminal_ids.contains(10));
+    CHECK(terminal_ids.contains(11));
+    CHECK(terminal_ids.contains(12));
+    CHECK(terminal_ids.contains(13));
     RecentIdHistory disabled_history(0);
     disabled_history.remember(1);
-    assert(!disabled_history.contains(1));
+    CHECK(!disabled_history.contains(1));
 
     constexpr std::size_t event_limit = 64;
     constexpr std::size_t byte_limit = 64 * 1024;

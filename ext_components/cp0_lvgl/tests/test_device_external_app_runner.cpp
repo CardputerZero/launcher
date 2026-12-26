@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
 #include "../include/cp0_esc_state.h"
 #include "../src/cp0/cp0_external_app_runner.hpp"
 #include "../src/cp0/cp0_process_commands.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <chrono>
 #include <cstdlib>
 #include <fcntl.h>
@@ -51,21 +52,21 @@ extern "C" void ui_external_esc_hint(int visible)
     }
 }
 
-int main()
+TEST_CASE("device external app runner")
 {
     {
         const char *old_device = std::getenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE");
         const std::string saved = old_device ? old_device : "";
-        assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/cp0-missing-keyboard", 1) == 0);
+        REQUIRE(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", "/dev/cp0-missing-keyboard", 1) == 0);
         const int pauses = g_keyboard_pause_count.load();
         const int resumes = g_keyboard_resume_count.load();
-        assert(cp0_external_app_runner::run("exit 17", true) == 17);
-        assert(g_keyboard_pause_count.load() == pauses + 1);
-        assert(g_keyboard_resume_count.load() == resumes + 1);
+        CHECK(cp0_external_app_runner::run("exit 17", true) == 17);
+        CHECK(g_keyboard_pause_count.load() == pauses + 1);
+        CHECK(g_keyboard_resume_count.load() == resumes + 1);
         if (old_device)
-            assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", saved.c_str(), 1) == 0);
+            REQUIRE(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", saved.c_str(), 1) == 0);
         else
-            assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+            REQUIRE(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
     }
 
     {
@@ -77,101 +78,105 @@ int main()
         g_hint_ns.store(0);
         g_hint_count.store(0);
         int lv_keys[2];
-        assert(pipe2(lv_keys, O_CLOEXEC) == 0);
+        REQUIRE(pipe2(lv_keys, O_CLOEXEC) == 0);
         const std::string lv_path = "/proc/self/fd/" + std::to_string(lv_keys[0]);
-        assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
-        assert(setenv("LV_LINUX_KEYBOARD_DEVICE", lv_path.c_str(), 1) == 0);
-        assert(cp0_external_app_runner::run("exit 19", true) == 19);
+        REQUIRE(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+        REQUIRE(setenv("LV_LINUX_KEYBOARD_DEVICE", lv_path.c_str(), 1) == 0);
+        CHECK(cp0_external_app_runner::run("exit 19", true) == 19);
         int marker_lv[2];
-        assert(pipe(marker_lv) == 0);
+        REQUIRE(pipe(marker_lv) == 0);
         const std::string short_lv = "printf R > /proc/self/fd/" +
             std::to_string(marker_lv[1]) + "; exec sleep 2";
         std::thread press_lv([&] {
             char byte_lv;
-            assert(read(marker_lv[0], &byte_lv, 1) == 1);
+            CHECK(read(marker_lv[0], &byte_lv, 1) == 1);
             input_event esc{};
             esc.type = EV_KEY;
             esc.code = KEY_ESC;
             esc.value = 1;
-            assert(write(lv_keys[1], &esc, sizeof(esc)) == sizeof(esc));
+            CHECK(write(lv_keys[1], &esc, sizeof(esc)) == sizeof(esc));
         });
-        assert(cp0_external_app_runner::run(short_lv.c_str(), true) == 0);
+        CHECK(cp0_external_app_runner::run(short_lv.c_str(), true) == 0);
         press_lv.join();
-        assert(g_hint_count.load() >= 1);
+        CHECK(g_hint_count.load() >= 1);
         close(marker_lv[0]);
         close(marker_lv[1]);
         close(lv_keys[0]);
         close(lv_keys[1]);
         if (old_app)
-            assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", saved_app.c_str(), 1) == 0);
+            REQUIRE(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", saved_app.c_str(), 1) == 0);
         else
-            assert(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
+            REQUIRE(unsetenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE") == 0);
         if (old_lv)
-            assert(setenv("LV_LINUX_KEYBOARD_DEVICE", saved_lv.c_str(), 1) == 0);
+            REQUIRE(setenv("LV_LINUX_KEYBOARD_DEVICE", saved_lv.c_str(), 1) == 0);
         else
-            assert(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
+            REQUIRE(unsetenv("LV_LINUX_KEYBOARD_DEVICE") == 0);
     }
 
     // No keyboard events: both a direct exit and a later orphan exit must wake the runner.
     alarm(25);
     int keys[2];
-    assert(pipe2(keys, O_CLOEXEC) == 0);
+    REQUIRE(pipe2(keys, O_CLOEXEC) == 0);
     const std::string keyboard = "/proc/self/fd/" + std::to_string(keys[0]);
-    assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard.c_str(), 1) == 0);
-    assert(cp0_external_app_runner::run("exit 17", true) == 17);
+    REQUIRE(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard.c_str(), 1) == 0);
+    CHECK(cp0_external_app_runner::run("exit 17", true) == 17);
 
     int marker[2];
-    assert(pipe(marker) == 0);
+    REQUIRE(pipe(marker) == 0);
     const std::string command = "(sleep 0.2; printf x > /proc/self/fd/" + std::to_string(marker[1]) + ") & exit 7";
-    assert(cp0_external_app_runner::run(command.c_str(), true) == 7);
+    CHECK(cp0_external_app_runner::run(command.c_str(), true) == 7);
     pollfd ready{marker[0], POLLIN, 0};
-    assert(poll(&ready, 1, 0) == 1 && (ready.revents & POLLIN));
+    CHECK(poll(&ready, 1, 0) == 1);
+    CHECK((ready.revents & POLLIN) != 0);
     char byte;
-    assert(read(marker[0], &byte, 1) == 1);
+    REQUIRE(read(marker[0], &byte, 1) == 1);
     std::thread press([&] {
         // The new app signals after setting its TERM disposition.
-        assert(read(marker[0], &byte, 1) == 1);
+        CHECK(read(marker[0], &byte, 1) == 1);
         input_event esc{};
         esc.type = EV_KEY;
         esc.code = KEY_ESC;
         esc.value = 1;
-        assert(write(keys[1], &esc, sizeof(esc)) == sizeof(esc));
+        CHECK(write(keys[1], &esc, sizeof(esc)) == sizeof(esc));
     });
     const auto before = std::chrono::steady_clock::now();
     const std::string ignore_term = "trap '' TERM; printf R > /proc/self/fd/" +
         std::to_string(marker[1]) + "; exec sleep 60";
-    assert(cp0_external_app_runner::run(ignore_term.c_str(), true) == -1);
+    CHECK(cp0_external_app_runner::run(ignore_term.c_str(), true) == -1);
     press.join();
     const auto held = std::chrono::steady_clock::now() - before;
-    assert(held >= std::chrono::seconds(6) && held < std::chrono::seconds(10));
+    CHECK(held >= std::chrono::seconds(6));
+    CHECK(held < std::chrono::seconds(10));
 
     // ESC forwarded only through cp0_esc_state (no keyboard-fd event): the
     // runner must see it within 100 ms and apply the 500 ms hint / 3 s policy.
     cp0_esc_state_reset();
     g_hint_ns.store(0);
     int keys2[2];
-    assert(pipe2(keys2, O_CLOEXEC) == 0);
+    REQUIRE(pipe2(keys2, O_CLOEXEC) == 0);
     const std::string keyboard2 = "/proc/self/fd/" + std::to_string(keys2[0]);
-    assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard2.c_str(), 1) == 0);
+    REQUIRE(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard2.c_str(), 1) == 0);
     int marker2[2];
-    assert(pipe(marker2) == 0);
+    REQUIRE(pipe(marker2) == 0);
     const std::string ignore_term2 = "trap '' TERM; printf R > /proc/self/fd/" +
         std::to_string(marker2[1]) + "; exec sleep 60";
     std::atomic<long long> written_ns{0};
     std::thread forward([&] {
         char byte2;
-        assert(read(marker2[0], &byte2, 1) == 1);
+        CHECK(read(marker2[0], &byte2, 1) == 1);
         written_ns.store(now_ns());
         cp0_esc_state_write(1);
     });
     const auto before2 = std::chrono::steady_clock::now();
-    assert(cp0_external_app_runner::run(ignore_term2.c_str(), true) == -1);
+    CHECK(cp0_external_app_runner::run(ignore_term2.c_str(), true) == -1);
     forward.join();
     const auto held2 = std::chrono::steady_clock::now() - before2;
     const long long hint_ns = g_hint_ns.load();
     const long long wrote_ns = written_ns.load();
-    assert(hint_ns > wrote_ns && hint_ns - wrote_ns < 1500000000LL);
-    assert(held2 >= std::chrono::seconds(5) && held2 < std::chrono::seconds(8));
+    CHECK(hint_ns > wrote_ns);
+    CHECK(hint_ns - wrote_ns < 1500000000LL);
+    CHECK(held2 >= std::chrono::seconds(5));
+    CHECK(held2 < std::chrono::seconds(8));
     close(marker2[0]);
     close(marker2[1]);
     close(keys2[0]);
@@ -184,22 +189,22 @@ int main()
     g_hide_ns.store(0);
     g_hint_count.store(0);
     int keys3[2];
-    assert(pipe2(keys3, O_CLOEXEC) == 0);
+    REQUIRE(pipe2(keys3, O_CLOEXEC) == 0);
     const std::string keyboard3 = "/proc/self/fd/" + std::to_string(keys3[0]);
-    assert(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard3.c_str(), 1) == 0);
+    REQUIRE(setenv("APPLAUNCH_LINUX_KEYBOARD_DEVICE", keyboard3.c_str(), 1) == 0);
     int marker3[2];
-    assert(pipe(marker3) == 0);
+    REQUIRE(pipe(marker3) == 0);
     const std::string short_app = "printf R > /proc/self/fd/" + std::to_string(marker3[1]) +
         "; exec sleep 2";
     std::atomic<long long> release_ns{0};
     std::atomic<long long> first_hide_ns{0};
     std::thread sequence([&] {
         char byte3;
-        assert(read(marker3[0], &byte3, 1) == 1);
+        CHECK(read(marker3[0], &byte3, 1) == 1);
         cp0_esc_state_write(1);
         for (int i = 0; i < 200 && g_hint_count.load() < 1; ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        assert(g_hint_count.load() >= 1);
+        CHECK(g_hint_count.load() >= 1);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         release_ns.store(now_ns());
         cp0_esc_state_write(0);
@@ -215,12 +220,13 @@ int main()
         for (int i = 0; i < 100 && g_hint_count.load() < 2; ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
     });
-    assert(cp0_external_app_runner::run(short_app.c_str(), true) == 0);
+    CHECK(cp0_external_app_runner::run(short_app.c_str(), true) == 0);
     sequence.join();
     const long long hidden = first_hide_ns.load();
     const long long released = release_ns.load();
-    assert(hidden >= released && hidden - released < 600000000LL);
-    assert(g_hint_count.load() >= 2);
+    CHECK(hidden >= released);
+    CHECK(hidden - released < 600000000LL);
+    CHECK(g_hint_count.load() >= 2);
     close(marker3[0]);
     close(marker3[1]);
     close(keys3[0]);

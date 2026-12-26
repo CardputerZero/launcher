@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_quickstart_backend.h"
 #include "zclaw_quickstart_service.h"
 
-#include <cassert>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,7 +44,7 @@ public:
 
 }  // namespace
 
-int main()
+TEST_CASE("QuickstartService prepare and pair flow")
 {
     FakeQuickstartBackend backend;
     backend.prepared.ok = true;
@@ -57,21 +59,21 @@ int main()
         {}, {}, [&progress](const zclaw::SetupProgress &update) {
             progress.push_back(update.percent);
         });
-    assert(result.ok);
-    assert(result.config.setup_complete);
-    assert(result.config.bearer_token == "token");
-    assert(result.text == "Quickstart complete.\nChat and approvals use WS.");
-    assert(backend.received_code == "123456");
-    assert((backend.calls == std::vector<std::string>{"prepare", "pair"}));
-    assert((progress == std::vector<int>{94, 100}));
+    CHECK(result.ok);
+    CHECK(result.config.setup_complete);
+    CHECK(result.config.bearer_token == "token");
+    CHECK(result.text == "Quickstart complete.\nChat and approvals use WS.");
+    CHECK(backend.received_code == "123456");
+    CHECK((backend.calls == std::vector<std::string>{"prepare", "pair"}));
+    CHECK((progress == std::vector<int>{94, 100}));
 
     FakeQuickstartBackend prepare_failure;
     prepare_failure.prepared.error = "prepare failed";
     const zclaw::OperationResult failed_prepare =
         zclaw::QuickstartService(prepare_failure).run({}, {}, {});
-    assert(!failed_prepare.ok);
-    assert(failed_prepare.text == "prepare failed");
-    assert((prepare_failure.calls == std::vector<std::string>{"prepare"}));
+    CHECK(!failed_prepare.ok);
+    CHECK(failed_prepare.text == "prepare failed");
+    CHECK((prepare_failure.calls == std::vector<std::string>{"prepare"}));
 
     FakeQuickstartBackend failed_pairing;
     failed_pairing.prepared.ok = true;
@@ -81,16 +83,15 @@ int main()
     failed_pairing.paired.text = "pair rejected";
     const zclaw::OperationResult rejected =
         zclaw::QuickstartService(failed_pairing).run({}, {}, {});
-    assert(!rejected.ok);
-    assert(!rejected.config.setup_complete);
-    assert(rejected.text == "Automatic pairing failed.\npair rejected");
+    CHECK(!rejected.ok);
+    CHECK(!rejected.config.setup_complete);
+    CHECK(rejected.text == "Automatic pairing failed.\npair rejected");
 
     FakeQuickstartBackend missing_token;
     missing_token.prepared.ok = true;
     missing_token.paired.ok = true;
     const zclaw::OperationResult tokenless =
         zclaw::QuickstartService(missing_token).run({}, {}, {});
-    assert(!tokenless.ok);
-    assert(!tokenless.config.setup_complete);
-    return 0;
+    CHECK(!tokenless.ok);
+    CHECK(!tokenless.config.setup_complete);
 }

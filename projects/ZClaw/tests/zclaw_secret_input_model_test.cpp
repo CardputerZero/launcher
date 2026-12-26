@@ -4,15 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_secret_input_model.h"
 
-#include <cassert>
-
-int main()
+TEST_CASE("zclaw secret input model")
 {
-    assert(zclaw::secret_input_initial_text().empty());
-    assert(zclaw::apply_secret_input("existing", "") == "existing");
-    assert(zclaw::apply_secret_input("", "").empty());
-    assert(zclaw::apply_secret_input("existing", "replacement") == "replacement");
-    return 0;
+    CHECK(zclaw::secret_input_initial_text().empty());
+    CHECK(zclaw::apply_secret_input("existing", "") == "existing");
+    CHECK(zclaw::apply_secret_input("", "").empty());
+    CHECK(zclaw::apply_secret_input("existing", "replacement") == "replacement");
 }

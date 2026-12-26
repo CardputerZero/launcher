@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_connectivity.h"
 
-#include <cassert>
 #include <memory>
 #include <string>
 #include <utility>
@@ -40,23 +42,22 @@ private:
 
 }  // namespace
 
-int main()
+TEST_CASE("zclaw connectivity cancel completes pending check")
 {
     auto probe = std::make_shared<PendingProbe>();
     zclaw::ConnectivityChecker checker(probe);
     bool completed = false;
     bool online = true;
     std::string error;
-    assert(checker.check([&](bool value, std::string detail) {
+    CHECK(checker.check([&](bool value, std::string detail) {
         completed = true;
         online = value;
         error = std::move(detail);
     }));
-    assert(!completed);
+    CHECK(!completed);
     checker.cancel();
     checker.cancel();
-    assert(completed);
-    assert(!online);
-    assert(error == "cancelled");
-    return 0;
+    CHECK(completed);
+    CHECK(!online);
+    CHECK(error == "cancelled");
 }

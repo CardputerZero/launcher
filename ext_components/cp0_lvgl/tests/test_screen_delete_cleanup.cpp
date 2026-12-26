@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_status_component_contract.hpp"
 
-#include <cassert>
 #include <stdexcept>
 
-int main()
+TEST_CASE("release_before_destroy still unmounts after deactivate throws")
 {
     bool lifecycle_active = true;
     bool top_bar_attached = true;
@@ -21,6 +23,6 @@ int main()
         },
         [&] { top_bar_attached = false; });
 
-    assert(!lifecycle_active);
-    assert(!top_bar_attached);
+    CHECK(!lifecycle_active);
+    CHECK(!top_bar_attached);
 }

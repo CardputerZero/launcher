@@ -4,24 +4,26 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_network_policy.hpp"
 
-#include <cassert>
-#include <iostream>
+#include <string>
 
 using cp0::network::AccessPoint;
 using cp0::network::Status;
 
-static void test_terse_fields_decode_escaped_delimiters()
+TEST_CASE("network policy: terse fields decode escaped delimiters")
 {
     const auto fields = cp0::network::split_terse_fields(R"(office\:east:WPA2\\WPA3:*)");
-    assert(fields.size() == 3);
-    assert(fields[0] == "office:east");
-    assert(fields[1] == "WPA2\\WPA3");
-    assert(fields[2] == "*");
+    REQUIRE(fields.size() == 3);
+    CHECK(fields[0] == "office:east");
+    CHECK(fields[1] == "WPA2\\WPA3");
+    CHECK(fields[2] == "*");
 }
 
-static void test_scan_deduplicates_by_decoded_ssid()
+TEST_CASE("network policy: scan deduplicates by decoded ssid")
 {
     const auto access_points = cp0::network::parse_scan_output(
         "office\\:east:31:WPA2: *\r\n"
@@ -31,44 +33,44 @@ static void test_scan_deduplicates_by_decoded_ssid()
         "too-high:101:OPEN:  \n"
         "guest:54:OPEN:  \n");
 
-    assert(access_points.size() == 2);
-    assert(access_points[0].ssid == "office:east");
-    assert(access_points[0].signal == 72);
-    assert(access_points[0].in_use);
-    assert(access_points[1].ssid == "guest");
+    REQUIRE(access_points.size() == 2);
+    CHECK(access_points[0].ssid == "office:east");
+    CHECK(access_points[0].signal == 72);
+    CHECK(access_points[0].in_use);
+    CHECK(access_points[1].ssid == "guest");
 }
 
-static void test_device_status_preserves_network_semantics()
+TEST_CASE("network policy: device status preserves network semantics")
 {
     const Status status = cp0::network::parse_device_status(
         "eth0:ethernet:connected:Wired connection 1\n"
         "wlan0:wifi:connected (externally):--\n");
-    assert(status.ethernet);
-    assert(status.connected);
-    assert(status.wifi_interface == "wlan0");
-    assert(status.ssid.empty());
+    CHECK(status.ethernet);
+    CHECK(status.connected);
+    CHECK(status.wifi_interface == "wlan0");
+    CHECK(status.ssid.empty());
 
     const Status netplan = cp0::network::parse_device_status(
         "wlan0:wifi:connected:netplan-wlan0-home\\:lab\n");
-    assert(netplan.connected);
-    assert(netplan.ssid == "home:lab");
+    CHECK(netplan.connected);
+    CHECK(netplan.ssid == "home:lab");
 }
 
-static void test_active_wifi_fills_signal_and_missing_ssid()
+TEST_CASE("network policy: active wifi fills signal and missing ssid")
 {
     Status status;
     cp0::network::apply_active_wifi(" :80:other\n*:67:home\\:lab\n", status);
-    assert(status.signal == 67);
-    assert(status.ssid == "home:lab");
+    CHECK(status.signal == 67);
+    CHECK(status.ssid == "home:lab");
 
     status.ssid = "profile name";
     cp0::network::apply_active_wifi("*:52:ignored\n", status);
-    assert(status.ssid == "profile name");
+    CHECK(status.ssid == "profile name");
     cp0::network::apply_active_wifi("*:5junk:broken\n*:101:also-broken\n", status);
-    assert(status.signal == 52);
+    CHECK(status.signal == 52);
 }
 
-static void test_named_profile_does_not_imply_connected()
+TEST_CASE("network policy: named profile does not imply connected")
 {
     for (const char *state : {"connecting (prepare)", "connecting (configuring)",
                               "connecting (need authentication)", "connecting (getting IP configuration)",
@@ -76,31 +78,19 @@ static void test_named_profile_does_not_imply_connected()
         const Status status = cp0::network::parse_device_status(
             std::string("eth0:ethernet:connected:Wired connection 1\nwlan0:wifi:") +
             state + ":NewNetwork\n");
-        assert(status.ethernet);
-        assert(!status.connected);
-        assert(status.ssid.empty());
-        assert(status.wifi_interface.empty());
+        CHECK(status.ethernet);
+        CHECK(!status.connected);
+        CHECK(status.ssid.empty());
+        CHECK(status.wifi_interface.empty());
     }
 }
 
-static void test_simple_command_output_parsers()
+TEST_CASE("network policy: simple command output parsers")
 {
-    assert(cp0::network::parse_ipv4_address("3: wlan0 inet 192.168.1.42/24 brd 192.168.1.255\n") ==
-           "192.168.1.42");
-    assert(cp0::network::parse_ipv4_address("no address here").empty());
-    assert(cp0::network::parse_radio_enabled(" \tenabled\r\n"));
-    assert(!cp0::network::parse_radio_enabled("disabled\n"));
-    assert(cp0::network::first_active_connection("lo\ncoffee\\:shop\r\nbackup\n") == "coffee:shop");
-}
-
-int main()
-{
-    test_terse_fields_decode_escaped_delimiters();
-    test_scan_deduplicates_by_decoded_ssid();
-    test_device_status_preserves_network_semantics();
-    test_named_profile_does_not_imply_connected();
-    test_active_wifi_fills_signal_and_missing_ssid();
-    test_simple_command_output_parsers();
-    std::cout << "network policy tests passed\n";
-    return 0;
+    CHECK(cp0::network::parse_ipv4_address("3: wlan0 inet 192.168.1.42/24 brd 192.168.1.255\n") ==
+          "192.168.1.42");
+    CHECK(cp0::network::parse_ipv4_address("no address here").empty());
+    CHECK(cp0::network::parse_radio_enabled(" \tenabled\r\n"));
+    CHECK(!cp0::network::parse_radio_enabled("disabled\n"));
+    CHECK(cp0::network::first_active_connection("lo\ncoffee\\:shop\r\nbackup\n") == "coffee:shop");
 }

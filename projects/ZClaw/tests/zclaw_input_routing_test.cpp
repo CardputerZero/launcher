@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_input_model.h"
 #include "zclaw_key_event_adapter.h"
 #include "zclaw_key_router.h"
@@ -13,42 +16,41 @@
 
 #include <linux/input.h>
 
-#include <cassert>
 #include <string>
 
-int main()
+TEST_CASE("zclaw input routing")
 {
     using zclaw::InputMode;
     using zclaw::InputSubmissionAction;
-    assert(!zclaw::input_is_single_line(InputMode::Chat));
-    assert(!zclaw::input_is_single_line(InputMode::SetupEdit));
-    assert(!zclaw::input_is_single_line(InputMode::SetupUriEdit));
-    assert(!zclaw::input_is_single_line(InputMode::ProviderEdit));
-    assert(!zclaw::input_is_single_line(InputMode::ProviderUriEdit));
-    assert(zclaw::input_is_single_line(InputMode::PairingCode));
-    assert(!zclaw::input_saves_on_close(InputMode::Chat));
-    assert(zclaw::input_saves_on_close(InputMode::SetupEdit));
-    assert(zclaw::input_saves_on_close(InputMode::SetupUriEdit));
-    assert(zclaw::input_saves_on_close(InputMode::ProviderEdit));
-    assert(zclaw::input_saves_on_close(InputMode::ProviderUriEdit));
-    assert(!zclaw::input_saves_on_close(InputMode::PairingCode));
+    CHECK(!zclaw::input_is_single_line(InputMode::Chat));
+    CHECK(!zclaw::input_is_single_line(InputMode::SetupEdit));
+    CHECK(!zclaw::input_is_single_line(InputMode::SetupUriEdit));
+    CHECK(!zclaw::input_is_single_line(InputMode::ProviderEdit));
+    CHECK(!zclaw::input_is_single_line(InputMode::ProviderUriEdit));
+    CHECK(zclaw::input_is_single_line(InputMode::PairingCode));
+    CHECK(!zclaw::input_saves_on_close(InputMode::Chat));
+    CHECK(zclaw::input_saves_on_close(InputMode::SetupEdit));
+    CHECK(zclaw::input_saves_on_close(InputMode::SetupUriEdit));
+    CHECK(zclaw::input_saves_on_close(InputMode::ProviderEdit));
+    CHECK(zclaw::input_saves_on_close(InputMode::ProviderUriEdit));
+    CHECK(!zclaw::input_saves_on_close(InputMode::PairingCode));
     zclaw::InputSubmission submission =
         zclaw::input_submission(InputMode::Chat, "hello");
-    assert(submission.action == InputSubmissionAction::SendChat);
-    assert(submission.value == "hello");
-    assert(zclaw::input_submission(InputMode::Chat, "").action ==
+    CHECK(submission.action == InputSubmissionAction::SendChat);
+    CHECK(submission.value == "hello");
+    CHECK(zclaw::input_submission(InputMode::Chat, "").action ==
            InputSubmissionAction::None);
-    assert(zclaw::input_submission(InputMode::PairingCode, "1234").action ==
+    CHECK(zclaw::input_submission(InputMode::PairingCode, "1234").action ==
            InputSubmissionAction::StartPairing);
-    assert(zclaw::input_submission(InputMode::PairingCode, "").action ==
+    CHECK(zclaw::input_submission(InputMode::PairingCode, "").action ==
            InputSubmissionAction::None);
-    assert(zclaw::input_submission(InputMode::SetupEdit, "").action ==
+    CHECK(zclaw::input_submission(InputMode::SetupEdit, "").action ==
            InputSubmissionAction::ApplySetupEdit);
-    assert(zclaw::input_submission(InputMode::SetupUriEdit, "").action ==
+    CHECK(zclaw::input_submission(InputMode::SetupUriEdit, "").action ==
            InputSubmissionAction::ApplySetupEdit);
-    assert(zclaw::input_submission(InputMode::ProviderEdit, "").action ==
+    CHECK(zclaw::input_submission(InputMode::ProviderEdit, "").action ==
            InputSubmissionAction::ApplyProviderEdit);
-    assert(zclaw::input_submission(InputMode::ProviderUriEdit, "").action ==
+    CHECK(zclaw::input_submission(InputMode::ProviderUriEdit, "").action ==
            InputSubmissionAction::ApplyProviderEdit);
 
     using zclaw::Key;
@@ -60,45 +62,45 @@ int main()
 
     KeyEvent adapted = zclaw::adapt_key_event(
         KEY_ENTER, KBD_KEY_PRESSED, KBD_MOD_SHIFT, "\n");
-    assert(adapted.key == Key::Enter);
-    assert(adapted.phase == KeyPhase::Pressed);
-    assert(adapted.shift && adapted.text == "\n");
+    CHECK(adapted.key == Key::Enter);
+    CHECK(adapted.phase == KeyPhase::Pressed);
+    CHECK((adapted.shift && adapted.text == "\n"));
     adapted = zclaw::adapt_key_event(
         KEY_BACKSPACE, KBD_KEY_REPEATED, 0, nullptr);
-    assert(adapted.key == Key::Backspace);
-    assert(adapted.phase == KeyPhase::Repeated);
-    assert(!adapted.shift && adapted.text.empty());
+    CHECK(adapted.key == Key::Backspace);
+    CHECK(adapted.phase == KeyPhase::Repeated);
+    CHECK((!adapted.shift && adapted.text.empty()));
     adapted = zclaw::adapt_key_event(KEY_ESC, KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::Escape && adapted.phase == KeyPhase::Released);
+    CHECK((adapted.key == Key::Escape && adapted.phase == KeyPhase::Released));
     adapted = zclaw::adapt_key_event(KEY_KPENTER, KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::Enter && adapted.phase == KeyPhase::Released);
+    CHECK((adapted.key == Key::Enter && adapted.phase == KeyPhase::Released));
     adapted = zclaw::adapt_key_event(KEY_PAGEUP, KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::PageUp && adapted.phase == KeyPhase::Released);
+    CHECK((adapted.key == Key::PageUp && adapted.phase == KeyPhase::Released));
     adapted = zclaw::adapt_key_event(KEY_PAGEDOWN, KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::PageDown && adapted.phase == KeyPhase::Released);
+    CHECK((adapted.key == Key::PageDown && adapted.phase == KeyPhase::Released));
 #ifdef KEY_F1
     adapted = zclaw::adapt_key_event(KEY_F1, KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::Help && adapted.phase == KeyPhase::Released);
+    CHECK((adapted.key == Key::Help && adapted.phase == KeyPhase::Released));
 #endif
 #ifdef KEY_HELP
     adapted = zclaw::adapt_key_event(KEY_HELP, KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::Help && adapted.phase == KeyPhase::Released);
+    CHECK((adapted.key == Key::Help && adapted.phase == KeyPhase::Released));
 #endif
     adapted = zclaw::adapt_key_event(KEY_RESERVED, 99, KBD_MOD_CTRL, "x");
-    assert(adapted.key == Key::Other && adapted.phase == KeyPhase::Unknown);
-    assert(!adapted.shift && adapted.text == "x");
+    CHECK((adapted.key == Key::Other && adapted.phase == KeyPhase::Unknown));
+    CHECK((!adapted.shift && adapted.text == "x"));
 
-    assert(cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_UP);
-    assert(cp0_keyboard_semantic_key(KEY_X, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_DOWN);
-    assert(cp0_keyboard_semantic_key(KEY_Z, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_LEFT);
-    assert(cp0_keyboard_semantic_key(KEY_C, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_RIGHT);
-    assert(cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_TEXT) == KEY_F);
+    CHECK(cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_UP);
+    CHECK(cp0_keyboard_semantic_key(KEY_X, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_DOWN);
+    CHECK(cp0_keyboard_semantic_key(KEY_Z, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_LEFT);
+    CHECK(cp0_keyboard_semantic_key(KEY_C, KBD_INPUT_CONTEXT_NAVIGATION) == KEY_RIGHT);
+    CHECK(cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_TEXT) == KEY_F);
     adapted = zclaw::adapt_key_event(
         cp0_keyboard_semantic_key(KEY_F, KBD_INPUT_CONTEXT_NAVIGATION),
         KBD_KEY_RELEASED, 0, "");
-    assert(adapted.key == Key::Up);
+    CHECK(adapted.key == Key::Up);
     adapted = zclaw::adapt_key_event(KEY_F, KBD_KEY_PRESSED, 0, "f");
-    assert(adapted.key == Key::F && adapted.text == "f");
+    CHECK((adapted.key == Key::F && adapted.text == "f"));
 
     const auto routed = [](const KeyRouteContext &context, KeyPhase phase,
                            Key key, bool shift = false,
@@ -107,225 +109,224 @@ int main()
     };
 
     KeyRouteContext context;
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::None);
     context.startup = StartupState::Offline;
-    assert(routed(context, KeyPhase::Pressed, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Enter).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::Quit);
 
     context.startup = StartupState::Ready;
     context.input_open = true;
     zclaw::KeyAction action =
         routed(context, KeyPhase::Pressed, Key::Other, false, "hello");
-    assert(action.type == KeyActionType::InputInsertText &&
-           action.text == "hello");
+    CHECK((action.type == KeyActionType::InputInsertText &&
+           action.text == "hello"));
     action = routed(context, KeyPhase::Pressed, Key::F, false, "f");
-    assert(action.type == KeyActionType::InputInsertText && action.text == "f");
+    CHECK((action.type == KeyActionType::InputInsertText && action.text == "f"));
     action = routed(context, KeyPhase::Pressed, Key::Z, false, "z");
-    assert(action.type == KeyActionType::InputInsertText && action.text == "z");
-    assert(routed(context, KeyPhase::Repeated, Key::Backspace).type ==
+    CHECK((action.type == KeyActionType::InputInsertText && action.text == "z"));
+    CHECK(routed(context, KeyPhase::Repeated, Key::Backspace).type ==
            KeyActionType::InputEraseBefore);
-    assert(routed(context, KeyPhase::Pressed, Key::Delete).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Delete).type ==
            KeyActionType::InputEraseAfter);
-    assert(routed(context, KeyPhase::Pressed, Key::Left).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Left).type ==
            KeyActionType::InputMoveLeft);
-    assert(routed(context, KeyPhase::Pressed, Key::Right).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Right).type ==
            KeyActionType::InputMoveRight);
-    assert(routed(context, KeyPhase::Pressed, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Up).type ==
            KeyActionType::InputMoveUp);
-    assert(routed(context, KeyPhase::Pressed, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Down).type ==
            KeyActionType::InputMoveDown);
-    assert(routed(context, KeyPhase::Pressed, Key::Enter, true).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Enter, true).type ==
            KeyActionType::InputInsertNewline);
-    assert(routed(context, KeyPhase::Pressed, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Enter).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Pressed, Key::Other, false, "\n").type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Other, false, "\n").type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::InputClose);
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::InputSubmit);
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::InputInsertNewline);
     context.input_mode = InputMode::SetupEdit;
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::InputSubmit);
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::InputInsertNewline);
     context.input_mode = InputMode::SetupUriEdit;
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::InputSubmit);
     context.input_mode = InputMode::ProviderEdit;
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::InputSubmit);
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::InputInsertNewline);
     context.input_mode = InputMode::PairingCode;
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::InputClose);
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::InputToggleSecretVisibility);
     context.input_mode = InputMode::ProviderUriEdit;
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::InputInsertNewline);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::InputSubmit);
-    assert(routed(context, KeyPhase::Released, Key::Enter, true).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter, true).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::None);
 
     context.input_open = false;
     context.approval_pending = true;
-    assert(routed(context, KeyPhase::Released, Key::Left).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Left).type ==
            KeyActionType::ApprovalMoveLeft);
-    assert(routed(context, KeyPhase::Released, Key::Right).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Right).type ==
            KeyActionType::ApprovalMoveRight);
-    assert(routed(context, KeyPhase::Released, Key::Z).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Z).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::C).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::C).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::ApprovalSubmitSelected);
-    assert(routed(context, KeyPhase::Released, Key::Y).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Y).type ==
            KeyActionType::ApprovalApprove);
-    assert(routed(context, KeyPhase::Released, Key::A).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::A).type ==
            KeyActionType::ApprovalAlways);
-    assert(routed(context, KeyPhase::Released, Key::N).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::N).type ==
            KeyActionType::ApprovalDeny);
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::None);
 
     context.approval_pending = false;
     context.settings_open = true;
     context.setup_in_flight = true;
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::None);
     context.setup_in_flight = false;
     context.setup_retry_pending = true;
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::SetupRetryActivate);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::SetupRetryDismiss);
-    assert(routed(context, KeyPhase::Released, Key::Backspace).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Backspace).type ==
            KeyActionType::SetupRetryDismiss);
-    assert(routed(context, KeyPhase::Released, Key::Left).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Left).type ==
            KeyActionType::SetupRetryMoveLeft);
-    assert(routed(context, KeyPhase::Released, Key::Right).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Right).type ==
            KeyActionType::SetupRetryMoveRight);
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::None);
     context.setup_retry_pending = false;
-    assert(routed(context, KeyPhase::Released, Key::Tab).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Tab).type ==
            KeyActionType::ToggleSettings);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::SettingsBack);
-    assert(routed(context, KeyPhase::Released, Key::Backspace).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Backspace).type ==
            KeyActionType::SettingsBack);
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::SettingsActivate);
-    assert(routed(context, KeyPhase::Released, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::SettingsMoveUp);
-    assert(routed(context, KeyPhase::Released, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::SettingsMoveDown);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::F).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::X).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::X).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Delete).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Delete).type ==
            KeyActionType::None);
     context.settings_view = zclaw::SettingsView::ProviderDetail;
-    assert(routed(context, KeyPhase::Released, Key::Delete).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Delete).type ==
            KeyActionType::SettingsDeleteProvider);
 
     context.settings_open = false;
-    assert(routed(context, KeyPhase::Released, Key::Help).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Help).type ==
            KeyActionType::ToggleHelp);
     context.help_visible = true;
-    assert(routed(context, KeyPhase::Released, Key::Help).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Help).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Repeated, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::Down).type ==
            KeyActionType::ChatScrollDown);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::F).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Repeated, Key::X).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::X).type ==
            KeyActionType::None);
     context.help_visible = false;
-    assert(routed(context, KeyPhase::Unknown, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Unknown, Key::Enter).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Pressed, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Enter).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Pressed, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Pressed, Key::Up).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Repeated, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Repeated, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::Down).type ==
            KeyActionType::ChatScrollDown);
-    assert(routed(context, KeyPhase::Repeated, Key::F).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::F).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Repeated, Key::X).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::X).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Released, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::ChatScrollDown);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::F).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::X).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::X).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::PageUp).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::PageUp).type ==
            KeyActionType::ChatPageUp);
-    assert(routed(context, KeyPhase::Released, Key::PageDown).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::PageDown).type ==
            KeyActionType::ChatPageDown);
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::ChatOpenInput);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::None);
 
     context.help_visible = true;
-    assert(routed(context, KeyPhase::Released, Key::Help).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Help).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::Escape).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Escape).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::Backspace).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Backspace).type ==
            KeyActionType::ToggleHelp);
-    assert(routed(context, KeyPhase::Released, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Released, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Down).type ==
            KeyActionType::ChatScrollDown);
-    assert(routed(context, KeyPhase::Released, Key::F).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::F).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::X).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::X).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Released, Key::PageUp).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::PageUp).type ==
            KeyActionType::ChatPageUp);
-    assert(routed(context, KeyPhase::Released, Key::PageDown).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::PageDown).type ==
            KeyActionType::ChatPageDown);
-    assert(routed(context, KeyPhase::Released, Key::Enter).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Enter).type ==
            KeyActionType::None);
-    assert(routed(context, KeyPhase::Repeated, Key::Up).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::Up).type ==
            KeyActionType::ChatScrollUp);
-    assert(routed(context, KeyPhase::Repeated, Key::Down).type ==
+    CHECK(routed(context, KeyPhase::Repeated, Key::Down).type ==
            KeyActionType::ChatScrollDown);
     context.help_visible = false;
-    assert(routed(context, KeyPhase::Released, Key::Help).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Help).type ==
            KeyActionType::ToggleHelp);
 
     context.input_open = true;
-    assert(routed(context, KeyPhase::Released, Key::Help).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Help).type ==
            KeyActionType::ToggleHelp);
     context.input_open = false;
     context.settings_open = true;
-    assert(routed(context, KeyPhase::Released, Key::Help).type ==
+    CHECK(routed(context, KeyPhase::Released, Key::Help).type ==
            KeyActionType::ToggleHelp);
     context.settings_open = false;
-    return 0;
 }

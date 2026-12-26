@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/launcher_media_controls.h"
 
 #include "cp0_cpos_kv.h"
@@ -73,7 +76,7 @@ void reply(const std::function<void(int, std::string)> &callback,
 
 } // namespace
 
-int main()
+TEST_CASE("launcher_media_controls shortcuts, cache and backlight handover")
 {
     cp0_signal_audio_api.append(
         [](std::list<std::string> arguments,
@@ -164,75 +167,75 @@ int main()
             }
         });
 
-    assert(launcher_media_controls::VOLUME_STEP_PERCENT == 10);
+    CHECK(launcher_media_controls::VOLUME_STEP_PERCENT == 10);
 
     // The launcher reads the mixer once at startup and caches it. The worker
     // waits for two equal readings so a pre-settle level cannot be captured.
     sink_volume = 63;
     launcher_media_controls::start_volume_cache();
-    assert(wait_for_cached_volume(63));
+    CHECK(wait_for_cached_volume(63));
     launcher_media_controls::stop_volume_cache();
-    assert(launcher_media_controls::has_cached_volume());
+    CHECK(launcher_media_controls::has_cached_volume());
     const std::size_t startup_reads = count_commands("VolumeRead");
-    assert(startup_reads >= 2);
-    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 63);
+    CHECK(startup_reads >= 2);
+    CHECK(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 63);
 
     // Teardown keeps the cache stopped: a late refresh must not restart the
     // worker or issue another mixer read.
     launcher_media_controls::refresh_volume_cache();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    assert(count_commands("VolumeRead") == startup_reads);
-    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 63);
+    CHECK(count_commands("VolumeRead") == startup_reads);
+    CHECK(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 63);
 
     // A shortcut steps from the cached value; it must not issue a fresh read.
-    assert(launcher_media_controls::adjust_volume(-10) == 50);
-    assert(!sink_muted);
-    assert(sink_volume == 50);
-    assert(configured_volume == 50);
-    assert(launcher_media_controls::cached_volume() == 50);
-    assert(mute_toggles == 1);
-    assert(count_commands("VolumeRead") == startup_reads);
-    assert(audio_commands[0] == "VolumeRead");
-    assert(audio_commands[1] == "VolumeRead");
-    assert(audio_commands[2] == "MuteRead");
-    assert(audio_commands[3] == "VolumeWrite");
-    assert(audio_commands[4] == "MuteToggle");
+    CHECK(launcher_media_controls::adjust_volume(-10) == 50);
+    CHECK(!sink_muted);
+    CHECK(sink_volume == 50);
+    CHECK(configured_volume == 50);
+    CHECK(launcher_media_controls::cached_volume() == 50);
+    CHECK(mute_toggles == 1);
+    CHECK(count_commands("VolumeRead") == startup_reads);
+    CHECK(audio_commands[0] == "VolumeRead");
+    CHECK(audio_commands[1] == "VolumeRead");
+    CHECK(audio_commands[2] == "MuteRead");
+    CHECK(audio_commands[3] == "VolumeWrite");
+    CHECK(audio_commands[4] == "MuteToggle");
 
     // An external mixer change does not reach the shortcut until something
     // publishes it (the Settings read or a write does).
     sink_volume = 90;
     sink_muted = true;
-    assert(launcher_media_controls::adjust_volume(10) == 60);
-    assert(!sink_muted);
-    assert(sink_volume == 60);
-    assert(configured_volume == 60);
-    assert(launcher_media_controls::cached_volume() == 60);
-    assert(mute_toggles == 2);
-    assert(count_commands("VolumeRead") == startup_reads);
+    CHECK(launcher_media_controls::adjust_volume(10) == 60);
+    CHECK(!sink_muted);
+    CHECK(sink_volume == 60);
+    CHECK(configured_volume == 60);
+    CHECK(launcher_media_controls::cached_volume() == 60);
+    CHECK(mute_toggles == 2);
+    CHECK(count_commands("VolumeRead") == startup_reads);
 
     launcher_media_controls::update_cached_volume(82);
-    assert(launcher_media_controls::cached_volume() == 82);
-    assert(launcher_media_controls::adjust_volume(-10) == 70);
-    assert(sink_volume == 70);
-    assert(configured_volume == 70);
-    assert(launcher_media_controls::cached_volume() == 70);
+    CHECK(launcher_media_controls::cached_volume() == 82);
+    CHECK(launcher_media_controls::adjust_volume(-10) == 70);
+    CHECK(sink_volume == 70);
+    CHECK(configured_volume == 70);
+    CHECK(launcher_media_controls::cached_volume() == 70);
 
     launcher_media_controls::update_cached_volume(150);
-    assert(launcher_media_controls::cached_volume() == 100);
+    CHECK(launcher_media_controls::cached_volume() == 100);
     launcher_media_controls::update_cached_volume(-10);
-    assert(launcher_media_controls::cached_volume() == 0);
+    CHECK(launcher_media_controls::cached_volume() == 0);
 
     // A launcher restart re-reads the mixer and replaces the cache.
     sink_volume = 63;
     launcher_media_controls::start_volume_cache();
-    assert(wait_for_cached_volume(63));
+    CHECK(wait_for_cached_volume(63));
     // Regaining output refreshes the KV cache without restarting the launcher.
     sink_volume = 37;
     launcher_media_controls::refresh_volume_cache();
-    assert(wait_for_cached_volume(37));
-    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 37);
+    CHECK(wait_for_cached_volume(37));
+    CHECK(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 37);
     launcher_media_controls::stop_volume_cache();
-    assert(launcher_media_controls::cached_volume() == 37);
+    CHECK(launcher_media_controls::cached_volume() == 37);
 
     // An in-flight refresh must not overwrite a newer KV value published by a
     // shortcut or the Settings page.
@@ -244,125 +247,125 @@ int main()
     launcher_media_controls::start_volume_cache();
     for (int wait = 0; wait < 300 && !volume_read_entered.load(); ++wait)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    assert(volume_read_entered.load());
+    CHECK(volume_read_entered.load());
     launcher_media_controls::update_cached_volume(77);
     release_volume_read.store(true);
     std::this_thread::sleep_for(std::chrono::milliseconds(700));
     launcher_media_controls::stop_volume_cache();
     block_volume_read.store(false);
-    assert(count_commands("VolumeRead") > reads_before_stale_publish);
-    assert(launcher_media_controls::cached_volume() == 77);
-    assert(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 77);
+    CHECK(count_commands("VolumeRead") > reads_before_stale_publish);
+    CHECK(launcher_media_controls::cached_volume() == 77);
+    CHECK(cp0_cpos_kv_get_int(launcher_media_controls::kVolumeKvKey, -1) == 77);
 
-    assert(launcher_media_controls::adjust_brightness(-10) == 30);
-    assert(backlight_value == 76);
-    assert(configured_brightness == 76);
+    CHECK(launcher_media_controls::adjust_brightness(-10) == 30);
+    CHECK(backlight_value == 76);
+    CHECK(configured_brightness == 76);
 
     // Simulate Settings changing the shared hardware/config value after the shortcut cache exists.
     backlight_value = 178;
     configured_brightness = 178;
-    assert(launcher_media_controls::adjust_brightness(-10) == 60);
-    assert(backlight_value == 153);
-    assert(configured_brightness == 153);
-    assert(launcher_media_controls::adjust_brightness(10) == 70);
-    assert(backlight_value == 178);
+    CHECK(launcher_media_controls::adjust_brightness(-10) == 60);
+    CHECK(backlight_value == 153);
+    CHECK(configured_brightness == 153);
+    CHECK(launcher_media_controls::adjust_brightness(10) == 70);
+    CHECK(backlight_value == 178);
 
     backlight_value = 25;
     configured_brightness = 25;
-    assert(launcher_media_controls::adjust_brightness(-10) == 10);
-    assert(backlight_value == 25);
-    assert(backlight_value > 0);
+    CHECK(launcher_media_controls::adjust_brightness(-10) == 10);
+    CHECK(backlight_value == 25);
+    CHECK(backlight_value > 0);
 
     backlight_value = 255;
     configured_brightness = 255;
-    assert(launcher_media_controls::adjust_brightness(10) == 100);
-    assert(backlight_value == 255);
+    CHECK(launcher_media_controls::adjust_brightness(10) == 100);
+    CHECK(backlight_value == 255);
 
     // Screen-off suspends the panel without touching the persisted brightness.
     backlight_value = 178;
     configured_brightness = 178;
     const int suspended = launcher_media_controls::suspend_backlight();
-    assert(suspended == 178);
-    assert(backlight_value == 0);
-    assert(configured_brightness == 178);
+    CHECK(suspended == 178);
+    CHECK(backlight_value == 0);
+    CHECK(configured_brightness == 178);
 
     launcher_media_controls::restore_backlight(suspended);
-    assert(backlight_value == 178);
-    assert(configured_brightness == 178);
+    CHECK(backlight_value == 178);
+    CHECK(configured_brightness == 178);
 
     // Nothing captured means there is nothing to restore.
     launcher_media_controls::restore_backlight(0);
     launcher_media_controls::restore_backlight(-1);
-    assert(backlight_value == 178);
+    CHECK(backlight_value == 178);
 
     // A zero reading carries no restore information, so the persisted step is
     // used instead of leaving the panel dark after wake-up.
     backlight_value = 0;
     const int fallback = launcher_media_controls::suspend_backlight();
-    assert(fallback > 0 && fallback <= backlight_maximum);
-    assert(backlight_value == 0);
+    CHECK((fallback > 0 && fallback <= backlight_maximum));
+    CHECK(backlight_value == 0);
     launcher_media_controls::restore_backlight(fallback);
-    assert(backlight_value == fallback);
-    assert(configured_brightness == 178);
+    CHECK(backlight_value == fallback);
+    CHECK(configured_brightness == 178);
 
     // Restart after screen-off must restore the saved raw value, even when it
     // comes from a legacy brightness level outside the current 10% steps.
     const int previous_config_writes = config_writes;
     configured_brightness = 64;
     backlight_value = 0;
-    assert(launcher_media_controls::restore_startup_backlight());
-    assert(backlight_value == 64);
-    assert(configured_brightness == 64);
+    CHECK(launcher_media_controls::restore_startup_backlight());
+    CHECK(backlight_value == 64);
+    CHECK(configured_brightness == 64);
 
     for (int saved : {0, -1, 999}) {
         configured_brightness = saved;
         backlight_value = 0;
-        assert(launcher_media_controls::restore_startup_backlight());
-        assert(backlight_value == backlight_maximum);
-        assert(configured_brightness == saved);
+        CHECK(launcher_media_controls::restore_startup_backlight());
+        CHECK(backlight_value == backlight_maximum);
+        CHECK(configured_brightness == saved);
     }
     brightness_config_missing = true;
     backlight_value = 0;
-    assert(launcher_media_controls::restore_startup_backlight());
-    assert(backlight_value == backlight_maximum);
+    CHECK(launcher_media_controls::restore_startup_backlight());
+    CHECK(backlight_value == backlight_maximum);
     brightness_config_missing = false;
 
     backlight_write_failed = true;
     backlight_value = 0;
-    assert(!launcher_media_controls::restore_startup_backlight());
-    assert(backlight_value == 0);
+    CHECK(!launcher_media_controls::restore_startup_backlight());
+    CHECK(backlight_value == 0);
     backlight_write_failed = false;
-    assert(config_writes == previous_config_writes);
+    CHECK(config_writes == previous_config_writes);
 
     const int writes_before_handover = config_writes;
     backlight_value = 178;
     configured_brightness = 178;
-    assert(backlight_value == 178);
-    assert(configured_brightness == 178);
-    assert(config_writes == writes_before_handover);
+    CHECK(backlight_value == 178);
+    CHECK(configured_brightness == 178);
+    CHECK(config_writes == writes_before_handover);
 
     backlight_value = 40;
     int hardware_raw = -1;
-    assert(launcher_media_controls::try_capture_backlight_raw(&hardware_raw) && hardware_raw == 40);
-    assert(!launcher_media_controls::try_capture_backlight_raw(nullptr));
-    assert(launcher_media_controls::working_backlight_raw() == 178);
+    CHECK((launcher_media_controls::try_capture_backlight_raw(&hardware_raw) && hardware_raw == 40));
+    CHECK(!launcher_media_controls::try_capture_backlight_raw(nullptr));
+    CHECK(launcher_media_controls::working_backlight_raw() == 178);
     backlight_read_failed = true;
     hardware_raw = -2;
-    assert(!launcher_media_controls::try_capture_backlight_raw(&hardware_raw) && hardware_raw == -2);
+    CHECK((!launcher_media_controls::try_capture_backlight_raw(&hardware_raw) && hardware_raw == -2));
     backlight_read_failed = false;
     launcher_media_controls::restore_backlight_raw(178);
-    assert(backlight_value == 178);
-    assert(configured_brightness == 178);
-    assert(config_writes == writes_before_handover);
+    CHECK(backlight_value == 178);
+    CHECK(configured_brightness == 178);
+    CHECK(config_writes == writes_before_handover);
 
     launcher_media_controls::restore_backlight_raw(0);
-    assert(backlight_value == 0);
-    assert(configured_brightness == 178);
-    assert(config_writes == writes_before_handover);
+    CHECK(backlight_value == 0);
+    CHECK(configured_brightness == 178);
+    CHECK(config_writes == writes_before_handover);
 
     launcher_media_controls::restore_backlight_raw(-1);
-    assert(backlight_value == 0);
-    assert(config_writes == writes_before_handover);
+    CHECK(backlight_value == 0);
+    CHECK(config_writes == writes_before_handover);
 
     launcher_media_controls::update_cached_volume(50);
     sink_volume                           = 50;
@@ -370,10 +373,10 @@ int main()
     volume_write_failed                   = true;
     const int toggles_before_failed_write = mute_toggles;
     const std::size_t writes_before_failed_write = count_commands("VolumeWrite");
-    assert(launcher_media_controls::adjust_volume(-10) == 50);
-    assert(sink_muted);
-    assert(mute_toggles == toggles_before_failed_write);
-    assert(count_commands("VolumeWrite") == writes_before_failed_write + 1);
+    CHECK(launcher_media_controls::adjust_volume(-10) == 50);
+    CHECK(sink_muted);
+    CHECK(mute_toggles == toggles_before_failed_write);
+    CHECK(count_commands("VolumeWrite") == writes_before_failed_write + 1);
     volume_write_failed = false;
 
     launcher_media_controls::update_cached_volume(100);
@@ -381,50 +384,48 @@ int main()
     sink_muted                            = true;
     const int toggles_before_limit        = mute_toggles;
     const std::size_t writes_before_limit = count_commands("VolumeWrite");
-    assert(launcher_media_controls::adjust_volume(10) == 100);
-    assert(!sink_muted);
-    assert(mute_toggles == toggles_before_limit + 1);
-    assert(count_commands("VolumeWrite") == writes_before_limit + 1);
+    CHECK(launcher_media_controls::adjust_volume(10) == 100);
+    CHECK(!sink_muted);
+    CHECK(mute_toggles == toggles_before_limit + 1);
+    CHECK(count_commands("VolumeWrite") == writes_before_limit + 1);
 
     launcher_media_controls::update_cached_volume(0);
     sink_volume                          = 0;
     sink_muted                           = true;
     const int toggles_before_zero        = mute_toggles;
     const std::size_t writes_before_zero = count_commands("VolumeWrite");
-    assert(launcher_media_controls::adjust_volume(-10) == 0);
-    assert(!sink_muted);
-    assert(mute_toggles == toggles_before_zero + 1);
-    assert(count_commands("VolumeWrite") == writes_before_zero + 1);
+    CHECK(launcher_media_controls::adjust_volume(-10) == 0);
+    CHECK(!sink_muted);
+    CHECK(mute_toggles == toggles_before_zero + 1);
+    CHECK(count_commands("VolumeWrite") == writes_before_zero + 1);
 
     launcher_media_controls::update_cached_volume(50);
     sink_volume                             = 50;
     sink_muted                              = false;
     const int toggles_before_unmuted        = mute_toggles;
     const std::size_t writes_before_unmuted = count_commands("VolumeWrite");
-    assert(launcher_media_controls::adjust_volume(10) == 60);
-    assert(!sink_muted);
-    assert(mute_toggles == toggles_before_unmuted);
-    assert(count_commands("VolumeWrite") == writes_before_unmuted + 1);
+    CHECK(launcher_media_controls::adjust_volume(10) == 60);
+    CHECK(!sink_muted);
+    CHECK(mute_toggles == toggles_before_unmuted);
+    CHECK(count_commands("VolumeWrite") == writes_before_unmuted + 1);
 
     launcher_media_controls::update_cached_volume(100);
     sink_volume                                   = 100;
     sink_muted                                    = false;
     const int toggles_before_limit_unmuted        = mute_toggles;
     const std::size_t writes_before_limit_unmuted = count_commands("VolumeWrite");
-    assert(launcher_media_controls::adjust_volume(10) == 100);
-    assert(!sink_muted);
-    assert(mute_toggles == toggles_before_limit_unmuted);
-    assert(count_commands("VolumeWrite") == writes_before_limit_unmuted + 1);
+    CHECK(launcher_media_controls::adjust_volume(10) == 100);
+    CHECK(!sink_muted);
+    CHECK(mute_toggles == toggles_before_limit_unmuted);
+    CHECK(count_commands("VolumeWrite") == writes_before_limit_unmuted + 1);
 
     launcher_media_controls::update_cached_volume(96);
     sink_volume                              = 96;
     sink_muted                               = true;
     const int toggles_before_round_up        = mute_toggles;
     const std::size_t writes_before_round_up = count_commands("VolumeWrite");
-    assert(launcher_media_controls::adjust_volume(10) == 100);
-    assert(!sink_muted);
-    assert(mute_toggles == toggles_before_round_up + 1);
-    assert(count_commands("VolumeWrite") == writes_before_round_up + 1);
-
-    return 0;
+    CHECK(launcher_media_controls::adjust_volume(10) == 100);
+    CHECK(!sink_muted);
+    CHECK(mute_toggles == toggles_before_round_up + 1);
+    CHECK(count_commands("VolumeWrite") == writes_before_round_up + 1);
 }

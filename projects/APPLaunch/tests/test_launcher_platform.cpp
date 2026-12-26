@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "launcher_platform.hpp"
 #include "cp0_cpos_kv.h"
 #include "cp0_enum_cast.h"
@@ -70,204 +73,236 @@ void seed_board_type(launcher_board_info::BoardType type)
 
 } // namespace
 
-int main()
+TEST_CASE("launcher_platform decode_field decodes percent escapes")
 {
     std::string decoded;
-    assert(launcher_platform::decode_field("normal.desktop", decoded));
-    assert(decoded == "normal.desktop");
-    assert(launcher_platform::decode_field("tab%09line%0Apercent%25.desktop", decoded));
-    assert(decoded == "tab\tline\npercent%.desktop");
-    assert(!launcher_platform::decode_field("bad%", decoded));
-    assert(!launcher_platform::decode_field("bad%XZ", decoded));
+    CHECK(launcher_platform::decode_field("normal.desktop", decoded));
+    CHECK(decoded == "normal.desktop");
+    CHECK(launcher_platform::decode_field("tab%09line%0Apercent%25.desktop", decoded));
+    CHECK(decoded == "tab\tline\npercent%.desktop");
+    CHECK(!launcher_platform::decode_field("bad%", decoded));
+    CHECK(!launcher_platform::decode_field("bad%XZ", decoded));
+}
 
+TEST_CASE("launcher_board_info board types and KV key")
+{
+    CHECK(std::string(launcher_board_info::kBoardTypeKvKey) == "board_type");
+    CHECK(board_type_value(launcher_board_info::BoardType::Unknown) == 0);
+    CHECK(board_type_value(launcher_board_info::BoardType::CardputerZero) == 1);
+    CHECK(board_type_value(launcher_board_info::BoardType::CardputerQ) == 2);
+}
+
+TEST_CASE("launcher_platform platform policy defaults when board_type is not cached")
+{
     using launcher_platform::ProductPlatform;
     using launcher_platform::ProductPlatformInspection;
     using launcher_platform::ProductPlatformPolicy;
 
-    assert(std::string(launcher_board_info::kBoardTypeKvKey) == "board_type");
-    assert(board_type_value(launcher_board_info::BoardType::Unknown) == 0);
-    assert(board_type_value(launcher_board_info::BoardType::CardputerZero) == 1);
-    assert(board_type_value(launcher_board_info::BoardType::CardputerQ) == 2);
-
     // No cached board_type (startup cache never ran or failed): CardputerZero.
-    {
-        cp0_cpos_kv_clear();
-        const ProductPlatformInspection inspection =
-            launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(!inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
-        assert(launcher_platform::product_platform_allows_zero_auto(inspection.policy));
-        assert(!launcher_platform::product_platform_requires_q_safety(inspection.policy));
-        assert(!launcher_platform::product_platform_locks_in_app_updates(inspection.policy));
-    }
+    cp0_cpos_kv_clear();
+    const ProductPlatformInspection inspection =
+        launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(!inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
+    CHECK(launcher_platform::product_platform_allows_zero_auto(inspection.policy));
+    CHECK(!launcher_platform::product_platform_requires_q_safety(inspection.policy));
+    CHECK(!launcher_platform::product_platform_locks_in_app_updates(inspection.policy));
+}
+
+TEST_CASE("launcher_platform platform policy follows cached CardputerZero board type")
+{
+    using launcher_platform::ProductPlatform;
+    using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
 
     // Cached CardputerZero board type keeps the CardputerZero policy.
-    {
-        seed_board_type(launcher_board_info::BoardType::CardputerZero);
-        const ProductPlatformInspection inspection =
-            launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type");
-        assert(inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
-        assert(launcher_platform::product_platform_allows_zero_auto(inspection.policy));
-        assert(!launcher_platform::product_platform_requires_q_safety(inspection.policy));
-        assert(!launcher_platform::product_platform_locks_in_app_updates(inspection.policy));
-    }
+    seed_board_type(launcher_board_info::BoardType::CardputerZero);
+    const ProductPlatformInspection inspection =
+        launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type");
+    CHECK(inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
+    CHECK(launcher_platform::product_platform_allows_zero_auto(inspection.policy));
+    CHECK(!launcher_platform::product_platform_requires_q_safety(inspection.policy));
+    CHECK(!launcher_platform::product_platform_locks_in_app_updates(inspection.policy));
+}
+
+TEST_CASE("launcher_platform platform policy follows cached CardputerQ board type")
+{
+    using launcher_platform::ProductPlatform;
+    using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
 
     // Cached CardputerQ board type selects the Q policy.
-    {
-        seed_board_type(launcher_board_info::BoardType::CardputerQ);
-        const ProductPlatformInspection inspection =
-            launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerQ);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerQ);
-        assert(inspection.reason == "platform-board-type");
-        assert(inspection.board_type_cached);
-        assert(launcher_platform::product_is_cardputerq());
-        assert(!launcher_platform::product_platform_allows_zero_auto(inspection.policy));
-        assert(launcher_platform::product_platform_requires_q_safety(inspection.policy));
-        assert(launcher_platform::product_platform_locks_in_app_updates(inspection.policy));
-    }
+    seed_board_type(launcher_board_info::BoardType::CardputerQ);
+    const ProductPlatformInspection inspection =
+        launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerQ);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerQ);
+    CHECK(inspection.reason == "platform-board-type");
+    CHECK(inspection.board_type_cached);
+    CHECK(launcher_platform::product_is_cardputerq());
+    CHECK(!launcher_platform::product_platform_allows_zero_auto(inspection.policy));
+    CHECK(launcher_platform::product_platform_requires_q_safety(inspection.policy));
+    CHECK(launcher_platform::product_platform_locks_in_app_updates(inspection.policy));
+}
+
+TEST_CASE("launcher_platform treats out-of-range or wrong-typed board type as Unknown")
+{
+    using launcher_platform::ProductPlatform;
+    using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
 
     // Out-of-range or wrong-typed KV values read as Unknown (CardputerZero).
-    {
-        cp0_cpos_kv_clear();
-        assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey, 99) == 1);
-        ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(!inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
+    cp0_cpos_kv_clear();
+    CHECK(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey, 99) == 1);
+    ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(!inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
 
-        assert(cp0_cpos_kv_set_str(launcher_board_info::kBoardTypeKvKey, "2") == 1);
-        inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(!inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
-    }
+    CHECK(cp0_cpos_kv_set_str(launcher_board_info::kBoardTypeKvKey, "2") == 1);
+    inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(!inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
+}
+
+TEST_CASE("launcher_board_info cache_compatible_file feeds the platform policy")
+{
+    using launcher_platform::ProductPlatform;
+    using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
 
     // End-to-end: the startup cache reads the compatible property into
     // cp0_cpos_kv (board.compatible + board_type) and the policy reads only KV.
-    {
-        TempDir dir;
-        const std::string compatible = dir.path + "/compatible";
+    TempDir dir;
+    const std::string compatible = dir.path + "/compatible";
 
-        assert(write_regular(compatible,
-                             nul_list({"arduino,imola", "brcm,bcm2712"})));
-        assert(launcher_board_info::cache_compatible_file(compatible));
-        std::string stored;
-        assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-        assert(stored == "arduino,imola\nbrcm,bcm2712");
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
-        ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerQ);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerQ);
-        assert(inspection.reason == "platform-board-type");
-        assert(inspection.board_type_cached);
-        assert(launcher_platform::product_is_cardputerq());
+    CHECK(write_regular(compatible,
+                        nul_list({"arduino,imola", "brcm,bcm2712"})));
+    CHECK(launcher_board_info::cache_compatible_file(compatible));
+    std::string stored;
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "arduino,imola\nbrcm,bcm2712");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
+    ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerQ);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerQ);
+    CHECK(inspection.reason == "platform-board-type");
+    CHECK(inspection.board_type_cached);
+    CHECK(launcher_platform::product_is_cardputerq());
 
-        assert(write_regular(compatible,
-                             nul_list({"raspberrypi,0-compute-module", "brcm,bcm2712"})));
-        assert(launcher_board_info::cache_compatible_file(compatible));
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 1);
-        inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type");
-        assert(inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
+    CHECK(write_regular(compatible,
+                        nul_list({"raspberrypi,0-compute-module", "brcm,bcm2712"})));
+    CHECK(launcher_board_info::cache_compatible_file(compatible));
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 1);
+    inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type");
+    CHECK(inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
 
-        assert(write_regular(compatible, nul_list({"unknown,board"})));
-        assert(launcher_board_info::cache_compatible_file(compatible));
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 0);
-        inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(!inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
+    CHECK(write_regular(compatible, nul_list({"unknown,board"})));
+    CHECK(launcher_board_info::cache_compatible_file(compatible));
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 0);
+    inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(!inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
 
-        // A missing compatible property clears the cache; the policy then stays
-        // on the CardputerZero default without touching the filesystem.
-        assert(!launcher_board_info::cache_compatible_file(dir.path + "/missing"));
-        assert(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 0);
-        assert(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 0);
-        inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(!inspection.board_type_cached);
-        assert(!launcher_platform::product_is_cardputerq());
-    }
+    // A missing compatible property clears the cache; the policy then stays
+    // on the CardputerZero default without touching the filesystem.
+    CHECK(!launcher_board_info::cache_compatible_file(dir.path + "/missing"));
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 0);
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 0);
+    inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(!inspection.board_type_cached);
+    CHECK(!launcher_platform::product_is_cardputerq());
+}
+
+TEST_CASE("launcher_platform default probe matches cached board type")
+{
+    using launcher_platform::ProductPlatform;
+    using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
 
     // The default probe compiles and matches the cached board type on this host.
-    {
-        cp0_cpos_kv_clear();
-        const ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(launcher_platform::product_is_cardputerq() ==
-               (inspection.platform == ProductPlatform::CardputerQ));
-    }
+    cp0_cpos_kv_clear();
+    const ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(launcher_platform::product_is_cardputerq() ==
+          (inspection.platform == ProductPlatform::CardputerQ));
+}
+
+TEST_CASE("launcher_board_info cache_compatible_at_startup honours env override")
+{
+    using launcher_platform::ProductPlatform;
+    using launcher_platform::ProductPlatformInspection;
+    using launcher_platform::ProductPlatformPolicy;
 
     // APPLAUNCH_BOARD_COMPATIBLE replaces the devicetree read at startup.
-    {
-        ::setenv(launcher_board_info::kCompatibleEnv, "arduino,imola", 1);
-        cp0_cpos_kv_clear();
-        assert(launcher_board_info::cache_compatible_at_startup());
-        std::string stored;
-        assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-        assert(stored == "arduino,imola");
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
-        ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerQ);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerQ);
-        assert(launcher_platform::product_is_cardputerq());
+    ::setenv(launcher_board_info::kCompatibleEnv, "arduino,imola", 1);
+    cp0_cpos_kv_clear();
+    CHECK(launcher_board_info::cache_compatible_at_startup());
+    std::string stored;
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "arduino,imola");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
+    ProductPlatformInspection inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerQ);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerQ);
+    CHECK(launcher_platform::product_is_cardputerq());
 
-        ::setenv(launcher_board_info::kCompatibleEnv,
-                 "  arduino,imola \n brcm,bcm2712 ", 1);
-        assert(launcher_board_info::cache_compatible_at_startup());
-        assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-        assert(stored == "arduino,imola\nbrcm,bcm2712");
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
+    ::setenv(launcher_board_info::kCompatibleEnv,
+             "  arduino,imola \n brcm,bcm2712 ", 1);
+    CHECK(launcher_board_info::cache_compatible_at_startup());
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "arduino,imola\nbrcm,bcm2712");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 2);
 
-        ::setenv(launcher_board_info::kCompatibleEnv, "raspberrypi,0-compute-module", 1);
-        assert(launcher_board_info::cache_compatible_at_startup());
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 1);
-        inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(!launcher_platform::product_is_cardputerq());
+    ::setenv(launcher_board_info::kCompatibleEnv, "raspberrypi,0-compute-module", 1);
+    CHECK(launcher_board_info::cache_compatible_at_startup());
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 1);
+    inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(!launcher_platform::product_is_cardputerq());
 
-        ::setenv(launcher_board_info::kCompatibleEnv, "unknown,board", 1);
-        assert(launcher_board_info::cache_compatible_at_startup());
-        assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-        assert(stored == "unknown,board");
-        assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 0);
-        inspection = launcher_platform::inspect_product_platform();
-        assert(inspection.platform == ProductPlatform::CardputerZero);
-        assert(inspection.policy == ProductPlatformPolicy::CardputerZero);
-        assert(inspection.reason == "platform-board-type-unknown");
-        assert(!inspection.board_type_cached);
+    ::setenv(launcher_board_info::kCompatibleEnv, "unknown,board", 1);
+    CHECK(launcher_board_info::cache_compatible_at_startup());
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "unknown,board");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) == 0);
+    inspection = launcher_platform::inspect_product_platform();
+    CHECK(inspection.platform == ProductPlatform::CardputerZero);
+    CHECK(inspection.policy == ProductPlatformPolicy::CardputerZero);
+    CHECK(inspection.reason == "platform-board-type-unknown");
+    CHECK(!inspection.board_type_cached);
 
-        // An empty environment value falls back to the devicetree path.
-        ::setenv(launcher_board_info::kCompatibleEnv, "", 1);
-        cp0_cpos_kv_clear();
-        if (::access(launcher_board_info::kCompatiblePath, F_OK) != 0) {
-            assert(!launcher_board_info::cache_compatible_at_startup());
-            assert(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 0);
-            assert(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 0);
-        }
-        ::unsetenv(launcher_board_info::kCompatibleEnv);
+    // An empty environment value falls back to the devicetree path.
+    ::setenv(launcher_board_info::kCompatibleEnv, "", 1);
+    cp0_cpos_kv_clear();
+    if (::access(launcher_board_info::kCompatiblePath, F_OK) != 0) {
+        CHECK(!launcher_board_info::cache_compatible_at_startup());
+        CHECK(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 0);
+        CHECK(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 0);
     }
-
-    return 0;
+    ::unsetenv(launcher_board_info::kCompatibleEnv);
 }

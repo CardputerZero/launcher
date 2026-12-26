@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_text_file.h"
 
-#include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -22,7 +24,7 @@ public:
     {
         char path[] = "/tmp/zclaw-text-file-test-XXXXXX";
         const char *created = ::mkdtemp(path);
-        assert(created);
+        REQUIRE(created != nullptr);
         path_ = created;
     }
 
@@ -40,21 +42,21 @@ private:
 
 }  // namespace
 
-int main()
+TEST_CASE("zclaw_text_file reads files and reports missing/error states")
 {
     TemporaryDirectory temporary;
     zclaw::TextFileReadResult result =
         zclaw::read_text_file((temporary.path() / "missing").string());
-    assert(result.status == zclaw::TextFileReadStatus::NotFound);
-    assert(result.contents.empty());
-    assert(result.error.empty());
+    CHECK(result.status == zclaw::TextFileReadStatus::NotFound);
+    CHECK(result.contents.empty());
+    CHECK(result.error.empty());
 
     const fs::path empty = temporary.path() / "empty";
     std::ofstream(empty).close();
     result = zclaw::read_text_file(empty.string());
-    assert(result.status == zclaw::TextFileReadStatus::Loaded);
-    assert(result.contents.empty());
-    assert(result.error.empty());
+    CHECK(result.status == zclaw::TextFileReadStatus::Loaded);
+    CHECK(result.contents.empty());
+    CHECK(result.error.empty());
 
     const fs::path content = temporary.path() / "content";
     const char raw_contents[] = "first\nsecond\0tail";
@@ -63,12 +65,11 @@ int main()
     output.write(expected.data(), static_cast<std::streamsize>(expected.size()));
     output.close();
     result = zclaw::read_text_file(content.string());
-    assert(result.status == zclaw::TextFileReadStatus::Loaded);
-    assert(result.contents == expected);
+    CHECK(result.status == zclaw::TextFileReadStatus::Loaded);
+    CHECK(result.contents == expected);
 
     result = zclaw::read_text_file(temporary.path().string());
-    assert(result.status == zclaw::TextFileReadStatus::Error);
-    assert(result.contents.empty());
-    assert(!result.error.empty());
-    return 0;
+    CHECK(result.status == zclaw::TextFileReadStatus::Error);
+    CHECK(result.contents.empty());
+    CHECK(!result.error.empty());
 }

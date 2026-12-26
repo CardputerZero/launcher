@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../src/cp0/cp0_bluetooth_recovery.hpp"
 
-#include <cassert>
 #include <stdexcept>
 #include <vector>
 
-int main()
+TEST_CASE("bluetooth recovery powers off then on and reports completion errors")
 {
     using namespace cp0::bluetooth::recovery;
     for (int off_code : {0, -1}) {
@@ -27,22 +29,27 @@ int main()
                 result = code;
                 detail = std::move(data);
             });
-            assert(requests == std::vector<bool>{false});
-            assert(completions == 0);
+            CHECK(requests == std::vector<bool>{false});
+            CHECK(completions == 0);
             auto off_done = std::move(pending);
             off_done(off_code, off_code == 0 ? "ok" : "timeout");
-            assert((requests == std::vector<bool>{false, true}));
-            assert(completions == 0);
+            CHECK((requests == std::vector<bool>{false, true}));
+            CHECK(completions == 0);
             // Completion remains alive after the initiating call has returned.
             auto on_done = std::move(pending);
             on_done(on_code, on_code == 0 ? "" : "adapter unavailable");
-            assert(completions == 1);
-            assert((result == 0) == (off_code == 0 && on_code == 0));
-            if (on_code != 0) assert(detail == "Bluetooth power-on failed.");
-            else if (off_code != 0) assert(detail == "Bluetooth power-off failed.");
-            else assert(detail.empty());
+            CHECK(completions == 1);
+            CHECK((result == 0) == (off_code == 0 && on_code == 0));
+            if (on_code != 0) CHECK(detail == "Bluetooth power-on failed.");
+            else if (off_code != 0) CHECK(detail == "Bluetooth power-off failed.");
+            else CHECK(detail.empty());
         }
     }
+}
+
+TEST_CASE("bluetooth recovery treats a throwing power dispatch as a failed step")
+{
+    using namespace cp0::bluetooth::recovery;
     for (bool fail_on : {false, true}) {
         std::vector<bool> requests;
         int completions = 0;
@@ -51,10 +58,10 @@ int main()
             if (enabled == fail_on) throw std::runtime_error("dispatch failed");
             done(0, {});
         }, [&](int code, std::string) {
-            assert(code != 0);
+            CHECK(code != 0);
             ++completions;
         });
-        assert((requests == std::vector<bool>{false, true}));
-        assert(completions == 1);
+        CHECK((requests == std::vector<bool>{false, true}));
+        CHECK(completions == 1);
     }
 }

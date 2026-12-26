@@ -4,21 +4,26 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_request_id.h"
 
-#include <cassert>
 #include <mutex>
 #include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
-int main()
+TEST_CASE("request id generator produces a fixed prefix and increments sequence")
 {
     zclaw::RequestIdGenerator fixed([] { return 1234567890U; });
-    assert(fixed.next() == "zclaw-ui-1234567890-0");
-    assert(fixed.next() == "zclaw-ui-1234567890-1");
+    CHECK(fixed.next() == "zclaw-ui-1234567890-0");
+    CHECK(fixed.next() == "zclaw-ui-1234567890-1");
+}
 
+TEST_CASE("request id generator produces unique ids under concurrent use")
+{
     constexpr int kThreadCount = 8;
     constexpr int kIdsPerThread = 500;
     zclaw::RequestIdGenerator concurrent([] { return 42U; });
@@ -41,9 +46,8 @@ int main()
         thread.join();
 
     const std::set<std::string> unique(ids.begin(), ids.end());
-    assert(ids.size() == kThreadCount * kIdsPerThread);
-    assert(unique.size() == ids.size());
+    CHECK(ids.size() == kThreadCount * kIdsPerThread);
+    CHECK(unique.size() == ids.size());
     for (const std::string &id : ids)
-        assert(id.rfind("zclaw-ui-42-", 0) == 0);
-    return 0;
+        CHECK(id.rfind("zclaw-ui-42-", 0) == 0);
 }

@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0/cp0_keyboard_hotplug_policy.h"
 #include "cp0_device_config_file.hpp"
 #include "hal_lvgl_bsp.h"
 
-#include <cassert>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -28,10 +30,10 @@ std::string g_config_path;
 void write_config(const std::string &content)
 {
     std::ofstream file(g_config_path, std::ios::binary | std::ios::trunc);
-    assert(file.good());
+    REQUIRE(file.good());
     file.write(content.data(), static_cast<std::streamsize>(content.size()));
     file.close();
-    assert(file.good());
+    REQUIRE(file.good());
 }
 
 int read_flag()
@@ -44,47 +46,46 @@ int read_flag()
 
 }  // namespace
 
-int main()
+TEST_CASE("device config file external_keyboard parsing and error handling")
 {
     char directory[] = "/tmp/cp0-device-config-XXXXXX";
-    assert(mkdtemp(directory) != nullptr);
+    REQUIRE(mkdtemp(directory) != nullptr);
     const std::filesystem::path config_dir =
         std::filesystem::path(directory) / ".config" / "cardputerzero";
     std::filesystem::create_directories(config_dir);
     g_config_path = (config_dir / "config.json").string();
-    assert(setenv("HOME", directory, 1) == 0);
+    REQUIRE(setenv("HOME", directory, 1) == 0);
 
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
 
     write_config("{\"external_keyboard\": 1}\n");
-    assert(read_flag() == 1);
+    CHECK(read_flag() == 1);
     write_config("{\"external_keyboard\": 0}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": \"1\"}\n");
-    assert(read_flag() == 1);
+    CHECK(read_flag() == 1);
     write_config("{\"external_keyboard\": \"01\"}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": \"1abc\"}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": \"1.5\"}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": \" 1\"}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": 2}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": -1}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"other\": 1}\n");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config("{\"external_keyboard\": 1");
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     write_config(std::string(1024u * 1024u + 1u, ' '));
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
 
     std::filesystem::remove(g_config_path);
     std::filesystem::create_directory(g_config_path);
-    assert(read_flag() == 0);
+    CHECK(read_flag() == 0);
     std::filesystem::remove(g_config_path);
     std::filesystem::remove_all(directory);
-    return 0;
 }

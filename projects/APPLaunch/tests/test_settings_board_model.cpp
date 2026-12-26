@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/board_info_model.hpp"
 #include "cp0_cpos_kv.h"
 #include "cp0_enum_cast.h"
 
-#include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -40,44 +42,51 @@ std::string build_nul_list(const std::vector<std::string> &items)
 void write_file(const std::string &path, const std::string &content)
 {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    assert(file);
+    CHECK(file.good());
     file.write(content.data(), static_cast<std::streamsize>(content.size()));
-    assert(file.good());
+    CHECK(file.good());
 }
 
 void expect_lines(const std::vector<std::string> &actual,
                   const std::vector<std::string> &expected)
 {
-    assert(actual == expected);
+    CHECK(actual == expected);
 }
 
 void seed_stale_cache()
 {
-    assert(cp0_cpos_kv_set_str(launcher_board_info::kCompatibleKvKey, "stale\nvalue") == 1);
-    assert(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
-                               CP0_ENUM_CAST_INT(launcher_board_info::BoardType::CardputerZero)) == 1);
+    CHECK(cp0_cpos_kv_set_str(launcher_board_info::kCompatibleKvKey, "stale\nvalue") == 1);
+    CHECK(cp0_cpos_kv_set_int(launcher_board_info::kBoardTypeKvKey,
+                              CP0_ENUM_CAST_INT(launcher_board_info::BoardType::CardputerZero)) == 1);
 }
 
 void expect_cache_cleared()
 {
-    assert(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 0);
-    assert(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 0);
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 0);
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 0);
     expect_lines(launcher_board_info::cached_compatible_lines(), {});
 }
 
-void test_constants()
+} // namespace
+
+TEST_CASE("board info: clean KV cache before the suite")
 {
-    using launcher_board_info::BoardType;
-    assert(std::string(launcher_board_info::kCompatiblePath) ==
-           "/sys/firmware/devicetree/base/compatible");
-    assert(std::string(launcher_board_info::kCompatibleKvKey) == "board.compatible");
-    assert(std::string(launcher_board_info::kBoardTypeKvKey) == "board_type");
-    assert(CP0_ENUM_CAST_INT(BoardType::Unknown) == 0);
-    assert(CP0_ENUM_CAST_INT(BoardType::CardputerZero) == 1);
-    assert(CP0_ENUM_CAST_INT(BoardType::CardputerQ) == 2);
+    cp0_cpos_kv_clear();
 }
 
-void test_parse_devicetree_nul_list()
+TEST_CASE("board info constants")
+{
+    using launcher_board_info::BoardType;
+    CHECK(std::string(launcher_board_info::kCompatiblePath) ==
+          "/sys/firmware/devicetree/base/compatible");
+    CHECK(std::string(launcher_board_info::kCompatibleKvKey) == "board.compatible");
+    CHECK(std::string(launcher_board_info::kBoardTypeKvKey) == "board_type");
+    CHECK(CP0_ENUM_CAST_INT(BoardType::Unknown) == 0);
+    CHECK(CP0_ENUM_CAST_INT(BoardType::CardputerZero) == 1);
+    CHECK(CP0_ENUM_CAST_INT(BoardType::CardputerQ) == 2);
+}
+
+TEST_CASE("parse_compatible devicetree NUL list")
 {
     using launcher_board_info::parse_compatible;
     const std::string raw =
@@ -87,7 +96,7 @@ void test_parse_devicetree_nul_list()
     expect_lines(parse_compatible(nul_terminated("single-board")), {"single-board"});
 }
 
-void test_parse_newline_and_crlf_separators()
+TEST_CASE("parse_compatible newline and CRLF separators")
 {
     using launcher_board_info::parse_compatible;
     expect_lines(parse_compatible("alpha\nbeta\ngamma\n"), {"alpha", "beta", "gamma"});
@@ -96,7 +105,7 @@ void test_parse_newline_and_crlf_separators()
     expect_lines(parse_compatible("alpha\n\rbeta\n\ngamma"), {"alpha", "beta", "gamma"});
 }
 
-void test_parse_trims_whitespace()
+TEST_CASE("parse_compatible trims whitespace")
 {
     using launcher_board_info::parse_compatible;
     expect_lines(parse_compatible("  alpha  \n\tbeta\t\r\n  gamma delta  "),
@@ -104,7 +113,7 @@ void test_parse_trims_whitespace()
     expect_lines(parse_compatible(nul_terminated("  spaced,board  ")), {"spaced,board"});
 }
 
-void test_parse_drops_empty_segments()
+TEST_CASE("parse_compatible drops empty segments")
 {
     using launcher_board_info::parse_compatible;
     const std::string raw = build_nul_list({"", "alpha", "", "", "beta", ""});
@@ -112,7 +121,7 @@ void test_parse_drops_empty_segments()
     expect_lines(parse_compatible(build_nul_list({"  ", "\t", "", "gamma"})), {"gamma"});
 }
 
-void test_parse_empty_and_nul_only()
+TEST_CASE("parse_compatible empty and NUL-only input")
 {
     using launcher_board_info::parse_compatible;
     expect_lines(parse_compatible(""), {});
@@ -121,7 +130,7 @@ void test_parse_empty_and_nul_only()
     expect_lines(parse_compatible(nul_terminated("   ")), {});
 }
 
-void test_parse_preserves_commas_and_internal_spaces()
+TEST_CASE("parse_compatible preserves commas and internal spaces")
 {
     using launcher_board_info::parse_compatible;
     expect_lines(parse_compatible(nul_terminated("m5stack,cardputer zero v1")),
@@ -130,7 +139,7 @@ void test_parse_preserves_commas_and_internal_spaces()
                  {"m5stack,cardputer zero v1", "m5stack,cardputerzero"});
 }
 
-void test_parse_sanitizes_control_bytes()
+TEST_CASE("parse_compatible sanitizes control bytes")
 {
     using launcher_board_info::parse_compatible;
     expect_lines(parse_compatible(nul_terminated("alpha\x01" "beta")), {"alpha beta"});
@@ -142,15 +151,15 @@ void test_parse_sanitizes_control_bytes()
                  {"\xe5\x8e\x82" "model"});
 }
 
-void test_encode()
+TEST_CASE("encode_compatible output")
 {
     using launcher_board_info::encode_compatible;
-    assert(encode_compatible({}) == "");
-    assert(encode_compatible({"only"}) == "only");
-    assert(encode_compatible({"alpha", "beta", "gamma"}) == "alpha\nbeta\ngamma");
+    CHECK(encode_compatible({}) == "");
+    CHECK(encode_compatible({"only"}) == "only");
+    CHECK(encode_compatible({"alpha", "beta", "gamma"}) == "alpha\nbeta\ngamma");
 }
 
-void test_encode_parse_roundtrip()
+TEST_CASE("encode_compatible and parse_compatible roundtrip")
 {
     using launcher_board_info::encode_compatible;
     using launcher_board_info::parse_compatible;
@@ -159,209 +168,188 @@ void test_encode_parse_roundtrip()
     expect_lines(parsed, {"alpha", "beta,gamma", "delta"});
 
     const std::string encoded = encode_compatible(parsed);
-    assert(encoded == "alpha\nbeta,gamma\ndelta");
+    CHECK(encoded == "alpha\nbeta,gamma\ndelta");
     expect_lines(parse_compatible(encoded), parsed);
-    assert(encode_compatible(parse_compatible(encoded)) == encoded);
+    CHECK(encode_compatible(parse_compatible(encoded)) == encoded);
 }
 
-void test_cache_file_to_kv()
+TEST_CASE("cache_compatible_file stores compatible list in KV")
 {
     using launcher_board_info::BoardType;
     std::remove(kTempPath);
     write_file(kTempPath,
                build_nul_list({"raspberrypi,compute-module-4", "m5stack,cardputerzero"}));
-    assert(launcher_board_info::cache_compatible_file(kTempPath));
-    assert(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 1);
-    assert(cp0_cpos_kv_type(launcher_board_info::kCompatibleKvKey) == CP0_CPOS_KV_TYPE_STRING);
+    CHECK(launcher_board_info::cache_compatible_file(kTempPath));
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 1);
+    CHECK(cp0_cpos_kv_type(launcher_board_info::kCompatibleKvKey) == CP0_CPOS_KV_TYPE_STRING);
 
     std::string stored;
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "raspberrypi,compute-module-4\nm5stack,cardputerzero");
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "raspberrypi,compute-module-4\nm5stack,cardputerzero");
     expect_lines(launcher_board_info::cached_compatible_lines(),
                  {"raspberrypi,compute-module-4", "m5stack,cardputerzero"});
-    assert(cp0_cpos_kv_type(launcher_board_info::kBoardTypeKvKey) == CP0_CPOS_KV_TYPE_INT);
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::Unknown));
-    assert(launcher_board_info::board_type() == BoardType::Unknown);
+    CHECK(cp0_cpos_kv_type(launcher_board_info::kBoardTypeKvKey) == CP0_CPOS_KV_TYPE_INT);
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::Unknown));
+    CHECK(launcher_board_info::board_type() == BoardType::Unknown);
     std::remove(kTempPath);
 }
 
-void test_cache_missing_file_removes_key()
+TEST_CASE("cache_compatible_file missing path removes KV keys")
 {
     std::remove(kMissingPath);
     seed_stale_cache();
-    assert(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 1);
-    assert(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 1);
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kCompatibleKvKey) == 1);
+    CHECK(cp0_cpos_kv_has(launcher_board_info::kBoardTypeKvKey) == 1);
 
-    assert(!launcher_board_info::cache_compatible_file(kMissingPath));
+    CHECK(!launcher_board_info::cache_compatible_file(kMissingPath));
     expect_cache_cleared();
 
     /* A directory is unreadable as a compatible list: it must also remove the key. */
     seed_stale_cache();
-    assert(!launcher_board_info::cache_compatible_file("/tmp"));
+    CHECK(!launcher_board_info::cache_compatible_file("/tmp"));
     expect_cache_cleared();
 }
 
-void test_cache_empty_file_removes_key()
+TEST_CASE("cache_compatible_file empty file removes KV keys")
 {
     seed_stale_cache();
     write_file(kTempPath, "");
-    assert(!launcher_board_info::cache_compatible_file(kTempPath));
+    CHECK(!launcher_board_info::cache_compatible_file(kTempPath));
     expect_cache_cleared();
 
     seed_stale_cache();
     write_file(kTempPath, build_nul_list({"", "   ", "\t"}));
-    assert(!launcher_board_info::cache_compatible_file(kTempPath));
+    CHECK(!launcher_board_info::cache_compatible_file(kTempPath));
     expect_cache_cleared();
     std::remove(kTempPath);
 }
 
-void test_cache_overwrite()
+TEST_CASE("cache_compatible_file overwrites previous cache")
 {
     using launcher_board_info::BoardType;
     write_file(kTempPath, build_nul_list({"raspberrypi,0-compute-module", "first-board-v2"}));
-    assert(launcher_board_info::cache_compatible_file(kTempPath));
+    CHECK(launcher_board_info::cache_compatible_file(kTempPath));
     expect_lines(launcher_board_info::cached_compatible_lines(),
                  {"raspberrypi,0-compute-module", "first-board-v2"});
     std::string stored;
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "raspberrypi,0-compute-module\nfirst-board-v2");
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::CardputerZero));
-    assert(launcher_board_info::board_type() == BoardType::CardputerZero);
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "raspberrypi,0-compute-module\nfirst-board-v2");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::CardputerZero));
+    CHECK(launcher_board_info::board_type() == BoardType::CardputerZero);
 
     write_file(kTempPath, "  arduino,imola  \r\nsecond-board-alt\r\n");
-    assert(launcher_board_info::cache_compatible_file(kTempPath));
+    CHECK(launcher_board_info::cache_compatible_file(kTempPath));
     expect_lines(launcher_board_info::cached_compatible_lines(),
                  {"arduino,imola", "second-board-alt"});
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "arduino,imola\nsecond-board-alt");
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::CardputerQ));
-    assert(launcher_board_info::board_type() == BoardType::CardputerQ);
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "arduino,imola\nsecond-board-alt");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::CardputerQ));
+    CHECK(launcher_board_info::board_type() == BoardType::CardputerQ);
 
     write_file(kSecondTempPath, build_nul_list({"third-board"}));
-    assert(launcher_board_info::cache_compatible_file(kSecondTempPath));
+    CHECK(launcher_board_info::cache_compatible_file(kSecondTempPath));
     expect_lines(launcher_board_info::cached_compatible_lines(), {"third-board"});
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "third-board");
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::Unknown));
-    assert(launcher_board_info::board_type() == BoardType::Unknown);
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "third-board");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::Unknown));
+    CHECK(launcher_board_info::board_type() == BoardType::Unknown);
 
     std::remove(kTempPath);
     std::remove(kSecondTempPath);
 }
 
-void test_cached_lines_absent_or_empty()
+TEST_CASE("cached_compatible_lines absent or empty")
 {
     cp0_cpos_kv_remove(launcher_board_info::kCompatibleKvKey);
     expect_lines(launcher_board_info::cached_compatible_lines(), {});
 
-    assert(cp0_cpos_kv_set_str(launcher_board_info::kCompatibleKvKey, "") == 1);
+    CHECK(cp0_cpos_kv_set_str(launcher_board_info::kCompatibleKvKey, "") == 1);
     expect_lines(launcher_board_info::cached_compatible_lines(), {});
 
-    assert(cp0_cpos_kv_set_str(launcher_board_info::kCompatibleKvKey, "  \n \t ") == 1);
+    CHECK(cp0_cpos_kv_set_str(launcher_board_info::kCompatibleKvKey, "  \n \t ") == 1);
     expect_lines(launcher_board_info::cached_compatible_lines(), {});
 
-    assert(cp0_cpos_kv_set_int(launcher_board_info::kCompatibleKvKey, 7) == 1);
+    CHECK(cp0_cpos_kv_set_int(launcher_board_info::kCompatibleKvKey, 7) == 1);
     expect_lines(launcher_board_info::cached_compatible_lines(), {});
     cp0_cpos_kv_remove(launcher_board_info::kCompatibleKvKey);
 }
 
-void test_cache_at_startup_when_path_absent()
-{
-    std::ifstream probe(launcher_board_info::kCompatiblePath, std::ios::binary);
-    if (probe) return;
-
-    seed_stale_cache();
-    assert(!launcher_board_info::cache_compatible_at_startup());
-    expect_cache_cleared();
-}
-
-void test_cache_compatible_content()
+TEST_CASE("cache_compatible_content updates board type")
 {
     using launcher_board_info::BoardType;
     cp0_cpos_kv_clear();
-    assert(launcher_board_info::cache_compatible_content("  arduino,imola \n brcm,bcm2712 "));
+    CHECK(launcher_board_info::cache_compatible_content("  arduino,imola \n brcm,bcm2712 "));
     std::string stored;
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "arduino,imola\nbrcm,bcm2712");
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::CardputerQ));
-    assert(launcher_board_info::board_type() == BoardType::CardputerQ);
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "arduino,imola\nbrcm,bcm2712");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::CardputerQ));
+    CHECK(launcher_board_info::board_type() == BoardType::CardputerQ);
 
-    assert(launcher_board_info::cache_compatible_content("raspberrypi,0-compute-module"));
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::CardputerZero));
+    CHECK(launcher_board_info::cache_compatible_content("raspberrypi,0-compute-module"));
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::CardputerZero));
 
-    assert(launcher_board_info::cache_compatible_content("unknown,board"));
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::Unknown));
+    CHECK(launcher_board_info::cache_compatible_content("unknown,board"));
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::Unknown));
 
     seed_stale_cache();
-    assert(!launcher_board_info::cache_compatible_content(" \n\t "));
+    CHECK(!launcher_board_info::cache_compatible_content(" \n\t "));
     expect_cache_cleared();
     seed_stale_cache();
-    assert(!launcher_board_info::cache_compatible_content(""));
+    CHECK(!launcher_board_info::cache_compatible_content(""));
     expect_cache_cleared();
 }
 
-void test_cache_at_startup_uses_environment_override()
+TEST_CASE("cache_compatible_at_startup uses environment override")
 {
     using launcher_board_info::BoardType;
     const char *env_name = launcher_board_info::kCompatibleEnv;
 
     seed_stale_cache();
-    assert(::setenv(env_name, "arduino,imola", 1) == 0);
-    assert(launcher_board_info::cache_compatible_at_startup());
+    CHECK(::setenv(env_name, "arduino,imola", 1) == 0);
+    CHECK(launcher_board_info::cache_compatible_at_startup());
     std::string stored;
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "arduino,imola");
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::CardputerQ));
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "arduino,imola");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::CardputerQ));
 
-    assert(::setenv(env_name, "  raspberrypi,0-compute-module\r\n  brcm,bcm2712", 1) == 0);
-    assert(launcher_board_info::cache_compatible_at_startup());
-    assert(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
-    assert(stored == "raspberrypi,0-compute-module\nbrcm,bcm2712");
-    assert(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
-           CP0_ENUM_CAST_INT(BoardType::CardputerZero));
+    CHECK(::setenv(env_name, "  raspberrypi,0-compute-module\r\n  brcm,bcm2712", 1) == 0);
+    CHECK(launcher_board_info::cache_compatible_at_startup());
+    CHECK(cp0_cpos_kv_get_value(launcher_board_info::kCompatibleKvKey, stored));
+    CHECK(stored == "raspberrypi,0-compute-module\nbrcm,bcm2712");
+    CHECK(cp0_cpos_kv_get_int(launcher_board_info::kBoardTypeKvKey, -1) ==
+          CP0_ENUM_CAST_INT(BoardType::CardputerZero));
 
     // Empty environment value must fall back to the devicetree path; only
     // assert that on hosts where the devicetree file exists or not.
-    assert(::setenv(env_name, "", 1) == 0);
+    CHECK(::setenv(env_name, "", 1) == 0);
     std::ifstream probe(launcher_board_info::kCompatiblePath, std::ios::binary);
     if (!probe) {
         seed_stale_cache();
-        assert(!launcher_board_info::cache_compatible_at_startup());
+        CHECK(!launcher_board_info::cache_compatible_at_startup());
         expect_cache_cleared();
     }
-    assert(::unsetenv(env_name) == 0);
+    CHECK(::unsetenv(env_name) == 0);
 }
 
-} // namespace
-
-int main()
+TEST_CASE("cache_compatible_at_startup with absent devicetree path")
 {
-    cp0_cpos_kv_clear();
-    test_constants();
-    test_parse_devicetree_nul_list();
-    test_parse_newline_and_crlf_separators();
-    test_parse_trims_whitespace();
-    test_parse_drops_empty_segments();
-    test_parse_empty_and_nul_only();
-    test_parse_preserves_commas_and_internal_spaces();
-    test_parse_sanitizes_control_bytes();
-    test_encode();
-    test_encode_parse_roundtrip();
-    test_cache_file_to_kv();
-    test_cache_missing_file_removes_key();
-    test_cache_empty_file_removes_key();
-    test_cache_overwrite();
-    test_cached_lines_absent_or_empty();
-    test_cache_compatible_content();
-    test_cache_at_startup_uses_environment_override();
-    test_cache_at_startup_when_path_absent();
+    std::ifstream probe(launcher_board_info::kCompatiblePath, std::ios::binary);
+    if (probe) return;
+
+    seed_stale_cache();
+    CHECK(!launcher_board_info::cache_compatible_at_startup());
+    expect_cache_cleared();
+}
+
+TEST_CASE("board info: clean KV cache after the suite")
+{
     cp0_cpos_kv_clear();
 }

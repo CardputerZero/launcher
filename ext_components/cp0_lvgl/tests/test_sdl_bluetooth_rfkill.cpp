@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "sdl_bluetooth_settings.hpp"
 
 #include "cp0_bluetooth_api_contract.hpp"
@@ -12,7 +15,6 @@
 #include "hal_lvgl_bsp.h"
 
 #include <atomic>
-#include <cassert>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -68,7 +70,7 @@ extern "C" int hal_bt_scan(hal_bt_device_t *, int)
     return 0;
 }
 
-int main()
+TEST_CASE("SDL bluetooth rfkill settings")
 {
     sdl_bluetooth_settings::reset_simulated_rfkill();
     sdl_bluetooth_settings::register_api();
@@ -77,14 +79,16 @@ int main()
     // unblocking succeeds without touching the simulated radio or scan state.
     {
         const Reply status = send({"BtRfkillStatus"});
-        assert(status.callbacks == 1);
-        assert(status.code == 0 && status.data == "unblocked");
+        CHECK(status.callbacks == 1);
+        CHECK(status.code == 0);
+        CHECK(status.data == "unblocked");
         const Reply unblock = send({"BtRfkillUnblock"});
-        assert(unblock.callbacks == 1);
-        assert(unblock.code == 0 && unblock.data.empty());
-        assert(power_writes.load() == 0);
-        assert(scan_calls.load() == 0);
-        assert(captured_power == 0);
+        CHECK(unblock.callbacks == 1);
+        CHECK(unblock.code == 0);
+        CHECK(unblock.data.empty());
+        CHECK(power_writes.load() == 0);
+        CHECK(scan_calls.load() == 0);
+        CHECK(captured_power == 0);
     }
 
     // Injected results are returned verbatim and never change other state.
@@ -97,44 +101,46 @@ int main()
         sdl_bluetooth_settings::set_simulated_rfkill(simulated);
 
         const Reply status = send({"BtRfkillStatus"});
-        assert(status.code == 0 && status.data == "soft");
+        CHECK(status.code == 0);
+        CHECK(status.data == "soft");
         const Reply unblock = send({"BtRfkillUnblock"});
-        assert(unblock.code == -1 && unblock.data == "permission-denied");
-        assert(power_writes.load() == 0);
-        assert(scan_calls.load() == 0);
+        CHECK(unblock.code == -1);
+        CHECK(unblock.data == "permission-denied");
+        CHECK(power_writes.load() == 0);
+        CHECK(scan_calls.load() == 0);
 
         simulated.status_code = -1;
         simulated.status_data = "no-device";
         simulated.unblock_code = -1;
         simulated.unblock_data = "hard-blocked";
         sdl_bluetooth_settings::set_simulated_rfkill(simulated);
-        assert(send({"BtRfkillStatus"}).data == "no-device");
+        CHECK(send({"BtRfkillStatus"}).data == "no-device");
         const Reply hard = send({"BtRfkillUnblock"});
-        assert(hard.code == -1 && hard.data == "hard-blocked");
-        assert(power_writes.load() == 0);
+        CHECK(hard.code == -1);
+        CHECK(hard.data == "hard-blocked");
+        CHECK(power_writes.load() == 0);
     }
 
     // Arguments are rejected by the shared contract for both new commands.
     {
         const Reply status = send({"BtRfkillStatus", "0"});
-        assert(status.callbacks == 1 && status.code != 0);
+        CHECK((status.callbacks == 1 && status.code != 0));
         const Reply unblock = send({"BtRfkillUnblock", "bluetooth"});
-        assert(unblock.callbacks == 1 && unblock.code != 0);
-        assert(send({"BtRfkillUnblock", "wlan"}).code != 0);
-        assert(power_writes.load() == 0);
+        CHECK((unblock.callbacks == 1 && unblock.code != 0));
+        CHECK(send({"BtRfkillUnblock", "wlan"}).code != 0);
+        CHECK(power_writes.load() == 0);
     }
 
     sdl_bluetooth_settings::reset_simulated_rfkill();
-    assert(send({"BtRfkillStatus"}).code == 0);
-    assert(send({"BtRfkillStatus"}).data == "unblocked");
-    assert(send({"BtRfkillUnblock"}).code == 0);
+    CHECK(send({"BtRfkillStatus"}).code == 0);
+    CHECK(send({"BtRfkillStatus"}).data == "unblocked");
+    CHECK(send({"BtRfkillUnblock"}).code == 0);
 
     // BlueZ power commands still drive the simulated HAL; rfkill commands do not.
-    assert(send({"BtPower", "1"}).code == 0);
-    assert(power_writes.load() == 1);
-    assert(send({"BtRfkillStatus"}).data == "unblocked");
-    assert(power_writes.load() == 1);
+    CHECK(send({"BtPower", "1"}).code == 0);
+    CHECK(power_writes.load() == 1);
+    CHECK(send({"BtRfkillStatus"}).data == "unblocked");
+    CHECK(power_writes.load() == 1);
 
     std::printf("SDL bluetooth rfkill tests passed\n");
-    return 0;
 }

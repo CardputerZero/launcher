@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 // Exercise the production backend with command execution replaced below.
 #include "../src/cp0/cp0_lvgl_network.cpp"
 
@@ -81,7 +84,7 @@ int cp0_process_commands::capture_argv_with_timeout(
     return 0;
 }
 
-int main()
+TEST_CASE("wifi connection recovery and diagnostics")
 {
     WifiSystem wifi;
     // Keep status refresh deterministic after the production worker is joined.
@@ -93,114 +96,114 @@ int main()
         commands = {};
         commands.device = "wlan0:wifi:connected:OldNetwork\n";
         commands.activation_results = {{10, missing_key}, {0, "Connection successfully activated"}};
-        assert(wifi.connect("NewNetwork", "newpassword", hidden) == 0);
-        assert(commands.activations == 2 && commands.deletions == 1 && commands.disconnects == 0);
-        assert((commands.operations == std::vector<std::string>{"activate", "delete-target", "activate"}));
+        CHECK(wifi.connect("NewNetwork", "newpassword", hidden) == 0);
+        CHECK((commands.activations == 2 && commands.deletions == 1 && commands.disconnects == 0));
+        CHECK((commands.operations == std::vector<std::string>{"activate", "delete-target", "activate"}));
         std::vector<std::string> recovered_args = {
             "nmcli", "--wait", "20", "dev", "wifi", "connect", "NewNetwork", "password", "newpassword"};
         if (hidden) recovered_args.insert(recovered_args.end(), {"hidden", "yes"});
-        assert(commands.activation_args == recovered_args);
-        assert(wifi.get_status().connected);
+        CHECK(commands.activation_args == recovered_args);
+        CHECK(wifi.get_status().connected);
 
         // Recovery is bounded even when the recreated profile has the same error.
         commands = {};
         commands.activation_results = {{10, missing_key}, {10, missing_key}};
-        assert(wifi.connect("NewNetwork", "newpassword", hidden) == CP0_WIFI_ERROR_SERVICE);
-        assert(commands.activations == 2 && commands.deletions == 2);
+        CHECK(wifi.connect("NewNetwork", "newpassword", hidden) == CP0_WIFI_ERROR_SERVICE);
+        CHECK((commands.activations == 2 && commands.deletions == 2));
 
         commands = {};
         commands.activation_results = {{10, missing_key}, {10, "Authentication failed"}};
-        assert(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
-        assert(commands.activations == 2 && commands.deletions == 2);
+        CHECK(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
+        CHECK((commands.activations == 2 && commands.deletions == 2));
 
         commands = {};
         commands.activation_results = {{10, missing_key}};
         commands.deletion_result = CP0_WIFI_ERROR_SERVICE;
-        assert(wifi.connect("NewNetwork", "newpassword", hidden) == CP0_WIFI_ERROR_SERVICE);
-        assert(commands.activations == 1 && commands.deletions == 1);
+        CHECK(wifi.connect("NewNetwork", "newpassword", hidden) == CP0_WIFI_ERROR_SERVICE);
+        CHECK((commands.activations == 1 && commands.deletions == 1));
 
         commands = {};
         commands.activation_result = 10;
         commands.error = "Secrets were required, but not provided";
         commands.after = "wlan0:wifi:connecting (need authentication):NewNetwork\n";
-        assert(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
-        assert(!wifi.get_status().connected);
-        assert(commands.activations == 1);
-        assert(commands.deletions == 1);
+        CHECK(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
+        CHECK(!wifi.get_status().connected);
+        CHECK(commands.activations == 1);
+        CHECK(commands.deletions == 1);
 
         // A stale snapshot or automatic reconnection must not erase a failure.
         commands = {};
         commands.activation_result = 10;
         commands.error = "Authentication failed";
-        assert(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
-        assert(commands.activations == 1);
+        CHECK(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
+        CHECK(commands.activations == 1);
 
         commands = {};
         commands.device = commands.after;
         commands.activation_result = 10;
         commands.error = "Authentication failed";
-        assert(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
-        assert(commands.disconnects == 1);
-        assert(commands.activations == 1);
+        CHECK(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_AUTH);
+        CHECK(commands.disconnects == 1);
+        CHECK(commands.activations == 1);
 
         commands = {};
         commands.activation_result = -ETIMEDOUT;
-        assert(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_TIMEOUT);
+        CHECK(wifi.connect("NewNetwork", "wrongpass", hidden) == CP0_WIFI_ERROR_TIMEOUT);
 
         commands = {};
         commands.after = "wlan0:wifi:connecting (configuring):NewNetwork\n";
-        assert(wifi.connect("NewNetwork", "password", hidden) != 0);
+        CHECK(wifi.connect("NewNetwork", "password", hidden) != 0);
 
         commands = {};
         commands.after = "wlan0:wifi:connected:OtherNetwork\n";
-        assert(wifi.connect("NewNetwork", "password", hidden) != 0);
+        CHECK(wifi.connect("NewNetwork", "password", hidden) != 0);
 
         commands = {};
         commands.device = commands.after;
-        assert(wifi.connect("NewNetwork", "newpassword", hidden) == 0);
-        assert(commands.disconnects == 1);
-        assert(commands.activations == 1);
+        CHECK(wifi.connect("NewNetwork", "newpassword", hidden) == 0);
+        CHECK(commands.disconnects == 1);
+        CHECK(commands.activations == 1);
         std::vector<std::string> expected = {
             "nmcli", "--wait", "20", "dev", "wifi", "connect", "NewNetwork", "password", "newpassword"};
         if (hidden) expected.insert(expected.end(), {"hidden", "yes"});
-        assert(commands.activation_args == expected);
-        assert(wifi.connect("NewNetwork", "newpassword", hidden) == 0);
-        assert(commands.disconnects == 2);
-        assert(commands.activations == 2);
+        CHECK(commands.activation_args == expected);
+        CHECK(wifi.connect("NewNetwork", "newpassword", hidden) == 0);
+        CHECK(commands.disconnects == 2);
+        CHECK(commands.activations == 2);
 
         commands = {};
         commands.device = commands.after;
         commands.disconnect_result = CP0_WIFI_ERROR_SERVICE;
-        assert(wifi.connect("NewNetwork", "newpassword", hidden) == CP0_WIFI_ERROR_SERVICE);
-        assert(commands.activations == 0);
+        CHECK(wifi.connect("NewNetwork", "newpassword", hidden) == CP0_WIFI_ERROR_SERVICE);
+        CHECK(commands.activations == 0);
 
         commands = {};
-        assert(wifi.connect("NewNetwork", nullptr, hidden) == 0);
-        assert(commands.activations == 1);
+        CHECK(wifi.connect("NewNetwork", nullptr, hidden) == 0);
+        CHECK(commands.activations == 1);
     }
 
     // Preserve saved credentials when the caller did not provide a replacement password.
     commands = {};
     commands.activation_result = 10;
     commands.error = "802-11-wireless-security.key-mgmt: property is missing";
-    assert(wifi.connect("NewNetwork", nullptr, true) == CP0_WIFI_ERROR_SERVICE);
-    assert(commands.activations == 1 && commands.deletions == 0);
+    CHECK(wifi.connect("NewNetwork", nullptr, true) == CP0_WIFI_ERROR_SERVICE);
+    CHECK((commands.activations == 1 && commands.deletions == 0));
 
     // A switch failure must retain the raw exit code while keeping echoed secrets out of stderr.
     FILE *captured = std::tmpfile();
-    assert(captured);
+    REQUIRE(captured != nullptr);
     std::fflush(stderr);
     const int saved_stderr = dup(STDERR_FILENO);
-    assert(saved_stderr >= 0);
-    assert(dup2(fileno(captured), STDERR_FILENO) >= 0);
+    REQUIRE(saved_stderr >= 0);
+    REQUIRE(dup2(fileno(captured), STDERR_FILENO) >= 0);
     commands = {};
     commands.device = "wlan0:wifi:connected:OldNetwork\n";
     commands.activation_result = 3;
     commands.error = "Timeout expired\nsecret=test-secret-for-log; repeated=test-secret-for-log";
-    assert(wifi.connect("NewNetwork", "test-secret-for-log", true) == CP0_WIFI_ERROR_SERVICE);
-    assert(commands.activations == 1 && commands.disconnects == 0 && commands.deletions == 1);
+    CHECK(wifi.connect("NewNetwork", "test-secret-for-log", true) == CP0_WIFI_ERROR_SERVICE);
+    CHECK((commands.activations == 1 && commands.disconnects == 0 && commands.deletions == 1));
     std::fflush(stderr);
-    assert(dup2(saved_stderr, STDERR_FILENO) >= 0);
+    REQUIRE(dup2(saved_stderr, STDERR_FILENO) >= 0);
     close(saved_stderr);
     std::rewind(captured);
     std::string logs;
@@ -208,13 +211,12 @@ int main()
     while (const std::size_t count = std::fread(buffer, 1, sizeof(buffer), captured))
         logs.append(buffer, count);
     std::fclose(captured);
-    assert(logs.find("[wifi-connect] id=") != std::string::npos);
-    assert(logs.find("ssid=\"OldNetwork\"") != std::string::npos);
-    assert(logs.find("stage=activate-end rc=3") != std::string::npos);
-    assert(logs.find("command_ms=") != std::string::npos);
-    assert(logs.find("Timeout expired\\nsecret=<redacted>; repeated=<redacted>") != std::string::npos);
-    assert(logs.find("test-secret-for-log") == std::string::npos);
-    assert(logs.find("stage=cleanup-end rc=0") != std::string::npos);
-    assert(logs.find("stage=complete rc=" + std::to_string(CP0_WIFI_ERROR_SERVICE)) != std::string::npos);
-    std::cout << "Wi-Fi connection tests passed\n";
+    CHECK(logs.find("[wifi-connect] id=") != std::string::npos);
+    CHECK(logs.find("ssid=\"OldNetwork\"") != std::string::npos);
+    CHECK(logs.find("stage=activate-end rc=3") != std::string::npos);
+    CHECK(logs.find("command_ms=") != std::string::npos);
+    CHECK(logs.find("Timeout expired\\nsecret=<redacted>; repeated=<redacted>") != std::string::npos);
+    CHECK(logs.find("test-secret-for-log") == std::string::npos);
+    CHECK(logs.find("stage=cleanup-end rc=0") != std::string::npos);
+    CHECK(logs.find("stage=complete rc=" + std::to_string(CP0_WIFI_ERROR_SERVICE)) != std::string::npos);
 }

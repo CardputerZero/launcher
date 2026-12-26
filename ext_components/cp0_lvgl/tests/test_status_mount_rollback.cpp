@@ -4,33 +4,35 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_status_component_contract.hpp"
 
-#include <cassert>
 #include <stdexcept>
 
-int main()
+TEST_CASE("status initialize_with_rollback rolls back on failure")
 {
     int rollbacks = 0;
-    assert(cp0::status::initialize_with_rollback(
+    CHECK(cp0::status::initialize_with_rollback(
         [] {}, [] { return true; }, [&] { ++rollbacks; }));
-    assert(rollbacks == 0);
+    CHECK(rollbacks == 0);
 
-    assert(!cp0::status::initialize_with_rollback(
+    CHECK(!cp0::status::initialize_with_rollback(
         [] {}, [] { return false; }, [&] { ++rollbacks; }));
-    assert(rollbacks == 1);
+    CHECK(rollbacks == 1);
 
-    assert(!cp0::status::initialize_with_rollback(
+    CHECK(!cp0::status::initialize_with_rollback(
         [] { throw std::runtime_error("on_create"); },
         [] { return true; }, [&] { ++rollbacks; }));
-    assert(rollbacks == 2);
+    CHECK(rollbacks == 2);
 
-    assert(!cp0::status::initialize_with_rollback(
+    CHECK(!cp0::status::initialize_with_rollback(
         [] {}, []() -> bool { throw std::runtime_error("ready"); },
         [&] { ++rollbacks; }));
-    assert(rollbacks == 3);
+    CHECK(rollbacks == 3);
 
-    assert(!cp0::status::initialize_with_rollback(
+    CHECK(!cp0::status::initialize_with_rollback(
         [] {}, [] { return false; },
         [] { throw std::runtime_error("rollback"); }));
 }

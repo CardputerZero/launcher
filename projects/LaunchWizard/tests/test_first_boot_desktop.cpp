@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "first_boot_desktop.h"
 
 #include <algorithm>
@@ -11,7 +14,6 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iostream>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
@@ -21,16 +23,6 @@
 namespace {
 
 namespace fs = std::filesystem;
-
-int failures = 0;
-
-void expect(bool condition, const std::string &message)
-{
-    if (!condition) {
-        std::cerr << "first boot desktop test failed: " << message << '\n';
-        ++failures;
-    }
-}
 
 class TempRoot {
 public:
@@ -182,7 +174,7 @@ launch_wizard::DesktopFinalizeOptions options_for(const TempRoot &root,
     return options;
 }
 
-void test_standard_desktop_cleanup_and_idempotency()
+TEST_CASE("standard_desktop_cleanup_and_idempotency")
 {
     TempRoot root;
     seed_standard_desktop(root);
@@ -194,94 +186,94 @@ void test_standard_desktop_cleanup_and_idempotency()
 
     const launch_wizard::DesktopFinalizeResult first =
         launch_wizard::finalize_first_boot_desktop("alice", run, options_for(root, &logs));
-    expect(first.error.empty(), "standard desktop finalization failed: " + first.error);
-    expect(first.lightdm_present, "LightDM was not detected");
-    expect(first.raspi_config_present, "raspi-config was not detected");
-    expect(first.desktop_present, "desktop was not detected");
-    expect(first.ran_desktop_setup, "standard desktop setup did not run");
-    expect(first.verified, "standard desktop setup was not verified");
-    expect(!first.verified_via_tool,
+    CHECK_MESSAGE(first.error.empty(), "standard desktop finalization failed: ", first.error);
+    CHECK_MESSAGE(first.lightdm_present, "LightDM was not detected");
+    CHECK_MESSAGE(first.raspi_config_present, "raspi-config was not detected");
+    CHECK_MESSAGE(first.desktop_present, "desktop was not detected");
+    CHECK_MESSAGE(first.ran_desktop_setup, "standard desktop setup did not run");
+    CHECK_MESSAGE(first.verified, "standard desktop setup was not verified");
+    CHECK_MESSAGE(!first.verified_via_tool,
            "fallback verification should be used when show-config gives no output");
 
-    expect(runner.calls.size() == 6, "unexpected standard desktop command count");
-    expect(runner.index_of("systemctl disable --now userconfig.service") == 0,
+    CHECK_MESSAGE(runner.calls.size() == 6, "unexpected standard desktop command count");
+    CHECK_MESSAGE(runner.index_of("systemctl disable --now userconfig.service") == 0,
            "userconfig.service was not stopped and disabled first");
-    expect(runner.index_of("pkill -x piwiz") == 1, "piwiz was not stopped");
-    expect(runner.index_of("systemctl set-default graphical.target") == 2,
+    CHECK_MESSAGE(runner.index_of("pkill -x piwiz") == 1, "piwiz was not stopped");
+    CHECK_MESSAGE(runner.index_of("systemctl set-default graphical.target") == 2,
            "graphical.target was not set");
-    expect(runner.index_of("env SUDO_USER=alice raspi-config nonint do_boot_behaviour B4") == 3,
+    CHECK_MESSAGE(runner.index_of("env SUDO_USER=alice raspi-config nonint do_boot_behaviour B4") == 3,
            "raspi-config B4 was not run for the configured user");
-    expect(runner.index_of("systemctl daemon-reload") == 4,
+    CHECK_MESSAGE(runner.index_of("systemctl daemon-reload") == 4,
            "systemd was not reloaded after removing the TTY1 autologin drop-in");
-    expect(runner.index_of("--show-config") == 5,
+    CHECK_MESSAGE(runner.index_of("--show-config") == 5,
            "lightdm --show-config was not attempted before file fallback");
 
-    expect(!exists(root + "/var/lib/userconf-pi/autologin"),
+    CHECK_MESSAGE(!exists(root + "/var/lib/userconf-pi/autologin"),
            "userconf autologin marker was not removed");
-    expect(!exists(root + "/var/lib/userconf-pi"),
+    CHECK_MESSAGE(!exists(root + "/var/lib/userconf-pi"),
            "empty userconf directory was not removed");
-    expect(!exists(root + "/etc/xdg/autostart/piwiz.desktop.dpkg-old"),
+    CHECK_MESSAGE(!exists(root + "/etc/xdg/autostart/piwiz.desktop.dpkg-old"),
            "stale piwiz dpkg file was not removed");
     const std::string system_piwiz = read_file(root + "/etc/xdg/autostart/piwiz.desktop");
-    expect(system_piwiz.find("Hidden=true") != std::string::npos,
+    CHECK_MESSAGE(system_piwiz.find("Hidden=true") != std::string::npos,
            "system piwiz autostart was not hidden");
     const std::string user_piwiz =
         read_file(root + "/home/alice/.config/autostart/piwiz.desktop");
-    expect(user_piwiz.find("Hidden=true") != std::string::npos,
+    CHECK_MESSAGE(user_piwiz.find("Hidden=true") != std::string::npos,
            "user piwiz autostart was not hidden");
     struct stat piwiz_info {};
-    expect(stat((root + "/etc/xdg/autostart/piwiz.desktop").c_str(), &piwiz_info) == 0 &&
-               (piwiz_info.st_mode & 0777) == 0644,
+    CHECK_MESSAGE((stat((root + "/etc/xdg/autostart/piwiz.desktop").c_str(), &piwiz_info) == 0 &&
+               (piwiz_info.st_mode & 0777) == 0644),
            "hidden piwiz entry does not have mode 0644");
 
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
            "product first-boot LightDM config was not removed");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
            "legacy LaunchWizard autologin config was not removed");
-    expect(read_file(root + "/etc/lightdm/lightdm.conf.d/50-vendor.conf") ==
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf.d/50-vendor.conf") ==
                "[Seat:*]\ngreeter-hide-users=true\n",
            "non-product LightDM config was modified or removed");
-    expect(read_file(root + "/etc/lightdm/lightdm.conf.d/99-vendor.conf") ==
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf.d/99-vendor.conf") ==
                "[Seat:*]\nallow-guest=false\n",
            "another vendor 99- LightDM config was modified or removed");
 
     const std::string conf_name = fs::path(first.autologin_conf_path).filename().string();
-    expect(conf_name == "zz-launchwizard-autologin.conf",
-           "unexpected autologin config name: " + conf_name);
-    expect(conf_name > "50-vendor.conf", "autologin config does not sort after vendor config");
+    CHECK_MESSAGE(conf_name == "zz-launchwizard-autologin.conf",
+           "unexpected autologin config name: ", conf_name);
+    CHECK_MESSAGE(conf_name > "50-vendor.conf", "autologin config does not sort after vendor config");
     const std::string autologin_conf = read_file(first.autologin_conf_path);
-    expect(autologin_conf.find("autologin-user=alice") != std::string::npos,
+    CHECK_MESSAGE(autologin_conf.find("autologin-user=alice") != std::string::npos,
            "autologin config does not target the UID 1000 user");
-    expect(autologin_conf.find("autologin-user-timeout=0") != std::string::npos,
+    CHECK_MESSAGE(autologin_conf.find("autologin-user-timeout=0") != std::string::npos,
            "autologin config does not disable the autologin timeout");
-    expect(autologin_conf.find("autologin-session=rpd-labwc") != std::string::npos,
+    CHECK_MESSAGE(autologin_conf.find("autologin-session=rpd-labwc") != std::string::npos,
            "product autologin session was not preserved");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
            "obsolete product autologin file remains");
 
     const std::string main_conf = read_file(root + "/etc/lightdm/lightdm.conf");
-    expect(main_conf.find("autologin-user=alice") != std::string::npos,
+    CHECK_MESSAGE(main_conf.find("autologin-user=alice") != std::string::npos,
            "main lightdm.conf still overrides autologin-user");
-    expect(main_conf.find("rpi-first-boot-wizard") == std::string::npos,
+    CHECK_MESSAGE(main_conf.find("rpi-first-boot-wizard") == std::string::npos,
            "main lightdm.conf still contains the legacy wizard user");
-    expect(main_conf.find("backup-logs=true") != std::string::npos &&
-               main_conf.find("user-session=rpd-labwc") != std::string::npos,
+    CHECK_MESSAGE((main_conf.find("backup-logs=true") != std::string::npos &&
+               main_conf.find("user-session=rpd-labwc") != std::string::npos),
            "main lightdm.conf unrelated settings were not preserved");
-    expect(!exists(root + "/etc/systemd/system/getty@tty1.service.d/autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/systemd/system/getty@tty1.service.d/autologin.conf"),
            "stale TTY1 autologin artifact was not removed");
 
     const launch_wizard::LightdmAutologinConfig effective =
         launch_wizard::read_lightdm_autologin_config(root.path());
-    expect(effective.found && !effective.ambiguous && effective.user == "alice",
+    CHECK_MESSAGE((effective.found && !effective.ambiguous && effective.user == "alice"),
            "effective LightDM autologin user is not the configured user");
-    expect(effective.user == "alice", "effective user mismatch");
+    CHECK_MESSAGE(effective.user == "alice", "effective user mismatch");
 
     bool logged_skip = false;
     for (const std::string &line : logs) {
         if (line.find("desktop first-boot finalization") != std::string::npos)
             logged_skip = true;
     }
-    expect(logged_skip, "desktop finalization did not log its detection summary");
+    CHECK_MESSAGE(logged_skip, "desktop finalization did not log its detection summary");
 
     // A second run (for example on the post-expansion skip boot or a settings
     // re-run) must be idempotent: same files, same single autologin fragment,
@@ -294,23 +286,23 @@ void test_standard_desktop_cleanup_and_idempotency()
                 return second_runner.run(args);
             },
             options_for(root));
-    expect(second.error.empty(), "repeated desktop finalization failed: " + second.error);
-    expect(second.verified, "repeated desktop finalization was not verified");
+    CHECK_MESSAGE(second.error.empty(), "repeated desktop finalization failed: ", second.error);
+    CHECK_MESSAGE(second.verified, "repeated desktop finalization was not verified");
     const std::vector<std::string> names_after_second = list_conf_names(root.path());
-    expect(names_after_second ==
+    CHECK_MESSAGE((names_after_second ==
                std::vector<std::string>{"50-vendor.conf", "99-vendor.conf",
-                                        "zz-launchwizard-autologin.conf"},
+                                        "zz-launchwizard-autologin.conf"}),
            "repeated finalization left extra autologin config files");
     const std::string second_conf = read_file(second.autologin_conf_path);
-    expect(second_conf.find("autologin-session=rpd-labwc") != std::string::npos,
+    CHECK_MESSAGE(second_conf.find("autologin-session=rpd-labwc") != std::string::npos,
            "repeated finalization dropped the preserved autologin session");
-    expect(second_conf == autologin_conf,
+    CHECK_MESSAGE(second_conf == autologin_conf,
            "repeated finalization changed the autologin config content");
-    expect(read_file(root + "/etc/lightdm/lightdm.conf") == main_conf,
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf") == main_conf,
            "repeated finalization rewrote the main LightDM config");
 }
 
-void test_lightdm_show_config_verification()
+TEST_CASE("lightdm_show_config_verification")
 {
     TempRoot root;
     write_file(root + "/etc/init.d/lightdm", "#!/bin/sh\n", 0755);
@@ -337,10 +329,10 @@ void test_lightdm_show_config_verification()
                 return runner.run(args);
             },
             options_for(root));
-    expect(result.error.empty(), "show-config verification failed: " + result.error);
-    expect(result.verified && result.verified_via_tool,
+    CHECK_MESSAGE(result.error.empty(), "show-config verification failed: ", result.error);
+    CHECK_MESSAGE((result.verified && result.verified_via_tool),
            "effective config was not verified through lightdm --show-config");
-    expect(runner.has_call("--show-config"),
+    CHECK_MESSAGE(runner.has_call("--show-config"),
            "lightdm --show-config was not executed");
 
     // A show-config result naming another user must fail verification instead
@@ -366,8 +358,8 @@ void test_lightdm_show_config_verification()
                 return mismatch_runner.run(args);
             },
             options_for(mismatch_root));
-    expect(!mismatch.verified, "mismatched show-config unexpectedly verified");
-    expect(mismatch.error.find("rpi-first-boot-wizard") != std::string::npos,
+    CHECK_MESSAGE(!mismatch.verified, "mismatched show-config unexpectedly verified");
+    CHECK_MESSAGE(mismatch.error.find("rpi-first-boot-wizard") != std::string::npos,
            "verification mismatch did not report the effective user");
 
     // If show-config is unavailable, the conf.d/main-file fallback still
@@ -383,14 +375,14 @@ void test_lightdm_show_config_verification()
                 return fallback_runner.run(args);
             },
             options_for(fallback_root));
-    expect(fallback.error.empty(), "file fallback verification failed: " + fallback.error);
-    expect(fallback.verified && !fallback.verified_via_tool,
+    CHECK_MESSAGE(fallback.error.empty(), "file fallback verification failed: ", fallback.error);
+    CHECK_MESSAGE((fallback.verified && !fallback.verified_via_tool),
            "file fallback did not verify the LightDM config");
-    expect(!fallback_runner.has_call("--show-config"),
+    CHECK_MESSAGE(!fallback_runner.has_call("--show-config"),
            "show-config was attempted without a LightDM binary");
 }
 
-void test_lite_and_no_desktop()
+TEST_CASE("lite_and_no_desktop")
 {
     TempRoot root;
     write_file(root + "/usr/bin/raspi-config", "#!/bin/sh\n", 0755);
@@ -415,29 +407,29 @@ void test_lite_and_no_desktop()
                 return runner.run(args);
             },
             options_for(root, &logs));
-    expect(result.error.empty(), "lite cleanup returned an error: " + result.error);
-    expect(!result.lightdm_present, "lite image reported LightDM present");
-    expect(!result.desktop_present, "lite image reported desktop present");
-    expect(!result.ran_desktop_setup, "lite image ran desktop setup");
-    expect(!result.verified, "lite image attempted LightDM verification");
-    expect(runner.has_call("systemctl disable --now userconfig.service"),
+    CHECK_MESSAGE(result.error.empty(), "lite cleanup returned an error: ", result.error);
+    CHECK_MESSAGE(!result.lightdm_present, "lite image reported LightDM present");
+    CHECK_MESSAGE(!result.desktop_present, "lite image reported desktop present");
+    CHECK_MESSAGE(!result.ran_desktop_setup, "lite image ran desktop setup");
+    CHECK_MESSAGE(!result.verified, "lite image attempted LightDM verification");
+    CHECK_MESSAGE(runner.has_call("systemctl disable --now userconfig.service"),
            "lite image did not disable userconfig.service");
-    expect(runner.has_call("pkill -x piwiz"), "lite image did not stop piwiz");
-    expect(!runner.has_call("set-default"), "lite image set a graphical target");
-    expect(!runner.has_call("raspi-config"), "lite image ran raspi-config");
-    expect(!runner.has_call("--show-config"), "lite image ran lightdm --show-config");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
+    CHECK_MESSAGE(runner.has_call("pkill -x piwiz"), "lite image did not stop piwiz");
+    CHECK_MESSAGE(!runner.has_call("set-default"), "lite image set a graphical target");
+    CHECK_MESSAGE(!runner.has_call("raspi-config"), "lite image ran raspi-config");
+    CHECK_MESSAGE(!runner.has_call("--show-config"), "lite image ran lightdm --show-config");
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
            "lite image kept the product first-boot LightDM config");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
            "lite image kept the legacy LaunchWizard autologin config");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf"),
            "lite image created a LightDM autologin config");
-    expect(!exists(root + "/var/lib/userconf-pi/autologin"),
+    CHECK_MESSAGE(!exists(root + "/var/lib/userconf-pi/autologin"),
            "lite image kept the userconf autologin marker");
-    expect(read_file(root + "/etc/systemd/system/getty@tty1.service.d/autologin.conf")
+    CHECK_MESSAGE(read_file(root + "/etc/systemd/system/getty@tty1.service.d/autologin.conf")
                    .find("--autologin rpi-first-boot-wizard") != std::string::npos,
            "lite image unexpectedly modified the TTY1 drop-in");
-    expect(read_file(root + "/etc/xdg/autostart/piwiz.desktop").find("Hidden=true") !=
+    CHECK_MESSAGE(read_file(root + "/etc/xdg/autostart/piwiz.desktop").find("Hidden=true") !=
                std::string::npos,
            "lite image did not hide piwiz autostart");
     bool logged_lite = false;
@@ -445,7 +437,7 @@ void test_lite_and_no_desktop()
         if (line.find("lite image") != std::string::npos)
             logged_lite = true;
     }
-    expect(logged_lite, "lite image did not log its skip reason");
+    CHECK_MESSAGE(logged_lite, "lite image did not log its skip reason");
 
     // A completely bare root (no leftovers, no desktop) must also succeed
     // without touching LightDM paths.
@@ -463,16 +455,16 @@ void test_lite_and_no_desktop()
                 return bare_runner.run(args);
             },
             options_for(bare));
-    expect(bare_result.error.empty(), "bare lite image failed: " + bare_result.error);
-    expect(!bare_result.desktop_present, "bare lite image reported desktop present");
-    expect(!exists(bare + "/etc/lightdm"), "bare lite image created LightDM config");
-    expect(!exists(bare + "/etc/xdg/autostart/piwiz.desktop"),
+    CHECK_MESSAGE(bare_result.error.empty(), "bare lite image failed: ", bare_result.error);
+    CHECK_MESSAGE(!bare_result.desktop_present, "bare lite image reported desktop present");
+    CHECK_MESSAGE(!exists(bare + "/etc/lightdm"), "bare lite image created LightDM config");
+    CHECK_MESSAGE(!exists(bare + "/etc/xdg/autostart/piwiz.desktop"),
            "bare lite image created piwiz autostart state");
-    expect(bare_runner.calls.size() == 1 && bare_runner.calls[0] == "pkill -x piwiz",
+    CHECK_MESSAGE((bare_runner.calls.size() == 1 && bare_runner.calls[0] == "pkill -x piwiz"),
            "bare lite image ran unexpected commands");
 }
 
-void test_desktop_without_raspi_config_or_init_script()
+TEST_CASE("desktop_without_raspi_config_or_init_script")
 {
     // LightDM binary/unit present but no raspi-config and no init script: direct
     // configuration must still repair the main config and verify.
@@ -488,20 +480,20 @@ void test_desktop_without_raspi_config_or_init_script()
                 return runner.run(args);
             },
             options_for(root));
-    expect(result.error.empty(), "direct LightDM fallback failed: " + result.error);
-    expect(result.desktop_present && result.lightdm_present, "desktop was not detected");
-    expect(!result.raspi_config_present, "missing raspi-config was reported present");
-    expect(runner.has_call("systemctl set-default graphical.target"),
+    CHECK_MESSAGE(result.error.empty(), "direct LightDM fallback failed: ", result.error);
+    CHECK_MESSAGE((result.desktop_present && result.lightdm_present), "desktop was not detected");
+    CHECK_MESSAGE(!result.raspi_config_present, "missing raspi-config was reported present");
+    CHECK_MESSAGE(runner.has_call("systemctl set-default graphical.target"),
            "direct fallback did not set graphical.target");
-    expect(!runner.has_call("raspi-config"),
+    CHECK_MESSAGE(!runner.has_call("raspi-config"),
            "missing raspi-config was invoked anyway");
-    expect(read_file(root + "/etc/lightdm/lightdm.conf").find("autologin-user=alice") !=
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf").find("autologin-user=alice") !=
                std::string::npos,
            "direct fallback did not repair the main LightDM config");
-    expect(result.verified, "direct fallback was not verified");
+    CHECK_MESSAGE(result.verified, "direct fallback was not verified");
 }
 
-void test_conflicting_configs_and_last_sorting()
+TEST_CASE("conflicting_configs_and_last_sorting")
 {
     TempRoot root;
     write_file(root + "/etc/init.d/lightdm", "#!/bin/sh\n", 0755);
@@ -526,21 +518,21 @@ void test_conflicting_configs_and_last_sorting()
                 return runner.run(args);
             },
             options_for(root));
-    expect(result.error.empty(), "conflicting config finalization failed: " + result.error);
+    CHECK_MESSAGE(result.error.empty(), "conflicting config finalization failed: ", result.error);
     const std::string chosen = fs::path(result.autologin_conf_path).filename().string();
-    expect(chosen > "zzz-vendor.conf",
+    CHECK_MESSAGE(chosen > "zzz-vendor.conf",
            "autologin config does not sort after the vendor config");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/zzzzz-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/zzzzz-launchwizard-autologin.conf"),
            "stale dynamic LaunchWizard fragment was not removed");
-    expect(read_file(result.autologin_conf_path).find("autologin-session=rpd-labwc") !=
+    CHECK_MESSAGE(read_file(result.autologin_conf_path).find("autologin-session=rpd-labwc") !=
                std::string::npos,
            "session was not preserved when the autologin fragment name changed");
-    expect(read_file(root + "/etc/lightdm/lightdm.conf.d/zzz-vendor.conf").find(
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf.d/zzz-vendor.conf").find(
                "user-session=rpd-labwc") != std::string::npos,
            "vendor config was modified");
     const launch_wizard::LightdmAutologinConfig effective =
         launch_wizard::read_lightdm_autologin_config(root.path());
-    expect(effective.found && !effective.ambiguous && effective.user == "alice",
+    CHECK_MESSAGE((effective.found && !effective.ambiguous && effective.user == "alice"),
            "conflicting config did not resolve to the configured user");
 
     // A non-managed TTY1 autologin entry for another user must be preserved.
@@ -557,12 +549,12 @@ void test_conflicting_configs_and_last_sorting()
                 return tty_runner.run(args);
             },
             options_for(tty_root));
-    expect(tty_result.error.empty(), "tty cleanup test failed: " + tty_result.error);
-    expect(exists(tty_root + "/etc/systemd/system/getty@tty1.service.d/autologin.conf"),
+    CHECK_MESSAGE(tty_result.error.empty(), "tty cleanup test failed: ", tty_result.error);
+    CHECK_MESSAGE(exists(tty_root + "/etc/systemd/system/getty@tty1.service.d/autologin.conf"),
            "non-managed TTY1 autologin entry was removed");
 }
 
-void test_failure_and_retry()
+TEST_CASE("failure_and_retry")
 {
     // userconfig.service disable failure: stop before touching the product
     // LightDM config; a retry must complete the whole sequence.
@@ -583,14 +575,14 @@ void test_failure_and_retry()
                 return failing.run(args);
             },
             options_for(root));
-    expect(!failed.error.empty(), "userconfig failure was not reported");
-    expect(failed.error.find("injected userconfig failure") != std::string::npos,
+    CHECK_MESSAGE(!failed.error.empty(), "userconfig failure was not reported");
+    CHECK_MESSAGE(failed.error.find("injected userconfig failure") != std::string::npos,
            "userconfig failure discarded diagnostics");
-    expect(exists(root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
+    CHECK_MESSAGE(exists(root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
            "userconfig failure went on to remove the product LightDM config");
-    expect(exists(root + "/var/lib/userconf-pi/autologin"),
+    CHECK_MESSAGE(exists(root + "/var/lib/userconf-pi/autologin"),
            "userconfig failure went on to clear the autologin marker");
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf"),
            "userconfig failure went on to write the autologin config");
 
     FakeRunner recovery;
@@ -601,8 +593,8 @@ void test_failure_and_retry()
                 return recovery.run(args);
             },
             options_for(root));
-    expect(recovered.error.empty(), "retry after userconfig failure failed: " + recovered.error);
-    expect(recovered.verified, "retry after userconfig failure was not verified");
+    CHECK_MESSAGE(recovered.error.empty(), "retry after userconfig failure failed: ", recovered.error);
+    CHECK_MESSAGE(recovered.verified, "retry after userconfig failure was not verified");
 
     // Failure after some cleanup (set-default) still leaves a retryable state.
     TempRoot setup_root;
@@ -620,10 +612,10 @@ void test_failure_and_retry()
                 return setup_failing.run(args);
             },
             options_for(setup_root));
-    expect(!setup_failed.error.empty(), "set-default failure was not reported");
-    expect(setup_failed.error.find("injected target failure") != std::string::npos,
+    CHECK_MESSAGE(!setup_failed.error.empty(), "set-default failure was not reported");
+    CHECK_MESSAGE(setup_failed.error.find("injected target failure") != std::string::npos,
            "set-default failure discarded diagnostics");
-    expect(setup_failed.ran_desktop_setup, "set-default failure did not report desktop setup");
+    CHECK_MESSAGE(setup_failed.ran_desktop_setup, "set-default failure did not report desktop setup");
     FakeRunner setup_recovery;
     const launch_wizard::DesktopFinalizeResult setup_recovered =
         launch_wizard::finalize_first_boot_desktop(
@@ -632,8 +624,8 @@ void test_failure_and_retry()
                 return setup_recovery.run(args);
             },
             options_for(setup_root));
-    expect(setup_recovered.error.empty(),
-           "retry after set-default failure failed: " + setup_recovered.error);
+    CHECK_MESSAGE(setup_recovered.error.empty(),
+           "retry after set-default failure failed: ", setup_recovered.error);
 
     // raspi-config B4 failure must stop before writing a new LightDM fragment.
     TempRoot b4_root;
@@ -653,8 +645,8 @@ void test_failure_and_retry()
                 return b4_failing.run(args);
             },
             options_for(b4_root));
-    expect(!b4_failed.error.empty(), "B4 failure was not reported");
-    expect(!exists(b4_root + "/etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(!b4_failed.error.empty(), "B4 failure was not reported");
+    CHECK_MESSAGE(!exists(b4_root + "/etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf"),
            "B4 failure still wrote a new autologin fragment");
 
     // pkill failure must stop before removing product files.
@@ -673,8 +665,8 @@ void test_failure_and_retry()
                 return piwiz_failing.run(args);
             },
             options_for(piwiz_root));
-    expect(!piwiz_failed.error.empty(), "pkill failure was not reported");
-    expect(exists(piwiz_root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
+    CHECK_MESSAGE(!piwiz_failed.error.empty(), "pkill failure was not reported");
+    CHECK_MESSAGE(exists(piwiz_root + "/etc/lightdm/lightdm.conf.d/99-cardputerzero-firstboot.conf"),
            "pkill failure went on to remove the product LightDM config");
 
     // A directory where the conf.d directory must be is a hard error.
@@ -690,22 +682,22 @@ void test_failure_and_retry()
                 return broken_runner.run(args);
             },
             options_for(broken_root));
-    expect(!broken.error.empty(), "non-directory conf.d path was not reported");
+    CHECK_MESSAGE(!broken.error.empty(), "non-directory conf.d path was not reported");
 }
 
-void test_root_override_policy()
+TEST_CASE("root_override_policy")
 {
-    expect(launch_wizard::resolve_desktop_finalize_root(false, "/tmp/override") == "/",
+    CHECK_MESSAGE(launch_wizard::resolve_desktop_finalize_root(false, "/tmp/override") == "/",
            "production root resolution honored LAUNCH_WIZARD_DESKTOP_ROOT");
-    expect(launch_wizard::resolve_desktop_finalize_root(false, nullptr) == "/",
+    CHECK_MESSAGE(launch_wizard::resolve_desktop_finalize_root(false, nullptr) == "/",
            "production root resolution did not default to /");
-    expect(launch_wizard::resolve_desktop_finalize_root(true, "/tmp/override") ==
+    CHECK_MESSAGE(launch_wizard::resolve_desktop_finalize_root(true, "/tmp/override") ==
                "/tmp/override",
            "dry-run/test root resolution ignored the override");
-    expect(launch_wizard::resolve_desktop_finalize_root(true, "") ==
+    CHECK_MESSAGE(launch_wizard::resolve_desktop_finalize_root(true, "") ==
                "/tmp/LaunchWizard-dry-run/desktop-root",
            "dry-run root resolution did not use the default dry-run root");
-    expect(launch_wizard::resolve_desktop_finalize_root(true, nullptr) ==
+    CHECK_MESSAGE(launch_wizard::resolve_desktop_finalize_root(true, nullptr) ==
                "/tmp/LaunchWizard-dry-run/desktop-root",
            "dry-run root resolution did not handle a missing override");
 }
@@ -746,7 +738,7 @@ TtyDropinCaseResult run_tty_dropin_case(const std::string &content, bool desktop
     return output;
 }
 
-void test_tty1_dropin_conservative_cleanup()
+TEST_CASE("tty1_dropin_conservative_cleanup")
 {
     // The exact raspi-config B4 drop-in (or the same form without the reset
     // line) is safe to remove for the current or legacy product user.
@@ -755,22 +747,22 @@ void test_tty1_dropin_conservative_cleanup()
         "ExecStart=\n"
         "ExecStart=-/sbin/agetty --autologin rpi-first-boot-wizard --noclear %I $TERM\n";
     TtyDropinCaseResult pure = run_tty_dropin_case(b4_dropin, true);
-    expect(pure.result.error.empty(), "pure TTY drop-in cleanup failed: " + pure.result.error);
-    expect(!pure.file_present, "pure legacy TTY1 autologin drop-in was not removed");
-    expect(pure.daemon_reload, "systemd was not reloaded after removing the TTY1 drop-in");
+    CHECK_MESSAGE(pure.result.error.empty(), "pure TTY drop-in cleanup failed: ", pure.result.error);
+    CHECK_MESSAGE(!pure.file_present, "pure legacy TTY1 autologin drop-in was not removed");
+    CHECK_MESSAGE(pure.daemon_reload, "systemd was not reloaded after removing the TTY1 drop-in");
 
     const std::string pure_target =
         "[Service]\n"
         "ExecStart=-/sbin/agetty --autologin alice --noclear %I $TERM\n";
     TtyDropinCaseResult target = run_tty_dropin_case(pure_target, true);
-    expect(target.result.error.empty(), "target TTY drop-in cleanup failed");
-    expect(!target.file_present, "pure target TTY1 autologin drop-in was not removed");
+    CHECK_MESSAGE(target.result.error.empty(), "target TTY drop-in cleanup failed");
+    CHECK_MESSAGE(!target.file_present, "pure target TTY1 autologin drop-in was not removed");
 
     const std::string equals_form =
         "[Service]\n"
         "ExecStart=-/sbin/agetty --autologin=alice --noclear %I $TERM\n";
     TtyDropinCaseResult equals_result = run_tty_dropin_case(equals_form, true);
-    expect(!equals_result.file_present,
+    CHECK_MESSAGE(!equals_result.file_present,
            "--autologin=<user> TTY1 drop-in was not recognized");
 
     // Any other [Service] setting, comment, non-autologin command, other user
@@ -780,47 +772,47 @@ void test_tty1_dropin_conservative_cleanup()
         "Environment=MY_OPTION=1\n"
         "ExecStart=-/sbin/agetty --autologin alice --noclear %I $TERM\n";
     TtyDropinCaseResult mixed = run_tty_dropin_case(mixed_service, true);
-    expect(mixed.result.error.empty(), "mixed TTY drop-in case failed");
-    expect(mixed.file_present, "TTY1 drop-in with other [Service] settings was deleted");
-    expect(mixed.left_unchanged_logged, "mixed TTY1 drop-in was not logged as preserved");
+    CHECK_MESSAGE(mixed.result.error.empty(), "mixed TTY drop-in case failed");
+    CHECK_MESSAGE(mixed.file_present, "TTY1 drop-in with other [Service] settings was deleted");
+    CHECK_MESSAGE(mixed.left_unchanged_logged, "mixed TTY1 drop-in was not logged as preserved");
 
     const std::string comment_dropin =
         "# user note\n"
         "[Service]\n"
         "ExecStart=-/sbin/agetty --autologin alice --noclear %I $TERM\n";
     TtyDropinCaseResult commented = run_tty_dropin_case(comment_dropin, true);
-    expect(commented.file_present, "annotated TTY1 drop-in was deleted");
-    expect(commented.left_unchanged_logged, "annotated TTY1 drop-in was not logged as preserved");
+    CHECK_MESSAGE(commented.file_present, "annotated TTY1 drop-in was deleted");
+    CHECK_MESSAGE(commented.left_unchanged_logged, "annotated TTY1 drop-in was not logged as preserved");
 
     const std::string non_autologin =
         "[Service]\n"
         "ExecStart=/bin/true\n";
     TtyDropinCaseResult other_command = run_tty_dropin_case(non_autologin, true);
-    expect(other_command.file_present, "non-autologin TTY1 drop-in was deleted");
-    expect(!other_command.daemon_reload, "non-autologin TTY1 drop-in triggered daemon-reload");
+    CHECK_MESSAGE(other_command.file_present, "non-autologin TTY1 drop-in was deleted");
+    CHECK_MESSAGE(!other_command.daemon_reload, "non-autologin TTY1 drop-in triggered daemon-reload");
 
     const std::string other_user =
         "[Service]\n"
         "ExecStart=-/sbin/agetty --autologin bob --noclear %I $TERM\n";
     TtyDropinCaseResult other = run_tty_dropin_case(other_user, true);
-    expect(other.file_present, "TTY1 drop-in for another user was deleted");
+    CHECK_MESSAGE(other.file_present, "TTY1 drop-in for another user was deleted");
 
     const std::string duplicate_autologin =
         "[Service]\n"
         "ExecStart=-/sbin/agetty --autologin alice --noclear %I $TERM\n"
         "ExecStart=-/sbin/agetty --autologin rpi-first-boot-wizard --noclear %I $TERM\n";
     TtyDropinCaseResult duplicate = run_tty_dropin_case(duplicate_autologin, true);
-    expect(duplicate.file_present, "TTY1 drop-in with duplicate autologin lines was deleted");
-    expect(duplicate.left_unchanged_logged,
+    CHECK_MESSAGE(duplicate.file_present, "TTY1 drop-in with duplicate autologin lines was deleted");
+    CHECK_MESSAGE(duplicate.left_unchanged_logged,
            "duplicate-autologin TTY1 drop-in was not logged as preserved");
 
     // Lite/no-desktop images never run raspi-config B4 and leave TTY1 getty
     // configuration untouched.
     TtyDropinCaseResult lite = run_tty_dropin_case(b4_dropin, false);
-    expect(lite.result.error.empty(), "lite TTY drop-in case failed");
-    expect(!lite.result.desktop_present, "lite TTY drop-in case detected a desktop");
-    expect(lite.file_present, "lite image modified the TTY1 autologin drop-in");
-    expect(!lite.daemon_reload, "lite image reloaded systemd for a TTY1 drop-in");
+    CHECK_MESSAGE(lite.result.error.empty(), "lite TTY drop-in case failed");
+    CHECK_MESSAGE(!lite.result.desktop_present, "lite TTY drop-in case detected a desktop");
+    CHECK_MESSAGE(lite.file_present, "lite image modified the TTY1 autologin drop-in");
+    CHECK_MESSAGE(!lite.daemon_reload, "lite image reloaded systemd for a TTY1 drop-in");
 
     // Sibling backups belong to the user: remove only autologin.conf and keep
     // the non-empty directory.
@@ -841,17 +833,17 @@ void test_tty1_dropin_conservative_cleanup()
                     return runner.run(args);
                 },
                 options_for(root));
-        expect(result.error.empty(), "TTY backup preservation case failed: " + result.error);
-        expect(!exists(directory + "/autologin.conf"),
+        CHECK_MESSAGE(result.error.empty(), "TTY backup preservation case failed: ", result.error);
+        CHECK_MESSAGE(!exists(directory + "/autologin.conf"),
                "pure TTY1 autologin drop-in was not removed next to a backup");
-        expect(read_file(directory + "/autologin.conf.bak") == "user backup\n",
+        CHECK_MESSAGE(read_file(directory + "/autologin.conf.bak") == "user backup\n",
                "TTY1 autologin sibling backup was modified or deleted");
-        expect(exists(directory),
+        CHECK_MESSAGE(exists(directory),
                "non-empty getty@tty1.service.d directory was removed");
     }
 }
 
-void test_main_lightdm_conf_only_autologin_user_changed()
+TEST_CASE("main_lightdm_conf_only_autologin_user_changed")
 {
     TempRoot root;
     write_file(root + "/etc/init.d/lightdm", "#!/bin/sh\n", 0755);
@@ -899,8 +891,8 @@ void test_main_lightdm_conf_only_autologin_user_changed()
                 return runner.run(args);
             },
             options_for(root, &logs));
-    expect(result.error.empty(), "main config update failed: " + result.error);
-    expect(read_file(root + "/etc/lightdm/lightdm.conf") == expected,
+    CHECK_MESSAGE(result.error.empty(), "main config update failed: ", result.error);
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf") == expected,
            "main lightdm.conf repair changed more than the autologin-user key");
 
     FakeRunner second_runner;
@@ -912,16 +904,16 @@ void test_main_lightdm_conf_only_autologin_user_changed()
                 return second_runner.run(args);
             },
             options_for(root, &second_logs));
-    expect(second.error.empty(), "second main config repair failed: " + second.error);
-    expect(read_file(root + "/etc/lightdm/lightdm.conf") == expected,
+    CHECK_MESSAGE(second.error.empty(), "second main config repair failed: ", second.error);
+    CHECK_MESSAGE(read_file(root + "/etc/lightdm/lightdm.conf") == expected,
            "second repair changed an already-correct main lightdm.conf");
     for (const std::string &line : second_logs) {
-        expect(line.find("updated conflicting autologin-user") == std::string::npos,
+        CHECK_MESSAGE(line.find("updated conflicting autologin-user") == std::string::npos,
                "second repair reported a change to an already-correct main config");
     }
 }
 
-void test_session_preserved_from_legacy_fragment()
+TEST_CASE("session_preserved_from_legacy_fragment")
 {
     TempRoot root;
     write_file(root + "/etc/init.d/lightdm", "#!/bin/sh\n", 0755);
@@ -937,18 +929,18 @@ void test_session_preserved_from_legacy_fragment()
                 return runner.run(args);
             },
             options_for(root));
-    expect(result.error.empty(), "legacy fragment cleanup failed: " + result.error);
-    expect(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
+    CHECK_MESSAGE(result.error.empty(), "legacy fragment cleanup failed: ", result.error);
+    CHECK_MESSAGE(!exists(root + "/etc/lightdm/lightdm.conf.d/50-launchwizard-autologin.conf"),
            "legacy 50- fragment was not removed");
-    expect(fs::path(result.autologin_conf_path).filename().string() !=
+    CHECK_MESSAGE(fs::path(result.autologin_conf_path).filename().string() !=
                "50-launchwizard-autologin.conf",
            "legacy fragment name was reused");
-    expect(read_file(result.autologin_conf_path).find("autologin-session=rpd-labwc") !=
+    CHECK_MESSAGE(read_file(result.autologin_conf_path).find("autologin-session=rpd-labwc") !=
                std::string::npos,
            "session was not preserved from the legacy 50- fragment");
 }
 
-void test_config_parsers()
+TEST_CASE("config_parsers")
 {
     TempRoot root;
     write_file(root + "/usr/share/lightdm/lightdm.conf.d/99-share.conf",
@@ -961,19 +953,19 @@ void test_config_parsers()
                "[Seat:*]\nautologin-user=main-user\n");
     launch_wizard::LightdmAutologinConfig config =
         launch_wizard::read_lightdm_autologin_config(root.path());
-    expect(config.found && !config.ambiguous && config.user == "main-user",
+    CHECK_MESSAGE((config.found && !config.ambiguous && config.user == "main-user"),
            "main LightDM config did not take highest priority");
 
     std::error_code error;
     fs::remove(root + "/etc/lightdm/lightdm.conf", error);
     config = launch_wizard::read_lightdm_autologin_config(root.path());
-    expect(config.found && !config.ambiguous && config.user == "second-user",
+    CHECK_MESSAGE((config.found && !config.ambiguous && config.user == "second-user"),
            "conf.d files were not merged in lexicographic order");
 
     write_file(root + "/etc/lightdm/lightdm.conf.d/95-seat.conf",
                "[Seat:seat0]\nautologin-user=seat-user\n");
     config = launch_wizard::read_lightdm_autologin_config(root.path());
-    expect(config.found && config.ambiguous, "seat-specific conflict was not detected");
+    CHECK_MESSAGE((config.found && config.ambiguous), "seat-specific conflict was not detected");
 
     const launch_wizard::LightdmAutologinConfig parsed =
         launch_wizard::parse_lightdm_show_config(
@@ -985,7 +977,7 @@ void test_config_parsers()
             "Sources:\n"
             "A  /usr/share/lightdm/lightdm.conf.d/50-rpi.conf\n"
             "B  /etc/lightdm/lightdm.conf.d/zz-launchwizard-autologin.conf\n");
-    expect(parsed.found && !parsed.ambiguous && parsed.user == "alice",
+    CHECK_MESSAGE((parsed.found && !parsed.ambiguous && parsed.user == "alice"),
            "lightdm --show-config parser failed for the standard format");
 
     const launch_wizard::LightdmAutologinConfig multi_source =
@@ -993,36 +985,14 @@ void test_config_parsers()
             "  [Seat:*]\n"
             "26  autologin-user=alice\n"
             "\nSources:\n");
-    expect(multi_source.found && multi_source.user == "alice",
+    CHECK_MESSAGE((multi_source.found && multi_source.user == "alice"),
            "lightdm --show-config parser failed for multi-character source ids");
 
     const launch_wizard::LightdmAutologinConfig ambiguous =
         launch_wizard::parse_lightdm_show_config(
             "[Seat:*]\nA  autologin-user=alice\n[Seat:seat0]\nB  autologin-user=bob\n");
-    expect(ambiguous.found && ambiguous.ambiguous,
+    CHECK_MESSAGE((ambiguous.found && ambiguous.ambiguous),
            "lightdm --show-config parser did not flag seat conflicts");
 }
 
 }  // namespace
-
-int main()
-{
-    test_standard_desktop_cleanup_and_idempotency();
-    test_lightdm_show_config_verification();
-    test_lite_and_no_desktop();
-    test_desktop_without_raspi_config_or_init_script();
-    test_conflicting_configs_and_last_sorting();
-    test_failure_and_retry();
-    test_root_override_policy();
-    test_tty1_dropin_conservative_cleanup();
-    test_main_lightdm_conf_only_autologin_user_changed();
-    test_session_preserved_from_legacy_fragment();
-    test_config_parsers();
-
-    if (failures != 0) {
-        std::cerr << "first boot desktop tests failed (" << failures << ")\n";
-        return 1;
-    }
-    std::cout << "first boot desktop tests passed\n";
-    return 0;
-}

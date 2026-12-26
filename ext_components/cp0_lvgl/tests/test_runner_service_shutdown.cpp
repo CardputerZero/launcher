@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_runner_shutdown.hpp"
 
-#include <cassert>
 #include <stdexcept>
 #include <vector>
 
-int main()
+TEST_CASE("runner shutdown_services stops services in fixed order")
 {
     std::vector<int> order;
     cp0::runner::shutdown_services(
@@ -23,7 +25,7 @@ int main()
         [&] { order.push_back(7); },
         [&] { order.push_back(8); },
         [&] { order.push_back(9); });
-    assert((order == std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    CHECK((order == std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
 
     order.clear();
     cp0::runner::shutdown_services(
@@ -60,5 +62,5 @@ int main()
             throw std::runtime_error("battery shutdown");
         },
         [&] { order.push_back(9); });
-    assert((order == std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    CHECK((order == std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8, 9}));
 }

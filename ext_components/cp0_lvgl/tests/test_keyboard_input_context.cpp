@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "cp0_keyboard_input_context.hpp"
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
 
-#include <cassert>
+#include "cp0_keyboard_input_context.hpp"
 
 namespace {
 cp0_keyboard_input_context_t current = KBD_INPUT_CONTEXT_GAME;
@@ -22,18 +23,18 @@ extern "C" cp0_keyboard_input_context_t cp0_keyboard_get_input_context(void)
     return current;
 }
 
-int main()
+TEST_CASE("Cp0KeyboardInputContextScope sets and restores input context")
 {
     {
         Cp0KeyboardInputContextScope outer(KBD_INPUT_CONTEXT_NAVIGATION);
-        assert(current == KBD_INPUT_CONTEXT_NAVIGATION);
+        CHECK(current == KBD_INPUT_CONTEXT_NAVIGATION);
         outer.update(KBD_INPUT_CONTEXT_TEXT);
-        assert(current == KBD_INPUT_CONTEXT_TEXT);
+        CHECK(current == KBD_INPUT_CONTEXT_TEXT);
         {
             Cp0KeyboardInputContextScope inner(KBD_INPUT_CONTEXT_GAME);
-            assert(current == KBD_INPUT_CONTEXT_GAME);
+            CHECK(current == KBD_INPUT_CONTEXT_GAME);
         }
-        assert(current == KBD_INPUT_CONTEXT_TEXT);
+        CHECK(current == KBD_INPUT_CONTEXT_TEXT);
     }
-    assert(current == KBD_INPUT_CONTEXT_GAME);
+    CHECK(current == KBD_INPUT_CONTEXT_GAME);
 }

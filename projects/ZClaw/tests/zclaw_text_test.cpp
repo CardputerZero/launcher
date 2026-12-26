@@ -4,17 +4,17 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "zclaw_text.h"
 
-#include <cassert>
-
-int main()
+TEST_CASE("zclaw text trims ASCII whitespace")
 {
-    assert(zclaw::trim_ascii_whitespace("").empty());
-    assert(zclaw::trim_ascii_whitespace(" \t\r\n").empty());
-    assert(zclaw::trim_ascii_whitespace("plain") == "plain");
-    assert(zclaw::trim_ascii_whitespace(" \t value with spaces \r\n") ==
-           "value with spaces");
-    assert(zclaw::trim_ascii_whitespace("a\tb") == "a\tb");
-    return 0;
+    CHECK(zclaw::trim_ascii_whitespace("").empty());
+    CHECK(zclaw::trim_ascii_whitespace(" \t\r\n").empty());
+    CHECK(zclaw::trim_ascii_whitespace("plain") == "plain");
+    CHECK(zclaw::trim_ascii_whitespace(" \t value with spaces \r\n") ==
+          "value with spaces");
+    CHECK(zclaw::trim_ascii_whitespace("a\tb") == "a\tb");
 }

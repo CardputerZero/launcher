@@ -9,13 +9,15 @@
 // ext_port_com() against fake settings/config signals and fails if the toggle
 // ever touches the configuration store.
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/settings/settings_extport.hpp"
 
 #include "hal_lvgl_bsp.h"
 #include "settings_tree_types.hpp"
 
 #include <atomic>
-#include <cassert>
 #include <cstdlib>
 #include <functional>
 #include <list>
@@ -105,59 +107,57 @@ void begin(FakeBackend &backend)
     backend.last_gpio_write.clear();
 }
 
-void test_ext_port_entries_for_boards()
+} // namespace
+
+TEST_CASE("ExtPort entries match the board")
 {
     using launcher_board_info::BoardType;
 
     const std::vector<ExtPortEntry> &legacy = ext_port_entries(BoardType::Unknown);
-    assert(legacy.size() == 2);
-    assert(std::string(legacy[0].label) == "Ext 5V");
-    assert(std::string(legacy[0].port) == "EXT5V");
-    assert(std::string(legacy[1].label) == "Grove 5V");
-    assert(std::string(legacy[1].port) == "GROVE5V");
+    CHECK(legacy.size() == 2);
+    CHECK(std::string(legacy[0].label) == "Ext 5V");
+    CHECK(std::string(legacy[0].port) == "EXT5V");
+    CHECK(std::string(legacy[1].label) == "Grove 5V");
+    CHECK(std::string(legacy[1].port) == "GROVE5V");
 
     const std::vector<ExtPortEntry> &zero = ext_port_entries(BoardType::CardputerZero);
-    assert(zero.size() == 2);
-    assert(std::string(zero[0].port) == "EXT5V");
-    assert(std::string(zero[1].port) == "GROVE5V");
+    CHECK(zero.size() == 2);
+    CHECK(std::string(zero[0].port) == "EXT5V");
+    CHECK(std::string(zero[1].port) == "GROVE5V");
 
     const std::vector<ExtPortEntry> &cardputer_q = ext_port_entries(BoardType::CardputerQ);
-    assert(cardputer_q.size() == 4);
-    assert(std::string(cardputer_q[0].label) == "Ext 5V");
-    assert(std::string(cardputer_q[0].port) == "ext_5v_out");
-    assert(std::string(cardputer_q[1].label) == "Grove 5V UART");
-    assert(std::string(cardputer_q[1].port) == "grove_5v_out_uart");
-    assert(std::string(cardputer_q[2].label) == "Grove 5V IIC");
-    assert(std::string(cardputer_q[2].port) == "grove_5v_out_iic");
-    assert(std::string(cardputer_q[3].label) == "Qwiic Out");
-    assert(std::string(cardputer_q[3].port) == "qwiic_out");
+    CHECK(cardputer_q.size() == 4);
+    CHECK(std::string(cardputer_q[0].label) == "Ext 5V");
+    CHECK(std::string(cardputer_q[0].port) == "ext_5v_out");
+    CHECK(std::string(cardputer_q[1].label) == "Grove 5V UART");
+    CHECK(std::string(cardputer_q[1].port) == "grove_5v_out_uart");
+    CHECK(std::string(cardputer_q[2].label) == "Grove 5V IIC");
+    CHECK(std::string(cardputer_q[2].port) == "grove_5v_out_iic");
+    CHECK(std::string(cardputer_q[3].label) == "Qwiic Out");
+    CHECK(std::string(cardputer_q[3].port) == "qwiic_out");
 }
 
-} // namespace
-
-int main()
+TEST_CASE("ExtPort toggles drive GPIO only and never touch the config store")
 {
     FakeBackend backend;
     cp0_signal_settings_api.append(fake_settings_api);
     cp0_signal_config_api.append(fake_config_api);
 
-    test_ext_port_entries_for_boards();
-
     // Each toggle only flips the GPIO; the config store is never touched.
     begin(backend);
     backend.gpio["EXT5V"] = false;
     ext_port_com("EXT5V", SettingApiActivate, nullptr);
-    assert(backend.gpio["EXT5V"]);
-    assert(backend.last_gpio_write == "EXT5V=1");
+    CHECK(backend.gpio["EXT5V"]);
+    CHECK(backend.last_gpio_write == "EXT5V=1");
     ext_port_com("EXT5V", SettingApiActivate, nullptr);
-    assert(!backend.gpio["EXT5V"]);
-    assert(backend.last_gpio_write == "EXT5V=0");
+    CHECK(!backend.gpio["EXT5V"]);
+    CHECK(backend.last_gpio_write == "EXT5V=0");
 
     begin(backend);
     backend.gpio["GROVE5V"] = false;
     ext_port_com("GROVE5V", SettingApiActivate, nullptr);
-    assert(backend.gpio["GROVE5V"]);
-    assert(backend.last_gpio_write == "GROVE5V=1");
+    CHECK(backend.gpio["GROVE5V"]);
+    CHECK(backend.last_gpio_write == "GROVE5V=1");
 
     // CardputerQ's four DT rail names toggle their own GPIO entries.
     for (const char *port : {"ext_5v_out", "grove_5v_out_uart", "grove_5v_out_iic",
@@ -165,8 +165,8 @@ int main()
         begin(backend);
         backend.gpio[port] = false;
         ext_port_com(port, SettingApiActivate, nullptr);
-        assert(backend.gpio[port]);
-        assert(backend.last_gpio_write == std::string(port) + "=1");
+        CHECK(backend.gpio[port]);
+        CHECK(backend.last_gpio_write == std::string(port) + "=1");
     }
 
     // The roller reads the hardware state and reports a completed check.
@@ -174,28 +174,27 @@ int main()
     backend.gpio["EXT5V"] = true;
     bool flag = false;
     ext_port_com("EXT5V", SettingApiReadFlag, &flag);
-    assert(flag);
+    CHECK(flag);
     std::atomic_bool started{true};
     SettingApiReadFlagTimeStartData timed = std::make_tuple(false, &started);
     ext_port_com("EXT5V", SettingApiReadFlagTimeStart, &timed);
-    assert(std::get<0>(timed));
-    assert(!started.load());
+    CHECK(std::get<0>(timed));
+    CHECK(!started.load());
 
     // An unreadable GPIO cannot be toggled safely.
     begin(backend);
     backend.gpio_read_fails = true;
     ext_port_com("EXT5V", SettingApiActivate, nullptr);
-    assert(backend.gpio_write_count == 0);
+    CHECK(backend.gpio_write_count == 0);
 
     // A failed GPIO write leaves the output alone and is not retried.
     begin(backend);
     backend.gpio["EXT5V"]    = false;
     backend.gpio_write_fails = true;
     ext_port_com("EXT5V", SettingApiActivate, nullptr);
-    assert(!backend.gpio["EXT5V"]);
-    assert(backend.gpio_write_count == 0);
+    CHECK(!backend.gpio["EXT5V"]);
+    CHECK(backend.gpio_write_count == 0);
 
     // No toggle or read above may have written to the configuration store.
-    assert(g_total_config_calls == 0);
-    return 0;
+    CHECK(g_total_config_calls == 0);
 }

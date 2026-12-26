@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "cp0_signal_registration.hpp"
 
 #include "eventpp/callbacklist.h"
 
 #include <atomic>
-#include <cassert>
 #include <functional>
 #include <memory>
 #include <algorithm>
@@ -66,7 +68,7 @@ public:
 
 } // namespace
 
-int main()
+TEST_CASE("SignalRegistration registers, replaces and moves")
 {
     using List = eventpp::CallbackList<void()>;
     using Registration = cp0::SignalRegistration<List>;
@@ -78,48 +80,57 @@ int main()
     std::weak_ptr<int> old_instance = first_instance;
     {
         Registration registration;
-        assert(!registration.registered());
-        assert(registration.replace(signal, [instance = std::move(first_instance), &first_calls] {
-            assert(*instance == 1);
+        CHECK(!registration.registered());
+        CHECK(registration.replace(signal, [instance = std::move(first_instance), &first_calls] {
+            CHECK(*instance == 1);
             ++first_calls;
         }));
         signal();
-        assert(first_calls == 1);
-        assert(registration.replace(signal, [&] { ++second_calls; }));
-        assert(old_instance.expired());
+        CHECK(first_calls == 1);
+        CHECK(registration.replace(signal, [&] { ++second_calls; }));
+        CHECK(old_instance.expired());
         signal();
-        assert(first_calls == 1 && second_calls == 1);
+        CHECK((first_calls == 1 && second_calls == 1));
 
         Registration moved(std::move(registration));
-        assert(!registration.registered() && moved.registered());
+        CHECK((!registration.registered() && moved.registered()));
         Registration assigned;
         int discarded_calls = 0;
-        assert(assigned.replace(signal, [&] { ++discarded_calls; }));
+        CHECK(assigned.replace(signal, [&] { ++discarded_calls; }));
         assigned = std::move(moved);
-        assert(!moved.registered() && assigned.registered());
+        CHECK((!moved.registered() && assigned.registered()));
         signal();
-        assert(second_calls == 2 && discarded_calls == 0);
+        CHECK((second_calls == 2 && discarded_calls == 0));
         assigned.reset();
         assigned.reset();
-        assert(!assigned.registered());
+        CHECK(!assigned.registered());
     }
     signal();
-    assert(second_calls == 2);
+    CHECK(second_calls == 2);
+}
 
+TEST_CASE("SignalRegistration keeps state when replacement fails")
+{
     FailingList failing;
     cp0::SignalRegistration<FailingList> failure_registration;
-    assert(failure_registration.replace(failing, [] {}));
+    CHECK(failure_registration.replace(failing, [] {}));
     failing.fail_next = true;
-    assert(!failure_registration.replace(failing, [] {}));
-    assert(failure_registration.registered());
+    CHECK(!failure_registration.replace(failing, [] {}));
+    CHECK(failure_registration.registered());
     bool remove_callback_ran = false;
     failing.on_remove = [&] {
         (void)failure_registration.registered();
         remove_callback_ran = true;
     };
     failure_registration.reset();
-    assert(remove_callback_ran);
-    assert(!failure_registration.registered());
+    CHECK(remove_callback_ran);
+    CHECK(!failure_registration.registered());
+}
+
+TEST_CASE("SignalRegistration serializes concurrent replace calls")
+{
+    using List = eventpp::CallbackList<void()>;
+    using Registration = cp0::SignalRegistration<List>;
 
     List concurrent_signal;
     Registration concurrent;
@@ -127,15 +138,20 @@ int main()
     std::vector<std::thread> threads;
     for (int index = 0; index < 16; ++index) {
         threads.emplace_back([&] {
-            assert(concurrent.replace(concurrent_signal, [&] { ++callback_calls; }));
+            CHECK(concurrent.replace(concurrent_signal, [&] { ++callback_calls; }));
         });
     }
     for (auto &thread : threads)
         thread.join();
     concurrent_signal();
-    assert(callback_calls.load() == 1);
+    CHECK(callback_calls.load() == 1);
+}
 
+TEST_CASE("SignalRegistrationBundle registers and replaces")
+{
+    using List = eventpp::CallbackList<void()>;
     using Bundle = cp0::SignalRegistrationBundle<List, List>;
+
     List first_signal;
     List second_signal;
     int old_first_calls = 0;
@@ -144,66 +160,78 @@ int main()
     int new_second_calls = 0;
     {
         Bundle bundle;
-        assert(bundle.replace(cp0::bind_signal(first_signal, [&] { ++old_first_calls; }),
-                              cp0::bind_signal(second_signal, [&] { ++old_second_calls; })));
-        assert(bundle.registered());
+        CHECK(bundle.replace(cp0::bind_signal(first_signal, [&] { ++old_first_calls; }),
+                             cp0::bind_signal(second_signal, [&] { ++old_second_calls; })));
+        CHECK(bundle.registered());
         first_signal();
         second_signal();
-        assert(old_first_calls == 1 && old_second_calls == 1);
+        CHECK((old_first_calls == 1 && old_second_calls == 1));
 
-        assert(bundle.replace(cp0::bind_signal(first_signal, [&] { ++new_first_calls; }),
-                              cp0::bind_signal(second_signal, [&] { ++new_second_calls; })));
+        CHECK(bundle.replace(cp0::bind_signal(first_signal, [&] { ++new_first_calls; }),
+                             cp0::bind_signal(second_signal, [&] { ++new_second_calls; })));
         first_signal();
         second_signal();
-        assert(old_first_calls == 1 && old_second_calls == 1);
-        assert(new_first_calls == 1 && new_second_calls == 1);
+        CHECK((old_first_calls == 1 && old_second_calls == 1));
+        CHECK((new_first_calls == 1 && new_second_calls == 1));
     }
     first_signal();
     second_signal();
-    assert(new_first_calls == 1 && new_second_calls == 1);
+    CHECK((new_first_calls == 1 && new_second_calls == 1));
+}
 
+TEST_CASE("SignalRegistrationBundle keeps state on partial failure")
+{
     FailingList first_failing;
     FailingList second_failing;
     cp0::SignalRegistrationBundle<FailingList, FailingList> failing_bundle;
-    assert(failing_bundle.replace(cp0::bind_signal(first_failing, [] {}),
-                                  cp0::bind_signal(second_failing, [] {})));
-    assert(first_failing.active_count() == 1 && second_failing.active_count() == 1);
+    CHECK(failing_bundle.replace(cp0::bind_signal(first_failing, [] {}),
+                                 cp0::bind_signal(second_failing, [] {})));
+    CHECK((first_failing.active_count() == 1 && second_failing.active_count() == 1));
     second_failing.fail_next = true;
-    assert(!failing_bundle.replace(cp0::bind_signal(first_failing, [] {}),
-                                   cp0::bind_signal(second_failing, [] {})));
-    assert(failing_bundle.registered());
-    assert(first_failing.active_count() == 1 && second_failing.active_count() == 1);
+    CHECK(!failing_bundle.replace(cp0::bind_signal(first_failing, [] {}),
+                                  cp0::bind_signal(second_failing, [] {})));
+    CHECK(failing_bundle.registered());
+    CHECK((first_failing.active_count() == 1 && second_failing.active_count() == 1));
     failing_bundle.reset();
-    assert(first_failing.active_count() == 0 && second_failing.active_count() == 0);
+    CHECK((first_failing.active_count() == 0 && second_failing.active_count() == 0));
+}
 
+TEST_CASE("SignalRegistrationBundle rejects null bindings")
+{
     FailingList null_binding_first;
     FailingList null_binding_second;
     cp0::SignalRegistrationBundle<FailingList, FailingList> null_binding_bundle;
     int retained_calls = 0;
-    assert(null_binding_bundle.replace(
+    CHECK(null_binding_bundle.replace(
         cp0::bind_signal(null_binding_first, [&] { ++retained_calls; }),
         cp0::bind_signal(null_binding_second, [&] { ++retained_calls; })));
     cp0::SignalBinding<FailingList> missing_owner{
         nullptr, FailingList::Callback([] {})};
-    assert(!null_binding_bundle.replace(
+    CHECK(!null_binding_bundle.replace(
         std::move(missing_owner),
         cp0::bind_signal(null_binding_second, [] {})));
-    assert(null_binding_bundle.registered());
-    assert(null_binding_first.active_count() == 1);
-    assert(null_binding_second.active_count() == 1);
+    CHECK(null_binding_bundle.registered());
+    CHECK(null_binding_first.active_count() == 1);
+    CHECK(null_binding_second.active_count() == 1);
     null_binding_bundle.reset();
-    assert(null_binding_first.active_count() == 0);
-    assert(null_binding_second.active_count() == 0);
+    CHECK(null_binding_first.active_count() == 0);
+    CHECK(null_binding_second.active_count() == 0);
+}
+
+TEST_CASE("SignalRegistrationBundle serializes concurrent replace calls")
+{
+    using List = eventpp::CallbackList<void()>;
+    using Bundle = cp0::SignalRegistrationBundle<List, List>;
 
     List concurrent_first;
     List concurrent_second;
     Bundle concurrent_bundle;
     std::atomic<int> concurrent_first_calls{0};
     std::atomic<int> concurrent_second_calls{0};
-    threads.clear();
+    std::vector<std::thread> threads;
     for (int index = 0; index < 16; ++index) {
         threads.emplace_back([&] {
-            assert(concurrent_bundle.replace(
+            CHECK(concurrent_bundle.replace(
                 cp0::bind_signal(concurrent_first, [&] { ++concurrent_first_calls; }),
                 cp0::bind_signal(concurrent_second, [&] { ++concurrent_second_calls; })));
         });
@@ -212,6 +240,6 @@ int main()
         thread.join();
     concurrent_first();
     concurrent_second();
-    assert(concurrent_first_calls.load() == 1);
-    assert(concurrent_second_calls.load() == 1);
+    CHECK(concurrent_first_calls.load() == 1);
+    CHECK(concurrent_second_calls.load() == 1);
 }

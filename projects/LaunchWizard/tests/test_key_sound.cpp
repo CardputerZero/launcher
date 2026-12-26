@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#define DOCTEST_CONFIG_IMPLEMENT
+#include "../../../SDK/components/utilities/include/doctest.h"
 #include "wizard_key_sound.h"
 
 #include <cassert>
@@ -17,16 +19,18 @@
 static char receive(int fd)
 {
     pollfd input{fd, POLLIN, 0};
-    assert(poll(&input, 1, 2000) == 1);
+    REQUIRE(poll(&input, 1, 2000) == 1);
     char value = 0;
-    assert(read(fd, &value, 1) == 1);
+    REQUIRE(read(fd, &value, 1) == 1);
     return value;
 }
 
 static void expect_reaped()
 {
-    assert(waitpid(-1, nullptr, WNOHANG) == -1);
-    assert(errno == ECHILD);
+    const pid_t result = waitpid(-1, nullptr, WNOHANG);
+    const int error = errno;
+    CHECK(result == -1);
+    CHECK(error == ECHILD);
 }
 
 int main(int argc, char **argv)
@@ -49,8 +53,15 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    doctest::Context context;
+    context.applyCommandLine(argc, argv);
+    return context.run();
+}
+
+TEST_CASE("WizardKeySound worker protocol, lifecycle and non-blocking playback")
+{
     int reports[2];
-    assert(pipe(reports) == 0);
+    REQUIRE(pipe(reports) == 0);
     char fd[32];
     std::snprintf(fd, sizeof(fd), "%d", reports[1]);
     setenv("WIZARD_TEST_REPORT_FD", fd, 1);
@@ -58,32 +69,32 @@ int main(int argc, char **argv)
     launch_wizard::WizardKeySound sound;
     sound.play(); // Safe before setup.
     sound.start();
-    assert(receive(reports[0]) == 'r');
+    CHECK(receive(reports[0]) == 'r');
     sound.start(); // Idempotent: no second ready notification.
     sound.play();
-    assert(receive(reports[0]) == 'k');
+    CHECK(receive(reports[0]) == 'k');
     using launch_wizard::WizardSoundCue;
     for (WizardSoundCue cue : {WizardSoundCue::Lock, WizardSoundCue::Unlock,
                               WizardSoundCue::Error, WizardSoundCue::Confirm,
                               WizardSoundCue::Complete}) {
         sound.play(cue);
-        assert(receive(reports[0]) == static_cast<char>(cue));
+        CHECK(receive(reports[0]) == static_cast<char>(cue));
     }
     sound.stop();
     sound.stop();
     expect_reaped();
 
     sound.start(); // The wizard resumes sounds after account migration.
-    assert(receive(reports[0]) == 'r');
+    CHECK(receive(reports[0]) == 'r');
     sound.play();
-    assert(receive(reports[0]) == 'k');
+    CHECK(receive(reports[0]) == 'k');
     sound.stop();
     expect_reaped();
 
     setenv("WIZARD_TEST_SOUND_MODE", "exit", 1);
     sound.start();
-    assert(receive(reports[0]) == 'r');
-    assert(receive(reports[0]) == 'e');
+    CHECK(receive(reports[0]) == 'r');
+    CHECK(receive(reports[0]) == 'e');
     sound.play(); // Closed peer must not deliver SIGPIPE to the wizard.
     sound.stop();
     expect_reaped();
@@ -92,12 +103,12 @@ int main(int argc, char **argv)
     {
         launch_wizard::WizardKeySound stalled;
         stalled.start();
-        assert(receive(reports[0]) == 'r');
+        CHECK(receive(reports[0]) == 'r');
         const auto start = std::chrono::steady_clock::now();
         for (int i = 0; i < 100000; ++i) stalled.play();
-        assert(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
         stalled.stop();
-        assert(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
     }
     expect_reaped();
     close(reports[0]);

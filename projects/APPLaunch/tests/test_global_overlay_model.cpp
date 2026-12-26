@@ -4,25 +4,26 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "../main/ui/model/global_overlay_model.hpp"
 
-#include <cassert>
-
-int main()
+TEST_CASE("GlobalOverlayModel show/hide and object lifecycle")
 {
     GlobalOverlayModel model;
-    assert(model.request_show());
+    CHECK(model.request_show());
     model.mark_created();
-    assert(model.created() && model.visible());
-    assert(!model.request_show());
+    CHECK((model.created() && model.visible()));
+    CHECK(!model.request_show());
 
     model.hide();
     model.hide();
-    assert(model.created() && !model.visible());
+    CHECK((model.created() && !model.visible()));
 
     model.object_deleted();
-    assert(!model.created() && !model.visible());
-    assert(model.request_show());
+    CHECK((!model.created() && !model.visible()));
+    CHECK(model.request_show());
     model.mark_created();
-    assert(model.created() && model.visible());
+    CHECK((model.created() && model.visible()));
 }

@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "../../../SDK/components/utilities/include/doctest.h"
+
 #include "timezone_setup.h"
 
 #include <cstdlib>
@@ -55,19 +58,15 @@ bool verify_offset(const launch_wizard::Timezone &zone,
 
 } // namespace
 
-int main()
+TEST_CASE("timezone modes, seasonal offsets and failure handling")
 {
     using namespace launch_wizard;
-    bool passed = true;
-    const auto expect = [&passed](bool condition, const std::string &message) {
-        if (!condition) {
-            std::cerr << message << '\n';
-            passed = false;
-        }
+    const auto expect = [](bool condition, const std::string &message) {
+        CHECK_MESSAGE(condition, message);
     };
     char directory_template[] = "/tmp/launch-wizard-timezones-XXXXXX";
     const char *directory = mkdtemp(directory_template);
-    if (!directory) return 1;
+    REQUIRE(directory != nullptr);
     const std::string zoneinfo = directory;
     for (const auto &zone : kTimezones) {
         for (TimezoneMode mode : {TimezoneMode::Standard, TimezoneMode::Daylight}) {
@@ -93,7 +92,7 @@ int main()
             if (!error.empty()) continue;
             const std::string path = (installed_name.find("LaunchWizard/") == 0
                 ? zoneinfo : "/usr/share/zoneinfo") + "/" + installed_name;
-            passed = verify_offset(zone, mode, path) && passed;
+            CHECK(verify_offset(zone, mode, path));
         }
     }
 
@@ -124,6 +123,4 @@ int main()
            "unknown timezone accepted");
     expect(calls == 0, "invalid timezone selection ran a command");
     std::filesystem::remove_all(zoneinfo);
-    if (passed) std::cout << "Timezone modes, seasonal offsets and failure handling passed\n";
-    return passed ? 0 : 1;
 }
