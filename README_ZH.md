@@ -93,7 +93,7 @@ launcher/
 ### ZClaw 特性
 
 - 针对 320×170 屏幕设计的键盘优先聊天界面
-- 首次启动引导配置 OpenAI、OpenRouter、Anthropic、Ollama、DeepSeek 与自定义服务
+- 首次启动引导配置 OpenAI、OpenRouter、TrustedRouter、Anthropic、Ollama、DeepSeek 与自定义服务
 - 支持 ZeroClaw Webhook 配对、Bearer/Secret 认证及本地持久化配置
 - 支持 Agent 返回工具请求时的交互式审批
 - 支持 FreeType 运行时字体及 `ZCLAW_FONT`、`ZCLAW_FALLBACK_FONT` 环境变量覆盖

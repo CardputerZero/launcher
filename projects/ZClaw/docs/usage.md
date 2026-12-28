@@ -28,12 +28,15 @@ The available presets are:
 | --- | --- | --- | --- |
 | OpenAI | `gpt-4.1-mini` | `https://api.openai.com/v1` | API key |
 | OpenRouter | `openrouter/auto` | `https://openrouter.ai/api/v1` | API key |
+| TrustedRouter | `deepseek/deepseek-v4-flash` | `https://api.trustedrouter.com/v1` | API key |
 | Anthropic | `claude-sonnet-4` | `https://api.anthropic.com` | API key |
 | Ollama | `llama3.1` | `http://127.0.0.1:11434` | None |
 | DeepSeek | `deepseek-chat` | `https://api.deepseek.com` | API key |
 | Custom | Empty | `https://api.example.com/v1` | API URL, API key, and model name |
 
 For a custom provider, the API URL must begin with `http://` or `https://`. Quickstart uses the agent alias `zclaw` unless the saved UI configuration contains another alias.
+
+The pinned ZeroClaw release has no TrustedRouter provider type, so Quickstart writes it as the custom provider `custom.trustedrouter`. To use another model, open **Providers** in the settings and change its **Model** to any ID from the [public model list](https://api.trustedrouter.com/v1/models).
 
 Model Settings saves the selected provider and each API URL, API key, or model value as soon as the entry is confirmed with `Enter`. Confirmed values are restored the next time ZClaw starts, even if Quickstart has not been run.
 

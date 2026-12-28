@@ -84,7 +84,7 @@ launcher/
 ### ZClaw の機能
 
 - 320×170 ディスプレイ向けのキーボード中心チャット UI
-- OpenAI、OpenRouter、Anthropic、Ollama、DeepSeek、カスタムプロバイダーの初回セットアップ
+- OpenAI、OpenRouter、TrustedRouter、Anthropic、Ollama、DeepSeek、カスタムプロバイダーの初回セットアップ
 - ZeroClaw Webhook のペアリング、Bearer/Secret 認証、ローカル設定の永続化
 - エージェントから返されるツール要求の対話的な承認
 - FreeType ランタイムフォントと `ZCLAW_FONT`、`ZCLAW_FALLBACK_FONT` による上書き

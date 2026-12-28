@@ -45,6 +45,17 @@ TEST_CASE("zclaw cli config plan maps settings")
         zclaw::make_cli_config_plan(config, responses_provider);
     CHECK(responses_plan.initial_settings[8].value == "responses");
 
+    // ZeroClaw runs TrustedRouter as a custom provider, apart from the user's own.
+    const zclaw::CliConfigPlan trustedrouter_plan = zclaw::make_cli_config_plan(
+        config, {"trustedrouter", "trustedrouter", "vendor/model", "https://api.trustedrouter.com/v1", "tr-key"});
+    CHECK(trustedrouter_plan.initial_settings[5].path == "providers.models.custom.trustedrouter.model");
+    CHECK(trustedrouter_plan.initial_settings[5].value == "vendor/model");
+    CHECK(trustedrouter_plan.initial_settings[6].path == "providers.models.custom.trustedrouter.uri");
+    CHECK(trustedrouter_plan.initial_settings[6].value == "https://api.trustedrouter.com/v1");
+    CHECK(trustedrouter_plan.initial_settings[7].path == "providers.models.custom.trustedrouter.api_key");
+    CHECK(trustedrouter_plan.initial_settings[7].value == "tr-key");
+    CHECK(trustedrouter_plan.agent_settings[1].value == "custom.trustedrouter");
+
     CHECK(plan.agent_settings.size() == 4);
     CHECK(plan.agent_settings[0].path == "agents.zclaw.enabled");
     CHECK(plan.agent_settings[1].path == "agents.zclaw.model_provider");

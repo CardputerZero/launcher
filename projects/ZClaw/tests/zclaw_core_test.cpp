@@ -102,23 +102,24 @@ TEST_CASE("zclaw core")
     CHECK(ui_loaded.bearer_token == ui_original.bearer_token);
     CHECK(ui_loaded.setup_complete == ui_original.setup_complete);
 
-    CHECK(zclaw::provider_preset_count() == 6);
+    CHECK(zclaw::provider_preset_count() == 7);
     const std::vector<ProviderConfig> defaults = zclaw::default_provider_configs();
     CHECK(defaults.size() == zclaw::provider_preset_count());
     CHECK(defaults.front().family == "openai");
     CHECK(defaults.back().family == "custom");
     CHECK(std::string(zclaw::provider_display_name("anthropic")) == "Anthropic");
     CHECK(std::string(zclaw::provider_display_name("unknown")) == "Custom");
-    CHECK(zclaw::provider_preset_index("ollama") == 3);
-    CHECK(zclaw::provider_preset_index("unknown") == 5);
+    CHECK(std::string(zclaw::provider_display_name("trustedrouter")) == "TrustedRouter");
+    CHECK(zclaw::provider_preset_index("ollama") == 4);
+    CHECK(zclaw::provider_preset_index("unknown") == 6);
     CHECK(zclaw::provider_preset(999).family == "custom");
 
-    ProviderConfig custom = zclaw::provider_preset(5);
+    ProviderConfig custom = zclaw::provider_preset(6);
     custom.api_key = "key";
     custom.uri = "https://example.com/v1";
     custom.model = "model";
 
-    ProviderConfig ollama = zclaw::provider_preset(3);
+    ProviderConfig ollama = zclaw::provider_preset(4);
     using zclaw::SettingsView;
     using zclaw::SettingsActivationAction;
     using zclaw::SettingsBackAction;
@@ -448,7 +449,7 @@ TEST_CASE("zclaw core")
     managed_setup.api_key = "setup-key";
     CHECK(provider_manager.update_setup_provider(managed_setup, &error));
     CHECK(provider_manager.setup_provider().api_key == "setup-key");
-    const ProviderConfig custom_preset = zclaw::provider_preset(5);
+    const ProviderConfig custom_preset = zclaw::provider_preset(6);
     CHECK(provider_manager.activate(custom_preset, &error));
     CHECK(provider_manager.setup_provider().family == "custom");
     CHECK(provider_manager.erase(managed_index, zclaw::provider_preset(0), &error));
