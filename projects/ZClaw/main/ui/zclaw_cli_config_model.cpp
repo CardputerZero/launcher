@@ -14,6 +14,13 @@ std::string zeroclaw_wire_api(const std::string &wire_api)
     return wire_api == "responses" ? "responses" : "chat_completions";
 }
 
+// The pinned ZeroClaw release has no TrustedRouter provider type, so it runs
+// as a custom OpenAI-compatible provider under the record's own alias.
+std::string zeroclaw_family(const std::string &family)
+{
+    return family == "trustedrouter" ? "custom" : family;
+}
+
 }  // namespace
 
 CliConfigPlan make_cli_config_plan(const UiConfig &config,
@@ -23,9 +30,8 @@ CliConfigPlan make_cli_config_plan(const UiConfig &config,
     plan.agent_alias = config.agent_alias.empty() ? "zclaw" : config.agent_alias;
     plan.webhook_url = "http://127.0.0.1:42617/webhook";
 
-    const std::string provider_prefix =
-        "providers.models." + provider.family + "." + provider.alias;
-    const std::string provider_reference = provider.family + "." + provider.alias;
+    const std::string provider_reference = zeroclaw_family(provider.family) + "." + provider.alias;
+    const std::string provider_prefix = "providers.models." + provider_reference;
     plan.initial_settings = {
         {"gateway.host", "127.0.0.1"},
         {"gateway.port", "42617"},

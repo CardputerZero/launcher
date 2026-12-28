@@ -92,7 +92,7 @@ launcher/
 ### ZClaw Features
 
 - Keyboard-first chat UI for the 320×170 display
-- Guided first-run setup for OpenAI, OpenRouter, Anthropic, Ollama, DeepSeek, and custom providers
+- Guided first-run setup for OpenAI, OpenRouter, TrustedRouter, Anthropic, Ollama, DeepSeek, and custom providers
 - ZeroClaw webhook pairing, bearer/secret authentication, and persistent local configuration
 - Interactive approval prompts for tool requests returned by the agent
 - Runtime FreeType fonts with `ZCLAW_FONT` and `ZCLAW_FALLBACK_FONT` overrides

@@ -16,9 +16,11 @@ struct ProviderPreset {
     ProviderConfig config;
 };
 
-const std::array<ProviderPreset, 6> kProviderPresets = {{
+const std::array<ProviderPreset, 7> kProviderPresets = {{
     {"OpenAI", {"zclaw", "openai", "gpt-4.1-mini", "https://api.openai.com/v1", ""}},
     {"OpenRouter", {"zclaw", "openrouter", "openrouter/auto", "https://openrouter.ai/api/v1", ""}},
+    {"TrustedRouter",
+     {"trustedrouter", "trustedrouter", "deepseek/deepseek-v4-flash", "https://api.trustedrouter.com/v1", ""}},
     {"Anthropic", {"zclaw", "anthropic", "claude-sonnet-4", "https://api.anthropic.com", ""}},
     {"Ollama", {"zclaw", "ollama", "llama3.1", "http://127.0.0.1:11434", ""}},
     {"DeepSeek", {"zclaw", "deepseek", "deepseek-chat", "https://api.deepseek.com", ""}},
