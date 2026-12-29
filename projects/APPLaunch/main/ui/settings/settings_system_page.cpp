@@ -2786,42 +2786,44 @@ void LvSettingUpdatePage3::create_ui(lv_obj_t *parent)
                      0x58A6FF, false);
             add_text(settings_system::update_entry_body(state_->update_access),
                      settings_fonts::sans(12), 0xF2F2F2, true);
-        } else {
-            add_text("Installed software", settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD),
-                     0x58A6FF, false);
+        }
 
-            const std::vector<settings_software::InstalledApp> apps =
-                settings_software::read_installed_apps();
-            for (const settings_software::InstalledApp &app : apps) {
-                State::AppRow row;
-                row.package = app.package;
-                row.short_name = app.short_name;
-                row.version = app.version;
-                row.installed = app.installed;
-                row.name = lv_label_create(state_->scroll_body);
-                if (row.name) {
-                    lv_obj_set_width(row.name, LvSettingUpdatePage3::metric(LayoutMetric::TextW));
-                    lv_label_set_long_mode(row.name, LV_LABEL_LONG_SCROLL_CIRCULAR);
-                    lv_label_set_text(row.name, (app.short_name + " " + app.version).c_str());
-                    lv_obj_set_style_text_font(
-                        row.name, settings_fonts::sans(13, LV_FREETYPE_FONT_STYLE_BOLD),
-                        LV_PART_MAIN);
-                    lv_obj_set_style_text_color(row.name, lv_color_hex(0xF2F2F2), LV_PART_MAIN);
-                    lv_obj_set_style_pad_top(row.name, 3, LV_PART_MAIN);
-                }
-                row.description = lv_label_create(state_->scroll_body);
-                if (row.description) {
-                    lv_obj_set_width(row.description,
-                                     LvSettingUpdatePage3::metric(LayoutMetric::TextW));
-                    lv_label_set_long_mode(row.description, LV_LABEL_LONG_WRAP);
-                    lv_label_set_text(row.description, app.description.c_str());
-                    lv_obj_set_style_text_font(row.description, settings_fonts::sans(12),
-                                               LV_PART_MAIN);
-                    lv_obj_set_style_text_color(row.description, lv_color_hex(0xAAAAAA),
-                                                LV_PART_MAIN);
-                }
-                state_->app_rows.push_back(std::move(row));
+        // CardputerQ keeps updates locked but still lists the installed
+        // software; the list must not depend on update access.
+        add_text("Installed software", settings_fonts::sans(12, LV_FREETYPE_FONT_STYLE_BOLD),
+                 0x58A6FF, false);
+
+        const std::vector<settings_software::InstalledApp> apps =
+            settings_software::read_installed_apps();
+        for (const settings_software::InstalledApp &app : apps) {
+            State::AppRow row;
+            row.package = app.package;
+            row.short_name = app.short_name;
+            row.version = app.version;
+            row.installed = app.installed;
+            row.name = lv_label_create(state_->scroll_body);
+            if (row.name) {
+                lv_obj_set_width(row.name, LvSettingUpdatePage3::metric(LayoutMetric::TextW));
+                lv_label_set_long_mode(row.name, LV_LABEL_LONG_SCROLL_CIRCULAR);
+                lv_label_set_text(row.name, (app.short_name + " " + app.version).c_str());
+                lv_obj_set_style_text_font(
+                    row.name, settings_fonts::sans(13, LV_FREETYPE_FONT_STYLE_BOLD),
+                    LV_PART_MAIN);
+                lv_obj_set_style_text_color(row.name, lv_color_hex(0xF2F2F2), LV_PART_MAIN);
+                lv_obj_set_style_pad_top(row.name, 3, LV_PART_MAIN);
             }
+            row.description = lv_label_create(state_->scroll_body);
+            if (row.description) {
+                lv_obj_set_width(row.description,
+                                 LvSettingUpdatePage3::metric(LayoutMetric::TextW));
+                lv_label_set_long_mode(row.description, LV_LABEL_LONG_WRAP);
+                lv_label_set_text(row.description, app.description.c_str());
+                lv_obj_set_style_text_font(row.description, settings_fonts::sans(12),
+                                           LV_PART_MAIN);
+                lv_obj_set_style_text_color(row.description, lv_color_hex(0xAAAAAA),
+                                            LV_PART_MAIN);
+            }
+            state_->app_rows.push_back(std::move(row));
         }
         lv_obj_update_layout(state_->scroll_body);
     }
