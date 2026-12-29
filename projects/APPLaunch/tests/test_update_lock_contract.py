@@ -179,9 +179,15 @@ def test_locked_ui_shows_full_image_upgrade_message_and_keeps_zero_ui():
     assert '"The platform marker is invalid' not in SETTINGS_PAGE  # no marker text at all
     assert "settings_system::update_entry_status(state_->update_access)" in create_ui
     assert "!settings_system::update_entry_allows_check(state_->update_access)" in create_ui
-    # The CardputerZero page still lists installed software and can check.
+    # Both platforms list the installed software; only CardputerZero can check.
     assert "settings_software::read_installed_apps()" in create_ui
     assert '"Installed software"' in create_ui
+    locked_branch = brace_body(create_ui, "if (updates_locked) {")
+    assert "read_installed_apps" not in locked_branch
+    assert '"Installed software"' not in locked_branch
+    assert create_ui.index('add_text("Installed software"') > (
+        create_ui.index(locked_branch) + len(locked_branch)
+    )
 
     render = function_body("void render_update_page(LvSettingUpdatePage3 *page)")
     assert "settings_system::update_entry_hint(update_access)" in render
